@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { exportRelationshipEvidence } from "@/lib/relationshipEvidenceExport";
 import { requestScanEvidence } from "@/lib/requestScanEvidence";
 
+const headers = { "Cache-Control": "private, no-store" };
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string; version: string }> }) {
   const { id, version } = await context.params;
   const read = await requestScanEvidence(request);
+  if (!read) return NextResponse.json({ error: "Authentication required." }, { status: 401, headers });
   const product = await read(decodeURIComponent(id), decodeURIComponent(version), new URL(request.url).searchParams.get("scanId") || undefined);
   const scan = product?.scan as Record<string, unknown> | null | undefined;
   if (!product || !scan || String(scan.analysis_status || "complete") !== "complete") return NextResponse.json({ error: "No completed report is available to you for this exact version and scan." }, { status: 404, headers: { "Cache-Control": "private, no-store" } });

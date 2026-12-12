@@ -1,22 +1,25 @@
 import { NextResponse } from "next/server";
-import { getVersionScanProduct } from "@/lib/productData";
+import { requestScanEvidence } from "@/lib/requestScanEvidence";
 import { exportRelationshipEvidence } from "@/lib/relationshipEvidenceExport";
 
+const headers = { "Cache-Control": "private, no-store" };
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: {
     params: Promise<{ id: string; version: string; scanId: string }>;
   },
 ) {
   const { id, version, scanId } = await context.params;
-  const product = await getVersionScanProduct(id, version, scanId);
+  const read = await requestScanEvidence(request);
+  if (!read) return NextResponse.json({ error: "Authentication required." }, { status: 401, headers });
+  const product = await read(id, version, scanId);
   const scan = product?.scan as Record<string, unknown> | null | undefined;
   if (!product || !scan) {
     return NextResponse.json(
       { error: "This immutable scan report does not exist." },
-      { status: 404 },
+      { status: 404, headers },
     );
   }
 
@@ -27,7 +30,7 @@ export async function GET(
         error:
           "Evidence can be exported only after analysis reaches a terminal state.",
       },
-      { status: 409 },
+      { status: 409, headers },
     );
   }
 
@@ -101,7 +104,7 @@ export async function GET(
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="${fileName}"`,
-      "Cache-Control": "public, max-age=31536000, immutable",
+      ...headers,
     },
   });
 }

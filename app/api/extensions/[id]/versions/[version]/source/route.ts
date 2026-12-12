@@ -1,13 +1,23 @@
+import { requestScanEvidence } from "@/lib/requestScanEvidence";
 import { NextResponse } from "next/server";
 import { serverDb } from "@/lib/supabaseServer";
 import { cloudflarePrivateAvailable, getCloudflareSourcePreview } from "@/lib/cloudflareDeepScan";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+const headers = { "Cache-Control": "private, no-store" };
 const MAX_PREVIEW_BYTES = 200 * 1024;
 const TEXT_FILE = /\.(?:[cm]?[jt]sx?|jsonc?|ya?ml|md|txt|html?|css|scss|xml|toml|ini|properties)$/i;
 
 export async function GET(request: Request, context: { params: Promise<{ id: string; version: string }> }) {
+  const read = await requestScanEvidence(request);
+  if (!read) return NextResponse.json({ error: "Authentication required." }, { status: 401, headers });
+  const response = await preview(request, context, read);
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
+}
+
+async function preview(request: Request, context: { params: Promise<{ id: string; version: string }> }, read: NonNullable<Awaited<ReturnType<typeof requestScanEvidence>>>) {
   const path = new URL(request.url).searchParams.get("path") || "";
   const requestedScanId = new URL(request.url).searchParams.get("scan") || "";
   const { id, version } = await context.params;
@@ -15,7 +25,10 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const extensionId = decodeURIComponent(id);
   const releaseVersion = decodeURIComponent(version);
   if (cloudflarePrivateAvailable()) {
-    const preview = await getCloudflareSourcePreview(extensionId, releaseVersion, requestedScanId || null, path);
+    const product = await read(extensionId, releaseVersion, requestedScanId || undefined);
+    const scan = product?.scan as Record<string, unknown> | undefined;
+    if (!scan?.id) return NextResponse.json({ error: "This report is not available." }, { status: 404 });
+    const preview = await getCloudflareSourcePreview(extensionId, releaseVersion, String(scan.id), path);
     if (!preview) return NextResponse.json({ error: "No stored source snapshot exists for this exact artifact. Re-scan this version to capture a verified preview." }, { status: 404 });
     if (Buffer.byteLength(String(preview.content)) > MAX_PREVIEW_BYTES) return NextResponse.json({ error: "This source preview exceeds the display limit." }, { status: 422 });
     return NextResponse.json({ path, content: preview.content, content_sha256: String(preview.content_sha256 || "recorded in report"), truncated: Boolean(preview.truncated), source: "cloudflare-d1" });

@@ -15,6 +15,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if (!from || !to || from === to) return NextResponse.json({ error: "Two different versions are required." }, { status: 400 });
   const extensionId = decodeURIComponent(id);
   const read = await requestScanEvidence(request);
+  if (!read) return NextResponse.json({ error: "Authentication required." }, { status: 401, headers });
   const [leftData, rightData] = (await Promise.all([read(extensionId, from, fromScanId), read(extensionId, to, toScanId)])).map(evidence);
   const summaries = { from: summarizeScan(from, leftData), to: summarizeScan(to, rightData) };
   const complete = (data: ScanEvidence) => Boolean(data.scan?.id) && String(data.scan?.analysis_status || "complete") === "complete";

@@ -11,8 +11,9 @@ import { runtimeSupabase } from "@/lib/supabaseRuntime";
 export async function requestScanEvidence(request: Request) {
   const cloudflare = cloudflarePrivateAvailable();
   const session = await authenticated(request).catch(() => null);
-  const client = session?.db || (cloudflare ? runtimeSupabase() : await serverDb().catch(() => null));
-  const userId = session?.provider === "cloudflare" ? session.user.id : undefined;
+  if (!session?.user?.id) return null;
+  const client = session.db || (cloudflare ? runtimeSupabase() : await serverDb().catch(() => null));
+  const userId = session.provider === "cloudflare" ? session.user.id : undefined;
   let guestTrialToken = "";
   try { guestTrialToken = parseCookies(request.headers.get("cookie") || "").gr_trial || ""; } catch { /* Invalid cookies grant no access. */ }
   return async (id: string, version: string, scanId?: string) => {

@@ -5,7 +5,7 @@ import ReportNoticeBanner from "@/app/ReportNoticeBanner";
 import { notFound } from "next/navigation";
 import PublicSecuritySummary from "@/app/PublicSecuritySummary";
 import { scannedMarketplace } from "@/lib/reportContract";
-import { getExtensionProduct, getVersionProduct } from "@/lib/productData";
+import { getPublicVersionSummary } from "@/lib/productData";
 
 // This is a public, exact-release summary. Keep it on ISR so a burst of
 // visitors does not make every request repeat the D1 and registry work.
@@ -14,19 +14,18 @@ export const revalidate = 300;
 type Props = { params: Promise<{ id: string; version: string }> };
 
 const loadRelease = cache(async (id: string, version: string) => {
-  const [extensionProduct, versionProduct] = await Promise.all([
-    getExtensionProduct(id),
-    getVersionProduct(id, version),
-  ]);
-  if (!extensionProduct || (!versionProduct && !extensionProduct.versions.some((item) => item.version === version))) return null;
-  const result = versionProduct?.scan as Record<string, unknown> | null | undefined;
+  const extensionProduct = await getPublicVersionSummary(id, version);
+  if (!extensionProduct) return null;
+  const result = extensionProduct.scan as Record<string, unknown> | null;
   const registry = result ? scannedMarketplace(result) : undefined;
   const scan = !registry || registry === extensionProduct.extension.registry ? result : null;
   return { extensionProduct, scan };
 });
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { id, version } = await params;
+  const route = await params;
+  const id = decodeURIComponent(route.id);
+  const version = decodeURIComponent(route.version);
   const release = await loadRelease(id, version);
   if (!release) return { title: "Extension release unavailable", robots: { index: false } };
   const { extensionProduct: { extension }, scan } = release;
@@ -49,7 +48,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function VersionPage({ params }: Props) {
-  const { id, version } = await params;
+  const route = await params;
+  const id = decodeURIComponent(route.id);
+  const version = decodeURIComponent(route.version);
   const release = await loadRelease(id, version);
   if (!release) notFound();
   const { extensionProduct, scan } = release;
