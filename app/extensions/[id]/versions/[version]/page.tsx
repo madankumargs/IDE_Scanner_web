@@ -3,7 +3,7 @@ import ReportNoticeBanner from "@/app/ReportNoticeBanner";
 import { notFound } from "next/navigation";
 import PublicSecuritySummary from "@/app/PublicSecuritySummary";
 import { scannedMarketplace } from "@/lib/reportContract";
-import { getExtensionProduct, getVersionProduct } from "@/lib/productData";
+import { getPublicVersionSummary } from "@/lib/productData";
 
 // This is a public, exact-release summary. Keep it on ISR so a burst of
 // visitors does not make every request repeat the D1 and registry work.
@@ -13,12 +13,9 @@ export default async function VersionPage({ params }: { params: Promise<{ id: st
   const route = await params;
   const id = decodeURIComponent(route.id);
   const version = decodeURIComponent(route.version);
-  const [extensionProduct, versionProduct] = await Promise.all([
-    getExtensionProduct(id),
-    getVersionProduct(id, version),
-  ]);
-  if (!extensionProduct || (!versionProduct && !extensionProduct.versions.some((item) => item.version === version))) notFound();
-  const result = versionProduct?.scan as Record<string, unknown> | null | undefined;
+  const extensionProduct = await getPublicVersionSummary(id, version);
+  if (!extensionProduct) notFound();
+  const result = extensionProduct.scan as Record<string, unknown> | null;
   const registry = result ? scannedMarketplace(result) : undefined;
   const scan = !registry || registry === extensionProduct.extension.registry ? result : null;
   const scanId = scan?.id ? String(scan.id) : "";

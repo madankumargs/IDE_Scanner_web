@@ -52,11 +52,11 @@ test("extension profile and report use one current outcome", async ({ page }) =>
   await expect(page.locator("#overview").getByRole("link", { name: "Read Analysis Report", exact: true })).toHaveAttribute("href", "/extensions/GitHub.copilot/versions/1.388.0");
   await expect(page.getByText("Primary severity", { exact: true })).toHaveCount(0);
   await page.goto("/extensions/GitHub.copilot/versions/1.388.0");
-  await expect(page.getByText("Analyzed", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Completed", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Operational action", { exact: true })).toHaveCount(0);
 });
 
-test("public security summary stays concise and immutable reports remain shareable", async ({ page }) => {
+test("public security summary preserves the exact sign-in destination", async ({ page }) => {
   await page.goto("/extensions/GitHub.copilot/versions/1.388.0");
   await expect(page.getByText("Extension Security Summary", { exact: true })).toBeVisible();
   await expect(page.getByText("Raw evidence", { exact: true })).toHaveCount(0);
@@ -64,9 +64,11 @@ test("public security summary stays concise and immutable reports remain shareab
   const action = page.getByRole("link", { name: /Sign in for Full Analysis/i });
   const next = new URL(await action.getAttribute("href") || "", "http://localhost").searchParams.get("next");
   expect(next).toMatch(/^\/extensions\/GitHub\.copilot\/versions\/1\.388\.0\/scans\/[^/]+$/);
-  await page.goto(next!);
-  await expect(page.getByText("Saved scan report", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
+  const destination = next + "?tab=files&path=a%2Fb&path=a%2Bb";
+  await page.goto(destination);
+  await expect(page).toHaveURL(/\/account\?next=/);
+  expect(new URL(page.url()).searchParams.get("next")).toBe(destination);
+  await expect(page.getByText("Saved scan report", { exact: true })).toHaveCount(0);
 });
 
 test("Registry cards lead to the public extension profile", async ({ page }) => {

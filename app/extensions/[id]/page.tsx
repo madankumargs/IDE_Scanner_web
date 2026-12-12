@@ -5,9 +5,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BadgeCheck, ChevronRight, Download, GitCompareArrows } from "lucide-react";
 import {
-  getExtensionProduct,
+  getPublicVersionSummary,
   getPublicInventory,
-  getVersionProduct,
 } from "@/lib/productData";
 import { rankRelatedExtensions } from "@/lib/relatedExtensions";
 import alternativesStyles from "@/app/extensions/alternatives.module.css";
@@ -32,7 +31,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const product = await getExtensionProduct(decodeURIComponent(id));
+  const product = await getPublicVersionSummary(decodeURIComponent(id));
   if (!product) return { title: "Extension not found" };
   const name = product.extension.display_name || product.extension.id;
   const publisher = product.extension.publisher;
@@ -49,23 +48,17 @@ export default async function ExtensionPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const product = await getExtensionProduct(decodeURIComponent(id));
+  const product = await getPublicVersionSummary(decodeURIComponent(id));
   if (!product) notFound();
   const latest =
     product.versions.find((item) => item.is_latest) || product.versions[0];
   const version = String(
     latest?.version || product.extension.latest_version || "unknown",
   );
-  const versionProduct =
-    version === "unknown"
-      ? null
-      : await getVersionProduct(product.extension.id, version);
-  const currentScan =
-    (versionProduct?.scan as Record<string, unknown> | null | undefined) ||
-    product.scan;
+  const currentScan = product.scan as Record<string, unknown> | null;
   const registry = currentScan ? scannedMarketplace(currentScan) : undefined;
   const scan = !registry || registry === product.extension.registry ? currentScan : null;
-  const files = (scan ? versionProduct?.files || [] : []) as ReportFile[];
+  const files: ReportFile[] = [];
   const pageModel = extensionPageModel(product.extension.id, version, scan);
   const decision = pageModel.decision;
   const reportHref = pageModel.reportHref;

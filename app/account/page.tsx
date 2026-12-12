@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { safeNext as safeDestination } from "@/lib/safeNext";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -45,12 +46,6 @@ function extensionFromDestination(destination: string) {
   }
 }
 
-function safeDestination(destination: string | null | undefined) {
-  return destination?.startsWith("/") && !destination.startsWith("//")
-    ? destination
-    : "/workspace";
-}
-
 export default function AccountPage() {
   const router = useRouter();
   const db = useMemo(() => browserDb(), []);
@@ -86,7 +81,7 @@ export default function AccountPage() {
   const destination =
     typeof window === "undefined"
       ? "/workspace"
-      : new URLSearchParams(window.location.search).get("next") || "/workspace";
+      : safeDestination(new URLSearchParams(window.location.search).get("next"));
   const isHackathonEntry =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("source") === "hackathon";
@@ -150,7 +145,8 @@ export default function AccountPage() {
     window.history.replaceState(null, "", clean);
   }, []);
   useEffect(() => {
-    if (isHackathonEntry && account?.profile?.onboarding_completed) {
+    if ((isHackathonEntry && account?.profile?.onboarding_completed) ||
+        (!isHackathonEntry && account && destination.startsWith("/extensions/") && destination.includes("/scans/"))) {
       router.replace(safeDestination(destination));
     }
   }, [account, destination, isHackathonEntry, router]);
@@ -160,7 +156,7 @@ export default function AccountPage() {
       source_route: window.location.pathname,
       entry_point: entryPoint,
     });
-    const next = new URLSearchParams(window.location.search).get("next") || "/workspace";
+    const next = destination;
     const route = provider === "google" ? "/api/auth/google" : "/api/auth/github";
     const returnTo = isHackathonEntry
       ? `/account?source=hackathon&next=${encodeURIComponent(next)}`
@@ -177,7 +173,7 @@ export default function AccountPage() {
     });
     setEmailAuthPending(true);
     try {
-      const next = new URLSearchParams(window.location.search).get("next") || "/workspace";
+      const next = destination;
       const returnTo = isHackathonEntry
         ? `/account?source=hackathon&next=${encodeURIComponent(next)}`
         : next;
