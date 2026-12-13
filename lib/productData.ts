@@ -35,7 +35,7 @@ export type CatalogExtension = {
 
 export type ScanDecision = "allow" | "review" | "block" | "incomplete";
 export type PublicSecurityFeedItem = { artifact_sha256?: string; scan_id: string; extension_id: string; version: string; display_name: string; severity: string; decision: ScanDecision; public_outcome: string; decision_basis: string; evidence_confidence: string; scanned_at: string; coverage_percent: number; decision_reason: string };
-export type PublicInventoryItem = PublicSecurityFeedItem & { publisher: string; publisher_verified: boolean; description: string; icon_url: string; risk_score: number; malware_score: number; artifact_sha256: string; provenance_tier: string; expected_profile_id: string; capability_assessment: Record<string, unknown>; scanner_build: string; ruleset_version: string; score_schema_version: string };
+export type PublicInventoryItem = PublicSecurityFeedItem & { required_providers_complete?: boolean; publisher: string; publisher_verified: boolean; description: string; icon_url: string; risk_score: number; malware_score: number; artifact_sha256: string; provenance_tier: string; expected_profile_id: string; capability_assessment: Record<string, unknown>; scanner_build: string; ruleset_version: string; score_schema_version: string };
 export type PublicInventory = { availability?: "unavailable"; lastSuccessfulRefresh?: string | null; items: PublicInventoryItem[]; totals: { extensions: number; releases: number; complete: number; allowed: number; expected: number; investigate: number; review: number; blocked: number; lastScannedAt: string | null }; publication?: { accuracy_gate_corpus_id?: unknown; accuracy_gate_corpus_version?: unknown; accuracy_gate_sha256?: unknown } };
 export type PublicAnalysisHistory = { items: PublicInventoryItem[]; total: number; complete: number; pending: number };
 
@@ -109,7 +109,7 @@ async function fetchPublicSecurityFeed(limit = 6): Promise<PublicSecurityFeedIte
 }
 
 /** Current-policy reproducible scans only. Development and private work never enter this catalog. */
-async function fetchPublicInventory(limit = 240, offset = 0, retry = false): Promise<PublicInventory> {
+async function fetchPublicInventory(limit = 240, offset = 0, retry = false, extensionId?: string): Promise<PublicInventory> {
   // Public pages should use the compact D1 publication mirror first. It is
   // already bounded and immutable between imports, while the Supabase query
   // below remains the compatibility path for local/legacy deployments.
@@ -117,10 +117,11 @@ async function fetchPublicInventory(limit = 240, offset = 0, retry = false): Pro
   if (cloudflareInventory?.items && cloudflareInventory.totals && hasAccuracyGateAttestation(cloudflareInventory.publication)) {
     return {
       ...cloudflareInventory,
-      items: cloudflareInventory.items.slice(offset, offset + limit),
+      items: extensionId ? cloudflareInventory.items.filter(item => item.extension_id.toLowerCase() === extensionId.toLowerCase()) : cloudflareInventory.items.slice(offset, offset + limit),
     };
   }
   const mirror = async () => {
+    if (extensionId) return emptyInventory();
     const inventory = (await getPublicRegistrySnapshot(retry))?.inventory;
     return inventory && hasAccuracyGateAttestation(inventory.publication)
       ? { ...inventory, items: inventory.items.slice(offset, offset + limit) }
@@ -131,8 +132,9 @@ async function fetchPublicInventory(limit = 240, offset = 0, retry = false): Pro
   try {
     const classification = await activePublicClassification(db);
     if (!classification || !classification.scanIds || classification.scanIds.length === 0) return mirror();
-    let request = db.from("scans").select("id,extension_id,version,artifact_sha256,severity,decision,decision_reason,public_outcome,decision_basis,evidence_confidence,provenance_tier,expected_profile_id,capability_assessment,score_schema_version,risk_score,malware_score,coverage_percent,scanner_build,ruleset_version,scanned_at").in("scan_purpose", ["public_intelligence", "benchmark"]).eq("score_schema_version", classification.scoreSchemaVersion).eq("analysis_status", "complete").eq("policy_version", classification.policyVersion).eq("ruleset_version", classification.rulesetVersion).eq("scanner_build", classification.scannerBuild).in("decision", ["allow", "review", "block"]).order("scanned_at", { ascending: false }).limit(Math.min(offset + limit, 10000));
+    let request = db.from("scans").select("id,extension_id,version,artifact_sha256,severity,decision,decision_reason,public_outcome,decision_basis,evidence_confidence,provenance_tier,expected_profile_id,capability_assessment,score_schema_version,risk_score,malware_score,coverage_percent,required_providers_complete:analysis_coverage->required_providers_complete,scanner_build,ruleset_version,scanned_at").in("scan_purpose", ["public_intelligence", "benchmark"]).eq("score_schema_version", classification.scoreSchemaVersion).eq("analysis_status", "complete").eq("policy_version", classification.policyVersion).eq("ruleset_version", classification.rulesetVersion).eq("scanner_build", classification.scannerBuild).in("decision", ["allow", "review", "block"]).order("scanned_at", { ascending: false }).limit(Math.min(offset + limit, 10000));
     request = classification.scanIds ? request.in("id", classification.scanIds) : request.is("superseded_at", null);
+    if (extensionId) request = request.eq("extension_id", extensionId);
     const { data: scans, error } = await request;
     if (error || !scans?.length) return mirror();
     const latest = new Map<string, (typeof scans)[number]>();
@@ -157,6 +159,7 @@ async function fetchPublicInventory(limit = 240, offset = 0, retry = false): Pro
         decision: normalizeDecision(row.decision), public_outcome: String(row.public_outcome || legacyPublicOutcome(row)), decision_basis: String(row.decision_basis || "legacy_scanner_result"),
         evidence_confidence: String(row.evidence_confidence || "none"), provenance_tier: String(row.provenance_tier || "unknown"), expected_profile_id: String(row.expected_profile_id || ""), capability_assessment: assessment,
         scanned_at: String(row.scanned_at), coverage_percent: Number(row.coverage_percent || 0), decision_reason: String(row.decision_reason || "Open the exact artifact evidence."),
+        required_providers_complete: row.required_providers_complete === true,
         risk_score: Number(row.risk_score || 0), malware_score: Number(row.malware_score || 0), scanner_build: String(row.scanner_build || "unknown"), ruleset_version: String(row.ruleset_version || "unknown"), score_schema_version: String(row.score_schema_version || "1"),
       };
     });
@@ -328,6 +331,48 @@ async function registryProduct(id: string): Promise<{ extension: CatalogExtensio
   }
 }
 
+// ISR must never read report bundles, snapshot products or owner-scoped rows.
+export async function getPublicVersionSummary(id: string, requested?: string) {
+  const fixture: { catalog: Record<string, unknown>[]; inventory: PublicInventory } | null =
+    process.env.PLAYWRIGHT_TEST_FIXTURES === "1" && process.env.PUBLIC_REGISTRY_SNAPSHOT_URL
+      ? await fetch(new URL("/summary.json", process.env.PUBLIC_REGISTRY_SNAPSHOT_URL)).then(response => response.json())
+      : null;
+  const catalog = fixture?.catalog.find(row => String(row.id).toLowerCase() === id.toLowerCase())
+    || await getCloudflareRegistryCatalogExtension<Record<string, unknown>>(id);
+  const live = catalog ? null : await registryProduct(id);
+  if (!catalog && !live) return null;
+  const extension = catalog
+    ? fixture ? normalizeCatalogRow(catalog) : await withScanSupport(normalizeCatalogRow(catalog))
+    : live!.extension;
+  const releases: Record<string, unknown>[] = fixture ? [] : [...(live?.versions ||
+    await cachedVersions(id, marketplaceRegistry(extension.registry)).catch(() => []))];
+  const latest = String(releases.find(row => row.is_latest)?.version || catalog?.latest_version || extension.latest_version || releases[0]?.version || "");
+  const version = requested || latest;
+  const inventory = fixture && hasAccuracyGateAttestation(fixture.inventory.publication)
+    ? fixture.inventory : await fetchPublicInventory(5000, 0, false, id);
+  const published = new Map(inventory.items
+    .filter(item => item.extension_id.toLowerCase() === id.toLowerCase())
+    .map(item => [item.version, item]));
+  const item = published.get(version);
+  const scan = item ? {
+    id: item.scan_id, extension_id: item.extension_id, version,
+    analysis_status: "complete", artifact_sha256: item.artifact_sha256,
+    analysis_coverage: { required_providers_complete: item.required_providers_complete },
+    decision: item.decision, decision_reason: item.decision_reason,
+    public_outcome: item.public_outcome, severity: item.severity,
+    coverage_percent: item.coverage_percent, scanned_at: item.scanned_at,
+    capability_assessment: { matched: item.capability_assessment?.matched },
+  } : null;
+  if (!releases.length && latest) releases.push({ version: latest, is_latest: true });
+  const versions: Record<string, unknown>[] = limitVersionHistory(releases.map(row => {
+    const result = published.get(String(row.version));
+    return { ...row, latest_scan_id: result?.scan_id, decision: result?.decision, scan_state: result ? "complete" : "not_scanned" };
+  }));
+  if (requested && !scan && !releases.some(row => row.version === requested)) return null;
+  const result = { extension: { ...extension, latest_version: latest }, versions, version: { version }, scan };
+  return await attachReportNotice(result) as typeof result;
+}
+
 async function getVersionProductWithoutNotice(id: string, version: string, client?: SupabaseClient): Promise<Record<string, unknown> | null> {
   // Version pages only need the exact release summary. Parsing the complete
   // report here duplicates work with the immutable report route and can push
@@ -471,7 +516,15 @@ async function loadVersionScan(db: SupabaseClient, id: string, version: string, 
   if (!scan.data) return null;
   const available = new Map((previews.data || []).map((item) => [String(item.path), item]));
   const fileRows = (files.data || []).map((item) => ({ ...item, preview_available: available.has(String(item.path)), preview: available.get(String(item.path)) || null }));
-  return { version: versionRow, scan: scan.data, findings: findings.data || [], files: fileRows, dependencies: dependencies.data || [] };
+  // Older SQL records used 0 for both missing and measured scores.
+  const row = objectValue(scan.data);
+  const recorded = objectValue(objectValue(row.analysis_coverage).recorded_scores);
+  const result = options.compact ? scan.data : {
+    ...row,
+    risk_score: "risk_score" in recorded ? recorded.risk_score : row.risk_score === 0 ? null : row.risk_score,
+    malware_score: "malware_score" in recorded ? recorded.malware_score : row.malware_score === 0 ? null : row.malware_score,
+  };
+  return { version: versionRow, scan: result, findings: findings.data || [], files: fileRows, dependencies: dependencies.data || [] };
 }
 
 async function mirroredExtensionProduct(id: string): Promise<{ extension: CatalogExtension; versions: Array<Record<string, unknown>>; scan: Record<string, unknown> | null } | null> {

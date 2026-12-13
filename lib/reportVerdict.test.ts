@@ -1,13 +1,14 @@
 import { expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { recordedScores } from "./reportScores";
 import { reportVerdict } from "./reportVerdict";
 import DecisionTree from "@/app/dossier/DecisionTree";
 
 const scan = {
   id: "scan", extension_id: "org.app", version: "1", artifact_sha256: "a".repeat(64),
   analysis_status: "complete", decision: "allow", coverage_percent: 100,
-  decision_reason: "Contradictory upstream prose",
+  analysis_coverage: { required_providers_complete: true }, decision_reason: "Contradictory upstream prose",
 };
 const evaluate = (changes = {}, files = 2) =>
   reportVerdict({ ...scan, ...changes }, "org.app", "1", "vs-marketplace", files);
@@ -55,4 +56,16 @@ it("renders five ordered facts without inferring chains from a score", () => {
   const html = renderToStaticMarkup(createElement(DecisionTree, { verdict, groups: 3 }));
   expect(html).toMatch(/Artifact.*Completion.*Coverage.*Evidence.*3 actionable groups.*Decision/);
   expect(html).not.toMatch(/chain|correlat|upstream/i);
+});
+
+it("requires positive analyzer evidence even at 100% coverage", () => {
+  expect(evaluate({ analysis_coverage: {} })).toMatchObject({ decision: "incomplete", analyzerStatus: "Unconfirmed" });
+  expect(evaluate({ analysis_coverage: { required_providers: ["ast"], completed_required_providers: ["ast"] } }).decision).toBe("allow");
+  expect(evaluate({ analysis_coverage: { required_providers_complete: true, required_providers: ["ast"], completed_required_providers: [] } }).decision).toBe("incomplete");
+  expect(evaluate({ analysis_coverage: {}, decision: "block" })).toMatchObject({ decision: "block", complete: false });
+});
+
+it("preserves missing and measured scores independently", () => {
+  expect(recordedScores({ risk_score: 0 })).toEqual({ risk_score: 0, malware_score: null });
+  expect(recordedScores({ risk_score: -1, malware_score: 100 })).toEqual({ risk_score: null, malware_score: 100 });
 });
