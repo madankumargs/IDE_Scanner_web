@@ -2,15 +2,14 @@ import ExtensionIdentity from "@/app/ExtensionIdentity";
 import ReportActions from "@/app/ReportActions";
 import Link from "next/link";
 import { ArrowDown } from "lucide-react";
-import { displayedDecision } from "@/lib/classificationContract";
-import { decisionExplanation, decisionLabel } from "@/lib/dossierPresentation";
+import type { ReportVerdict } from "@/lib/reportVerdict";
 import type { ExtensionDossierData } from "@/lib/reportContract";
 
-type Props = Pick<ExtensionDossierData, "id" | "version" | "extension" | "scan">;
+type Props = Pick<ExtensionDossierData, "id" | "version" | "extension" | "scan"> & { verdict: ReportVerdict };
 
-export default function DossierHeader({ id, version, extension, scan }: Props) {
-  const decision = displayedDecision(scan);
-  const registry = String(extension.registry || "unknown").toLowerCase() === "openvsx" ? "Open VSX" : "VS Marketplace";
+export default function DossierHeader({ id, version, extension, scan, verdict }: Props) {
+  const { decision, reason, coverageText } = verdict;
+  const registry = verdict.registry || "Registry not reported";
   const nextTask = decision === "allow" ? "Monitor this release" : "Review findings";
   return <header className="dossierMast">
     <section className="dossierIdentityPanel">
@@ -19,9 +18,9 @@ export default function DossierHeader({ id, version, extension, scan }: Props) {
       <p className="dossierIdentityContext">{registry} · {extension.publisher || "Publisher not reported"}</p>
     </section>
     <section className={`dossierDecision ${decision}`} aria-label="Security outcome">
-      <span>Scan result · {decisionLabel(decision)}</span>
-      <strong>{decision === "allow" ? "No findings require review" : decision === "review" ? "Review flagged behavior" : decision === "block" ? "This version was flagged" : decisionLabel(decision)}</strong>
-      <p>{String(scan.decision_reason || decisionExplanation(decision))}</p>
+      <span>Coverage · {coverageText}</span>
+      <strong>{decision[0].toUpperCase() + decision.slice(1)}</strong>
+      <p>{reason}</p>
       <a className="button buttonDark" href={decision === "allow" ? "#report-workflow" : "#alerts"}>{nextTask} <ArrowDown size={15} aria-hidden="true" /></a>
     </section>
     <div className="reportHeaderActions">
