@@ -23,7 +23,7 @@
 .mast :global(.reportActions){display:flex!important;flex-wrap:wrap;gap:8px!important;margin:0!important;width:auto!important}
 .mast :global(.reportHeaderActions .button){min-height:34px!important;border-radius:4px!important;font-size:12px!important}
 .pulse{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:20px;margin:0;padding:18px 0;border-bottom:1px solid var(--report-line)}
-.pulse article{display:flex;flex-direction:column;gap:4px;min-width:0;padding:0;background:none}.pulse span{font-size:12px;color:var(--report-muted)}.pulse strong{font:600 23px var(--sans)}
+.pulse button{display:flex;flex-direction:column;gap:4px;min-width:0;padding:0;background:none}.pulse span{font-size:12px;color:var(--report-muted)}.pulse strong{font:600 23px var(--sans)}
 .layout{display:grid!important;grid-template-columns:175px minmax(0,1fr)!important;gap:32px!important;align-items:start!important;width:100%!important;padding-top:18px!important}
 .layout :global(.dossierRail){position:sticky!important;top:88px;display:grid!important;align-self:start;width:100%;border:0!important;border-radius:0!important;background:none!important;padding:0!important;box-shadow:none!important;backdrop-filter:none!important}
 .layout :global(.dossierRail>header){padding:0 8px 12px;border-bottom:1px solid var(--report-line)}
@@ -47,13 +47,13 @@
   gap: 1px !important;
   background: var(--report-line) !important;
 }
-.shell .pulse > article {
+.shell .pulse > button {
   min-height: 0 !important;
   height: auto !important;
   padding: 12px 16px !important;
   background: var(--product-paper) !important;
 }
-.shell .pulse > article strong {font-size: 18px !important}
+.shell .pulse > button strong {font-size: 18px !important}
 .decisionGrid {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
@@ -62,26 +62,7 @@
 }
 .decisionGrid h2 {font-size: 19px; margin: 0; line-height: 1.35}
 .decisionGrid .sectionHeading {flex-wrap: wrap; gap: 4px 12px}
-.finding {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 5px 12px;
-  width: 100%;
-  padding: 13px 4px;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid var(--report-line);
-  color: var(--report-ink);
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.finding > * {grid-column: 1}
-.finding span, .finding code {font: 12px/1.45 var(--mono); color: var(--report-muted)}
-.finding strong {font: 600 14px/1.45 var(--sans)}
-.finding svg {grid-column: 2; grid-row: 2; color: var(--brand)}
-.finding:hover {background: var(--brand-soft)}
-.finding:focus-visible, .shell :global(.ds-evidence-locations code:focus) {
+.shell :global(.ds-evidence-locations code:focus) {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
@@ -91,12 +72,6 @@
   border-radius: 4px;
   background: var(--product-paper);
 }
-.score {display: grid; grid-template-columns: 1fr auto; gap: 6px; margin: 16px 0; font: 500 13px/1.5 var(--sans)}
-.score strong {font: 600 13px/1.5 var(--mono)}
-.score meter {grid-column: 1/-1; width: 100%; height: 10px; border: 0; appearance: none; background: var(--report-line)}
-.score meter::-webkit-meter-bar {background: var(--report-line); border: 0; height: 100%}
-.score meter::-webkit-meter-optimum-value {background: var(--product-blue)}
-.score meter::-moz-meter-bar {background: var(--product-blue)}
 .scores p, .scores > strong {margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--report-muted)}
 .scores > strong {display: block}
 @media (max-width: 900px) {
@@ -104,5 +79,68 @@
 }
 @media (max-width: 700px) {
   .shell .pulse {grid-template-columns: repeat(2, minmax(0, 1fr)) !important}
-  .shell .pulse > article {padding: 8px 10px !important}
+  .shell .pulse > button {padding: 8px 10px !important}
+}
+
+.shell .pulse > button {
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  color: var(--product-ink);
+  font: inherit;
+}
+.shell .pulse > button[data-warning="true"] { background: var(--product-coral-soft) !important; }
+.shell .pulse > button[data-warning="true"] span { color: var(--product-ink) !important; }
+.shell .pulse > button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--product-green); }
+.shell .layout :global(.dossierRail a.active) {
+  box-shadow: inset 3px 0 var(--product-green) !important;
+  color: var(--product-ink) !important;
+}
+.shell .layout :global(.dossierRailGroup > span)::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--product-green);
+}
+.shell .layout :global(.dossierRailGroup > span) { color: var(--product-faint); }
+.filterChip {
+  color: var(--product-ink);
+  border: 1px solid var(--product-green);
+  background: var(--acid);
+  padding: 6px 12px;
+  margin-bottom: 12px;
+  border-radius: 20px;
+  cursor: pointer;
+}
+.shell :is(button, a, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--product-ink) !important;
+  outline-offset: 2px;
+}
+.shell .pulse button:focus-visible, .shell .layout :global(.dossierRail a:focus-visible) {
+  outline-offset: -3px;
+}
+.layout [data-report-section] { scroll-margin-top: 90px; }
+@media (hover:hover) {
+  .shell .pulse > button:hover, .filterChip:hover {
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--product-ink) 16%, transparent);
+    z-index: 1;
+  }
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .pulse button, .filterChip { transition: transform 150ms, box-shadow 150ms; }
+  .pulse button:hover, .filterChip:hover { transform: translateY(-1px); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .shell *, .shell *::before, .shell *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.shell :global(.ds-evidence .ds-pill.review) {
+  color: color-mix(in srgb, var(--review) 75%, var(--ink));
 }

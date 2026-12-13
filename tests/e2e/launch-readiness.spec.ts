@@ -79,7 +79,7 @@ test("homepage search metadata and public evidence are available without JavaScr
 });
 
 for (const [width, height] of [[360, 800], [390, 844], [1440, 900]]) {
-  test(`homepage historical proof and exact public report are distinct at ${width}px`, async ({ page }) => {
+  test(`homepage historical proof and exact protected report are distinct at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/");
     await expect(page.getByRole("textbox", { name: "Find an extension" })).toBeInViewport({ ratio: 1 });
@@ -101,10 +101,13 @@ for (const [width, height] of [[360, 800], [390, 844], [1440, 900]]) {
     await expect(reportPanel.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
     await expect(reportPanel.getByRole("link", { name: /compare/i })).toHaveCount(0);
     const reportHref = await report.getAttribute("href");
-    const heading = await reportPanel.getByRole("heading").textContent();
+    await expect(reportPanel.getByRole("heading")).toBeVisible();
     await report.click();
-    await expect(page).toHaveURL(new URL(reportHref!, page.url()).href);
-    await expect(page.locator("h1")).toContainText(heading!);
+    await expect(page).toHaveURL(url =>
+      url.pathname === "/account" && url.searchParams.get("next") === reportHref
+    );
+    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+    await expect(page.locator("#report-evidence")).toHaveCount(0);
     await page.goto("/");
     await caseLink.click();
     await expect(page).toHaveURL(/\/research\/nx-console-18-95-0$/);

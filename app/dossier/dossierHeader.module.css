@@ -1,0 +1,63 @@
+.outcome[data-verdict="allow"] { --accent: var(--brand); }
+.outcome[data-verdict="review"] { --accent: var(--review); }
+.outcome[data-verdict="block"] { --accent: var(--block); }
+.outcome[data-verdict="incomplete"] { --accent: var(--info); }
+
+/* Outrank the legacy product and dossier rules without changing other surfaces. */
+.header > .outcome[data-verdict]:global(.dossierDecision) {
+  min-width: 0;
+  overflow: visible !important;
+  overflow-wrap: anywhere;
+  border-left: 3px solid var(--accent) !important;
+  background: color-mix(in srgb, var(--accent) 6%, var(--product-paper)) !important;
+  padding: 14px 18px !important;
+}
+.header > .outcome[data-verdict] > strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: color-mix(in srgb, var(--accent) 88%, var(--report-ink)) !important;
+}
+.header > .outcome[data-verdict] > p { color: var(--report-ink) !important; }
+.header :global(.button.buttonQuiet):is(:hover, :focus-visible) {
+  color: var(--ledger-signal-ink) !important;
+  background: var(--ledger-signal-hover) !important;
+}
+.header :is(button, a):focus-visible {
+  outline: 2px solid var(--ledger-focus) !important;
+  outline-offset: 3px;
+}
+.coverage {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+.header .coverage > button {
+  font: 500 12px/1.5 var(--mono);
+  color: var(--report-ink);
+  cursor: help;
+  background: transparent;
+  padding: 0;
+  border: none;
+  text-align: left;
+}
+.coverage svg { vertical-align: middle; }
+.coverage [role="tooltip"] {
+  position: absolute;
+  z-index: 5;
+  inset: 100% 0 auto 0;
+  padding: 10px;
+  background: var(--product-paper);
+  color: var(--report-ink);
+  border: 1px solid var(--ledger-line-strong);
+  border-radius: 4px;
+  font: 13px/1.5 var(--sans);
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .header :is(button, a, svg) {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+  }
+}

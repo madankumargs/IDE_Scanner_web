@@ -1,14 +1,14 @@
 import { ChevronRight, CircleCheck } from "lucide-react";
 import DossierSectionHead from "@/app/dossier/DossierSectionHead";
 
-export type EvidenceGroupData = { rule: string; summary: string; severity: string; count: number; occurrences: number; locations: string[]; actionability: string; evidenceClasses: string[] };
+export type EvidenceGroupData = { snippet?: string; rule: string; summary: string; severity: string; count: number; occurrences: number; locations: string[]; actionability: string; evidenceClasses: string[] };
 
-export default function AlertsSection({ actionableGroups, lowGroups, contextualGroups, analysisComplete = true }: { actionableGroups: EvidenceGroupData[]; lowGroups: EvidenceGroupData[]; contextualGroups: EvidenceGroupData[]; analysisComplete?: boolean }) {
+export default function AlertsSection({ actionableGroups, lowGroups, contextualGroups, filter, analysisComplete = true }: { filter?: "actionable" | "notes"; actionableGroups: EvidenceGroupData[]; lowGroups: EvidenceGroupData[]; contextualGroups: EvidenceGroupData[]; analysisComplete?: boolean }) {
   return <>
     <DossierSectionHead eyebrow="Findings" title="Findings, grouped by behavior" detail="Repeated findings are grouped together. Open a group to inspect its file locations and scanner details." />
-    {actionableGroups.length ? <div className="dossierRows">{actionableGroups.map((group, index) => <EvidenceGroup index={index} key={group.rule} group={group} />)}</div> : <Empty text={analysisComplete ? "No findings require review under this scan’s policy." : "Analysis did not complete. An empty findings list is not an approval result."} />}
-    {lowGroups.length ? <details className="contextEvidence"><summary>{lowGroups.length} low-severity hardening note{lowGroups.length === 1 ? "" : "s"} — visible but non-blocking</summary><div className="dossierRows">{lowGroups.map((group) => <EvidenceGroup key={group.rule} group={group} />)}</div></details> : null}
-    {contextualGroups.length ? <details className="contextEvidence"><summary>{contextualGroups.length} contextual behavior group{contextualGroups.length === 1 ? "" : "s"} — did not independently trigger review</summary><div className="dossierRows">{contextualGroups.map((group) => <EvidenceGroup key={group.rule} group={group} />)}</div></details> : null}
+    {filter === "notes" ? (lowGroups.length + contextualGroups.length ? null : <Empty text="No contextual notes were recorded." />) : actionableGroups.length ? <div className="dossierRows">{actionableGroups.map((group, index) => <EvidenceGroup index={index} key={group.rule} group={group} />)}</div> : <Empty text={analysisComplete ? "No findings require review under this scan’s policy." : "Analysis did not complete. An empty findings list is not an approval result."} />}
+    {filter !== "actionable" && lowGroups.length ? <details open={filter === "notes"} className="contextEvidence"><summary>{lowGroups.length} low-severity hardening note{lowGroups.length === 1 ? "" : "s"} — visible but non-blocking</summary><div className="dossierRows">{lowGroups.map((group) => <EvidenceGroup key={group.rule} group={group} />)}</div></details> : null}
+    {filter !== "actionable" && contextualGroups.length ? <details open={filter === "notes"} className="contextEvidence"><summary>{contextualGroups.length} contextual behavior group{contextualGroups.length === 1 ? "" : "s"} — did not independently trigger review</summary><div className="dossierRows">{contextualGroups.map((group) => <EvidenceGroup key={group.rule} group={group} />)}</div></details> : null}
   </>;
 }
 

@@ -50,19 +50,8 @@ import type {
 import immutableStyles from "@/app/dossier/immutableReport.module.css";
 import reportStyles from "@/app/dossier/reportShell.module.css";
 
-type Section =
-  | "overview"
-  | "readme"
-  | "changes"
-  | "alerts"
-  | "capabilities"
-  | "dependencies"
-  | "files"
-  | "versions"
-  | "publisher"
-  | "provenance"
-  | "coverage"
-  | "raw";
+import { reportTarget, scrollReport, visibleOverview, type Section, type Target } from "./dossier/reportNavigation";
+
 type Props = { data: ExtensionDossierData };
 
 const sections: Array<{ id: Section; label: string; icon: typeof Radar }> = [
@@ -91,7 +80,10 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
     files,
     dependencies,
   } = data;
-  const [active, setActive] = useState<Section>("overview");
+  const [target, setTarget] = useState<Target | null>(null);
+  const active = target?.section ?? "overview";
+  const [highlight, setHighlight] = useState<Section>("overview");
+  const [inspectRequest, setInspectRequest] = useState(0);
   const capabilities = normalizeCapabilities(scan.capabilities);
   const grouped = useMemo(() => groupFindings(findings), [findings]);
   const actionableGroups = grouped.filter((group) =>
@@ -107,18 +99,26 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
     scan.scan_purpose === "benchmark"
       ? benchmarkValidation(id, version, String(scan.artifact_sha256 || ""))
       : null;
-  function inspectFinding(index: number) {
-    setActive("alerts");
-    if (window.location.hash !== "#alerts") window.history.pushState(null, "", "#alerts");
-    window.requestAnimationFrame(() => {
-      const group = document.getElementById("evidence-" + index);
-      if (!(group instanceof HTMLDetailsElement)) return focusEvidencePanel();
-      group.open = true;
-      const target = group.querySelector<HTMLElement>(".ds-evidence-locations code") ?? group.querySelector("summary");
-      target?.focus({ preventScroll: true });
-      group.scrollIntoView({ block: "center" });
-    });
+  function navigate(hash: string) {
+    const next = reportTarget(hash);
+    if (!next) return;
+    if (window.location.hash !== "#" + hash) window.history.pushState(null, "", "#" + hash);
+    setInspectRequest(0);
+    setHighlight(next.preview ?? next.section);
+    setTarget(next);
   }
+  function reviewStrongest() {
+    if (window.location.hash !== "#overview-alerts") window.history.pushState(null, "", "#overview-alerts");
+    setTarget({ section: "overview", preview: "alerts" });
+    setHighlight("alerts");
+    setInspectRequest(n => n + 1);
+  }
+  const stats = [
+    ["actionable", "Actionable findings", actionableGroups.length],
+    ["notes", "Contextual notes", lowGroups.length + contextualGroups.length],
+    ["files", "Files analyzed", files.length],
+    ["dependencies", "Dependencies", dependencies.length],
+  ] as const;
   const badgeCount = (section: Section) =>
     section === "alerts"
       ? actionableGroups.length + lowGroups.length
@@ -133,16 +133,47 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
               : 0;
   useEffect(() => {
     const selectHash = () => {
-      const section = (window.location.hash.slice(1) || "overview") as Section;
-      if (sections.some((item) => item.id === section)) {
-        setActive(section);
-        if (window.location.hash) window.requestAnimationFrame(focusEvidencePanel);
-      }
+      const next = reportTarget(window.location.hash.slice(1));
+      if (!next) return;
+      setInspectRequest(0);
+      setHighlight(next.preview ?? next.section);
+      setTarget(next);
     };
-    selectHash();
+    if (window.location.hash) selectHash();
     window.addEventListener("hashchange", selectHash);
     return () => window.removeEventListener("hashchange", selectHash);
   }, []);
+
+  useEffect(() => {
+    if (!target || inspectRequest) return;
+    const panel = document.getElementById("report-evidence");
+    if (!panel) return;
+    const group = document.getElementById("evidence-" + target.evidence);
+    if (group instanceof HTMLDetailsElement) {
+      group.open = true;
+      scrollReport(group.querySelector<HTMLElement>(".ds-evidence-locations code, summary + div code") ?? group.querySelector("summary") ?? panel, "center");
+      return;
+    }
+    const preview = target.preview && panel.querySelector<HTMLElement>('[data-report-section="' + target.preview + '"]');
+    scrollReport(preview || panel);
+  }, [target, inspectRequest]);
+
+  useEffect(() => {
+    if (active !== "overview") return;
+    const findings = document.querySelector('[data-report-section="alerts"]');
+    const capabilitiesPanel = document.querySelector('[data-report-section="capabilities"]');
+    if (!findings || !capabilitiesPanel) return;
+    const track = () => {
+      const section = visibleOverview(findings.getBoundingClientRect().top,
+        capabilitiesPanel.getBoundingClientRect().top, 120);
+      setHighlight(section);
+      const hash = section === "overview" ? "overview" : "overview-" + section;
+      if (window.location.hash !== "#" + hash && (section !== "overview" || window.location.hash))
+        window.history.replaceState(window.history.state, "", "#" + hash);
+    };
+    window.addEventListener("scroll", track, { passive: true });
+    return () => window.removeEventListener("scroll", track);
+  }, [active]);
   return (
     <main className={`dossierPage productReportPage ${reportStyles.shell}`}>
       <Link
@@ -151,12 +182,16 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
       >
         Back to extension profile
       </Link>
-      <div className={`${reportStyles.mast} productReportMast`}><DossierHeader highlight={decision !== "block" || actionableGroups[0]?.actionability === "block" ? actionableGroups[0]?.summary : undefined} onInspect={actionableGroups.length ? () => inspectFinding(0) : undefined} id={id} version={version} extension={extension} scan={scan} verdict={verdict} /></div>
+      <div className={`${reportStyles.mast} productReportMast`}><DossierHeader fileCount={files.length} highlight={decision !== "block" || actionableGroups[0]?.actionability === "block" ? actionableGroups[0]?.summary : undefined} onInspect={actionableGroups.length ? reviewStrongest : undefined} id={id} version={version} extension={extension} scan={scan} verdict={verdict} /></div>
       <section className={`${reportStyles.pulse} productReportPulse`} aria-label="Scan summary">
-        <article><span>Actionable findings</span><strong>{actionableGroups.length}</strong></article>
-        <article><span>Contextual notes</span><strong>{lowGroups.length + contextualGroups.length}</strong></article>
-        <article><span>Files analyzed</span><strong>{files.length}</strong></article>
-        <article><span>Dependencies</span><strong>{dependencies.length}</strong></article>
+        {stats.map(([key, label, count]) => (
+          <button type="button" key={key} aria-controls="report-evidence"
+            aria-pressed={(target?.filter ?? active) === key}
+            data-warning={key === "actionable" && count > 0}
+            onClick={() => navigate(key)}>
+            <span>{label}</span><strong>{count}</strong>
+          </button>
+        ))}
       </section>
       <details className={`${immutableStyles.immutableBar} productReportImmutableBar`}>
         <summary><LockKeyhole size={14} aria-hidden="true" /> Scan details & limits <span>Saved scan report</span></summary>
@@ -197,34 +232,26 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
       <div className={`dossierLayout ${reportStyles.layout}`}>
         <DossierNavigation
           items={sections}
-          active={active}
+          active={highlight}
           count={badgeCount}
-          onSelect={(section) => {
-            setActive(section);
-            window.history.pushState(null, "", `#${section}`);
-            window.requestAnimationFrame(focusEvidencePanel);
-          }}
+          onSelect={navigate}
         />
         <section id="report-evidence" className="dossierContent" tabIndex={-1} aria-label={sections.find((section) => section.id === active)?.label}>
+          {target?.filter && <button type="button" className={reportStyles.filterChip} onClick={() => navigate("alerts")}>
+            {target.filter === "notes" ? "Contextual notes" : "Actionable findings"} · Clear filter ×
+          </button>}
           {active === "overview" ? (
             <OverviewSection
-              onInspect={inspectFinding}
+              inspectRequest={inspectRequest}
+              onInspect={index => navigate("evidence-" + index)}
               decision={decision}
               verdict={verdict}
               scan={scan}
               actionableGroups={actionableGroups}
               noteGroups={[...lowGroups, ...contextualGroups]}
               capabilities={capabilities}
-              onOpenAlerts={() => {
-                setActive("alerts");
-                window.history.pushState(null, "", "#alerts");
-                window.requestAnimationFrame(focusEvidencePanel);
-              }}
-              onOpenCapabilities={() => {
-                setActive("capabilities");
-                window.history.pushState(null, "", "#capabilities");
-                window.requestAnimationFrame(focusEvidencePanel);
-              }}
+              onOpenAlerts={() => navigate("alerts")}
+              onOpenCapabilities={() => navigate("capabilities")}
             />
           ) : null}
           {active === "readme" ? (
@@ -240,6 +267,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
           ) : null}
           {active === "alerts" ? (
             <AlertsSection
+              filter={target?.filter}
               analysisComplete={verdict.complete}
               actionableGroups={actionableGroups}
               lowGroups={lowGroups}
@@ -289,13 +317,8 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
   );
 }
 
-function focusEvidencePanel() {
-  const panel = document.getElementById("report-evidence");
-  panel?.focus({ preventScroll: true });
-  panel?.scrollIntoView({ block: "start" });
-}
-
 type Group = {
+  snippet?: string;
   rule: string;
   summary: string;
   severity: string;
@@ -310,6 +333,9 @@ function groupFindings(findings: ReportFinding[]): Group[] {
   for (const item of findings) {
     const rule = String(item.rule_id || "observed-capability");
     const current = groups.get(rule);
+    const excerpt = (item.evidence as ReportObject | undefined)?.snippet;
+    const snippet = typeof excerpt === "string" && excerpt.trim() ? excerpt :
+      typeof item.evidence_summary === "string" ? item.evidence_summary : undefined;
     const findingSeverity = normalizedSeverity(
       String(item.effective_severity || item.severity || "INFO"),
     );
@@ -325,6 +351,7 @@ function groupFindings(findings: ReportFinding[]): Group[] {
     if (current) {
       if (actionabilityRank(actionability) > actionabilityRank(current.actionability) ||
           (actionability === current.actionability && severityRank(findingSeverity) > severityRank(current.severity))) {
+        current.snippet = snippet;
         current.summary = String(item.summary || item.evidence_summary || rule.replaceAll("-", " "));
         current.locations = [...new Set([...locations, ...current.locations])];
       }
@@ -348,6 +375,7 @@ function groupFindings(findings: ReportFinding[]): Group[] {
     } else
       groups.set(rule, {
         rule,
+        snippet,
         summary: String(
           item.summary || item.evidence_summary || rule.replaceAll("-", " "),
         ),
