@@ -89,21 +89,21 @@ describe("testui deployment", () => {
       status, headers: {"X-Abscissa-Revision":"b".repeat(40), "X-Robots-Tag":robots, "Cache-Control":"private, no-store"},
     });
     const wait = vi.fn(async () => {});
-    await expect(verifyStaging(settings, async () => old(200), wait)).rejects.toThrow("Wrong staging revision");
+    await expect(verifyStaging(settings, async () => old(200), wait)).rejects.toThrow("Missing staging sign-in");
     await expect(verifyStaging(settings, async () => old(401, "index"), wait)).rejects.toThrow("privacy headers");
     expect(wait).not.toHaveBeenCalled();
     await expect(verifyStaging(settings, async () => old(), wait)).rejects.toThrow("Wrong staging revision");
-    expect(wait).toHaveBeenCalledTimes(6);
+    expect(wait).toHaveBeenCalledTimes(12);
   });
   it("checks the signed-out gate and the staging-only callback", async () => {
-    const check = (callback,guest=401,rollingOut=false) => verifyStaging(settings,async(url,options)=>{
+    const check = (callback,guest=401,stalePath=null) => verifyStaging(settings,async(url,options)=>{
       expect(options.redirect).toBe("manual");
       const headers = {"X-Robots-Tag":"noindex","X-Abscissa-Revision":settings.GITHUB_SHA,"Cache-Control":"private, no-store"};
-      if (rollingOut) {
-        rollingOut = false;
-        return new Response("Private staging", {status:401, headers:{...headers,"X-Abscissa-Revision":"b".repeat(40)}});
-      }
       const path = new URL(url).pathname;
+      if (path === stalePath) {
+        headers["X-Abscissa-Revision"] = "b".repeat(40);
+        stalePath = null;
+      }
       if (path==="/api/auth/github") return new Response(null,{status:307,headers:{...headers,Location:"https://github.com/login/oauth/authorize?client_id=fixture&redirect_uri="+encodeURIComponent(callback)}});
       if (path==="/sitemap.xml") return new Response(null,{status:404,headers});
       if (path==="/robots.txt") return new Response("User-agent: *\nAllow: /\n\nUser-agent: Googlebot\nUser-agent: Bingbot\nDisallow: /\n\nUser-agent: *\nDisallow: /",{headers});
@@ -111,7 +111,10 @@ describe("testui deployment", () => {
     },async () => {});
     const callback="https://testui.abscissa.dev/api/auth/callback/github";
     await expect(check(callback)).resolves.toBeUndefined();
-    await expect(check(callback,401,true)).resolves.toBeUndefined();
+    for (const path of ["/", "/robots.txt", "/sitemap.xml", "/api/auth/github"]) {
+      await expect(check(callback, 401, path)).resolves.toBeUndefined();
+    }
+    await expect(check(callback.replace("testui.",""), 401, "/api/auth/github")).rejects.toThrow("Incorrect staging");
     await expect(check(callback.replace("testui.",""))).rejects.toThrow();
     await expect(check(callback,200)).rejects.toThrow();
   });
