@@ -1,8 +1,9 @@
+import { reportVerdict } from "@/lib/reportVerdict";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import ExtensionIdentity from "@/app/ExtensionIdentity";
 import PublicAnalysisCallout from "@/app/PublicAnalysisCallout";
-import { decisionExplanation, decisionLabel } from "@/lib/dossierPresentation";
+import { decisionLabel } from "@/lib/dossierPresentation";
 import { scanDecision } from "@/lib/extensionPageModel";
 import type { CatalogExtension } from "@/lib/productData";
 import PermissionPassport from "@/app/extensions/PermissionPassport";
@@ -25,12 +26,10 @@ export default function PublicSecuritySummary({
   fullAnalysisHref,
   signedIn,
 }: Props) {
-  const decision = scanDecision(scan?.decision);
-  const scanned = Boolean(scan?.id) && decision !== "not-scanned";
-  const headline = scanned ? decisionLabel(decision) : "Not analyzed yet";
-  const reason = scanned
-    ? String(scan?.decision_reason || decisionExplanation(decision))
-    : "No completed security analysis exists for this exact version. This is not a safety verdict.";
+  const scanned = Boolean(scan);
+  const verdict = reportVerdict(scan ?? {}, extension.id, version, extension.registry);
+  const { decision, reason, coverageText } = verdict;
+  const headline = scanned ? decision[0].toUpperCase() + decision.slice(1) : "Not analyzed yet";
   return (
     <main className="securitySummary">
       <Link
@@ -53,7 +52,8 @@ export default function PublicSecuritySummary({
         <div className={`summaryOutcome ${decision}`}>
           <span>Security outcome</span>
           <strong>{headline}</strong>
-          <p>{reason}</p>
+          {scanned && <span>Coverage · {coverageText}</span>}
+          <p>{scanned ? reason : "No scan is available for this exact version."}</p>
         </div>
       </header>
       <section className="summaryProof">
@@ -63,10 +63,10 @@ export default function PublicSecuritySummary({
         </article>
         <article>
           <span>Analysis status</span>
-          <strong>{scanned ? "Completed" : "Not available"}</strong>
+          <strong>{!scanned ? "Not available" : verdict.complete ? "Completed" : "Incomplete"}</strong>
         </article>
         <article>
-          <span>Scan date</span>
+          <span>{verdict.complete ? "Analyzed" : "Scan date"}</span>
           <strong>
             {scanned && (scan?.created_at || scan?.scanned_at)
               ? new Date(String(scan.created_at || scan.scanned_at)).toLocaleDateString()
@@ -107,7 +107,7 @@ export default function PublicSecuritySummary({
           >
             <strong>{String(item.version)}</strong>
             <span>
-              {scanDecision(item.decision) === "not-scanned"
+              {item.version === version ? headline : scanDecision(item.decision) === "not-scanned"
                 ? "Not analyzed"
                 : decisionLabel(scanDecision(item.decision))}
             </span>
