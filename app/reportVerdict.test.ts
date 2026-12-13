@@ -39,3 +39,28 @@ it("retains actionable warnings even if the stored decision says allow", () => {
   expect(html).toContain("Block this release");
   expect(html).not.toContain("The scanner allows");
 });
+
+function dossier(scores: Record<string, unknown>, findings: Record<string,unknown>[] = []) {
+  return renderToStaticMarkup(createElement(AnalysisReport, { signedIn: true, data: {
+    extension, id: extension.id, version: "1", versions: [], scan: { ...scan, coverage_percent: 100,
+      analysis_coverage: { required_providers_complete: true }, ...scores },
+    files: [{ path: "index.js" }], findings, dependencies: [],
+  } }));
+}
+it("keeps independent observed zero and maximum values", () => {
+  const html = dossier({ risk_score: 0, malware_score: 100 });
+  expect(html).toMatch(/Operational risk.*0\/100.*Malware evidence.*100\/100/);
+  expect(html.match(/<meter/g)).toHaveLength(2);
+});
+it.each([undefined, null, -1, 101, NaN, ""])("omits missing or invalid scores %s", risk_score => {
+  const html = dossier({ risk_score });
+  expect(html).toMatch(/Operational risk.*Not reported.*Malware evidence.*Not reported/);
+  expect(html).not.toContain("<meter");
+});
+it("ranks a blocking finding ahead of reviews, with only three previews", () => {
+  const html = dossier({}, ["first","second","third","blocking"].map(rule_id => ({
+    rule_id, summary: rule_id, actionability: rule_id === "blocking" ? "block" : "review", severity: "HIGH"
+  })));
+  expect(html.match(/data-finding=/g)).toHaveLength(3);
+  expect(html).toMatch(/Why this outcome.*blocking.*first.*second/);
+});

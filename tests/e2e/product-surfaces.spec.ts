@@ -67,7 +67,8 @@ test("extension profile and report use one current outcome", async ({ page }) =>
   await expect(page.locator("#overview").getByRole("link", { name: "Read Analysis Report", exact: true })).toHaveAttribute("href", "/extensions/GitHub.copilot/versions/1.388.0");
   await expect(page.getByText("Primary severity", { exact: true })).toHaveCount(0);
   await page.goto("/extensions/GitHub.copilot/versions/1.388.0");
-  await expect(page.getByText("Analyzed", { exact: true }).first()).toBeVisible();
+  // This legacy inventory snapshot does not attest individual analyzer completion.
+  await expect(page.locator(".summaryOutcome")).toContainText("Incomplete");
   await expect(page.getByText("Operational action", { exact: true })).toHaveCount(0);
 });
 
