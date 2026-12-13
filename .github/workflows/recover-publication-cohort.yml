@@ -1,9 +1,6 @@
 name: Recover attested publication cohort
 
-# One-time operational recovery for the currently staged 250-release cohort.
-# Scanning and promotion remain separate: this workflow only dispatches the
-# attested scanner and asks the existing promotion workflow to validate and
-# activate. It never writes publication rows itself.
+# Refresh the existing bounded cohort through the normal validation and activation workflow.
 on:
   schedule:
     - cron: "10 0 * * *"
@@ -11,14 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       phase:
-        description: Recovery phase to run
+        description: Recovery phase to run (activation requires completed scans)
         required: true
-        default: both
+        default: dispatch
         type: choice
         options:
           - dispatch
           - promote
-          - both
 
 permissions:
   actions: write
@@ -29,18 +25,44 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SCANNER_BUILD: c82d5c60e13d78ad71f90a01909e1c15058a619b
-  SCANNER_HOLDOUT_RUN: "36723970261"
+  SCANNER_BUILD: ${{ vars.PUBLICATION_SCANNER_BUILD || 'c82d5c60e13d78ad71f90a01909e1c15058a619b' }}
+  SCANNER_HOLDOUT_RUN: ${{ vars.PUBLICATION_SCANNER_HOLDOUT_RUN || '36723970261' }}
   EXPECTED_REPORTS: "250"
-  CANARY_SOURCE_RUN: "36610861702"
-  CANARY_JOB_ID: candidate-32e3e4d8-3835-488e-a5cb-795764dfb0e7
 
 jobs:
+  inputs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      available: ${{ steps.holdout.outputs.available }}
+      fresh_since: ${{ steps.holdout.outputs.fresh_since }}
+      queue_since: ${{ steps.holdout.outputs.queue_since }}
+    steps:
+      - name: Check that the configured accuracy artifact is available
+        id: holdout
+        env:
+          GH_TOKEN: ${{ secrets.SCANNER_REPO_READ_TOKEN }}
+        run: |
+          [[ "$SCANNER_BUILD" =~ ^[0-9a-f]{40}$ && "$SCANNER_HOLDOUT_RUN" =~ ^[0-9]+$ ]]
+          artifacts=$(gh api "repos/preethamak/IDE_Scanner/actions/runs/$SCANNER_HOLDOUT_RUN/artifacts" \
+            --jq '[.artifacts[] | select(.name == "scanner-publication-accuracy-gate" and .expired == false)] | length')
+          if [ "$artifacts" -ne 1 ]; then
+            echo "::warning::No usable scanner accuracy artifact for the configured holdout run. A fresh trusted holdout is required before scanning the public cohort."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          echo "fresh_since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%S.000Z)" >> "$GITHUB_OUTPUT"
+          echo "queue_since=$(date -u -d '18 hours ago' +%Y-%m-%dT%H:%M:%S.000Z)" >> "$GITHUB_OUTPUT"
+
   dispatch-scans:
+    needs: inputs
     if: >-
       ${{
-        (github.event_name == 'schedule' && github.event.schedule == '10 0 * * *')
-        || (github.event_name == 'workflow_dispatch' && (inputs.phase == 'dispatch' || inputs.phase == 'both'))
+        needs.inputs.outputs.available == 'true' && (
+          (github.event_name == 'schedule' && github.event.schedule == '10 0 * * *')
+          || (github.event_name == 'workflow_dispatch' && inputs.phase == 'dispatch')
+        )
       }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -95,41 +117,33 @@ jobs:
               exit "$status"
             fi
           done
-      - name: Replay the completed canary callback
+      - name: Queue the exact active cohort through the validation workflow
         if: steps.d1_gate.outputs.available == 'true'
         env:
-          GH_TOKEN: ${{ secrets.SCANNER_REPO_READ_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FRESH_SINCE: ${{ needs.inputs.outputs.queue_since }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "SCANNER_REPO_READ_TOKEN is required to replay the canary callback."
-            exit 1
-          fi
-          gh workflow run retry-scan-callback.yml \
-            --repo preethamak/IDE_Scanner \
+          gh workflow run promote-publication.yml \
+            --repo preethamak/IDE_Scanner_web \
             --ref main \
-            -f source_run_id="$CANARY_SOURCE_RUN" \
-            -f job_id="$CANARY_JOB_ID"
-      - name: Dispatch the attested scanner cohort
-        if: steps.d1_gate.outputs.available == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.SCANNER_REPO_READ_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "SCANNER_REPO_READ_TOKEN is required to dispatch the scanner workers."
-            exit 1
-          fi
-          gh workflow run deep-scan.yml \
-            --repo preethamak/IDE_Scanner \
-            --ref main \
-            -f worker_count=16 \
-            -f jobs_per_worker=16 \
-            -f scanner_build="$SCANNER_BUILD"
+            -f scanner_run_id="$SCANNER_HOLDOUT_RUN" \
+            -f scanner_build="$SCANNER_BUILD" \
+            -f expected_reports="$EXPECTED_REPORTS" \
+            -f fresh_since="$FRESH_SINCE" \
+            -f activate=false \
+            -f queue_candidate_scan=true \
+            -f queue_bulk_scan=false \
+            -f scan_batch_limit="$EXPECTED_REPORTS" \
+            -f cohort_limit="$EXPECTED_REPORTS"
 
   promote:
+    needs: inputs
     if: >-
       ${{
-        (github.event_name == 'schedule' && github.event.schedule == '0 */2 * * *')
-        || (github.event_name == 'workflow_dispatch' && (inputs.phase == 'promote' || inputs.phase == 'both'))
+        needs.inputs.outputs.available == 'true' && (
+          (github.event_name == 'schedule' && github.event.schedule == '0 */2 * * *')
+          || (github.event_name == 'workflow_dispatch' && inputs.phase == 'promote')
+        )
       }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -158,13 +172,14 @@ jobs:
             exit 0
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
-      - name: Skip when this build is already active
+      - name: Skip when the complete active cohort is fresh
         id: active
         if: steps.promotion_gate.outputs.skip != 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 26e873c5d55e5e386df482c9dbe8bcd7
           CLOUDFLARE_SCAN_DATABASE: abscissa-scan-data
+          FRESH_SINCE: ${{ needs.inputs.outputs.fresh_since }}
         run: |
           source scripts/lib/cloudflare-d1-errors.sh
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
@@ -174,7 +189,7 @@ jobs:
           error_file=$(mktemp)
           set +e
           active_json=$(npx wrangler d1 execute "$CLOUDFLARE_SCAN_DATABASE" --remote --json \
-            --command "SELECT scanner_build,expected_reports,report_count_at_activation FROM app_scan_publication_releases WHERE active=1 LIMIT 1" \
+            --command "SELECT a.scanner_build,a.expected_reports,a.report_count_at_activation,COUNT(r.created_at) AS dated_reports,MIN(r.created_at) AS oldest_scan_at,MAX(r.created_at) AS newest_scan_at FROM app_scan_publication_releases a LEFT JOIN app_scan_publication_release_reports m ON m.release_id=a.id LEFT JOIN app_scan_reports r ON r.scan_id=m.scan_id WHERE a.active=1 GROUP BY a.id LIMIT 1" \
             2>"$error_file")
           status=$?
           set -e
@@ -193,12 +208,11 @@ jobs:
             exit "$status"
           fi
           rm -f "$error_file"
-          active_result=$(ACTIVE_JSON="$active_json" node <<'NODE'
+          active_result=$(ACTIVE_JSON="$active_json" node --input-type=module <<'NODE'
+          import { activeCohortIsFresh } from "./scripts/publication-freshness.mjs";
           const payload = JSON.parse(process.env.ACTIVE_JSON || "[]");
           const row = payload.flatMap((item) => item.results || [])[0] || {};
-          const active = String(row.scanner_build || "").toLowerCase() === process.env.SCANNER_BUILD.toLowerCase()
-            && Number(row.expected_reports) === Number(process.env.EXPECTED_REPORTS)
-            && Number(row.report_count_at_activation) === Number(process.env.EXPECTED_REPORTS);
+          const active = activeCohortIsFresh(row, process.env.SCANNER_BUILD, Number(process.env.EXPECTED_REPORTS), process.env.FRESH_SINCE);
           process.stdout.write(JSON.stringify({ active, row }));
           NODE
           )
@@ -208,10 +222,30 @@ jobs:
           else
             echo "already_active=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Promote only through the exact validation workflow
+      - name: Wait for all active release members to have recent reports
+        id: cohort
         if: steps.promotion_gate.outputs.skip != 'true' && steps.active.outputs.skip != 'true' && steps.active.outputs.already_active != 'true'
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 26e873c5d55e5e386df482c9dbe8bcd7
+          CLOUDFLARE_SCAN_DATABASE: abscissa-scan-data
+          FRESH_SINCE: ${{ needs.inputs.outputs.fresh_since }}
+        run: |
+          [[ "$SCANNER_BUILD" =~ ^[0-9a-f]{40}$ && "$FRESH_SINCE" =~ ^[0-9TZ.:+-]+$ ]]
+          result=$(npx wrangler d1 execute "$CLOUDFLARE_SCAN_DATABASE" --remote --json \
+            --command "SELECT count(*) AS ready FROM app_scan_publication_releases a JOIN app_scan_publication_release_reports m ON m.release_id=a.id WHERE a.active=1 AND EXISTS (SELECT 1 FROM app_scan_jobs j JOIN app_scan_reports r ON r.job_id=j.id WHERE j.extension_id=m.extension_id AND j.version=m.version AND j.expected_scanner_build='$SCANNER_BUILD' AND j.scan_purpose='public_intelligence' AND j.status='complete' AND r.created_at>='$FRESH_SINCE')")
+          ready=$(node -e 'const d=JSON.parse(process.argv[1]);process.stdout.write(String(d[0]?.results?.[0]?.ready ?? 0))' "$result")
+          if [ "$ready" != "$EXPECTED_REPORTS" ]; then
+            echo "Waiting for public analysis. $ready of $EXPECTED_REPORTS active release members have recent reports."
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Promote only through the exact validation workflow
+        if: steps.cohort.outputs.ready == 'true'
+        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FRESH_SINCE: ${{ needs.inputs.outputs.fresh_since }}
         run: |
           gh workflow run promote-publication.yml \
             --repo preethamak/IDE_Scanner_web \
@@ -219,6 +253,7 @@ jobs:
             -f scanner_run_id="$SCANNER_HOLDOUT_RUN" \
             -f scanner_build="$SCANNER_BUILD" \
             -f expected_reports="$EXPECTED_REPORTS" \
+            -f fresh_since="$FRESH_SINCE" \
             -f activate=true \
             -f queue_candidate_scan=false \
             -f queue_bulk_scan=false \

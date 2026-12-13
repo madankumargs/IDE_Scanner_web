@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { publicationFreshSince } from "./publication-freshness.mjs";
 import { assertAccuracyGate } from "./accuracy-gate.mjs";
 import { MAX_PUBLICATION_REPORTS, validatePublicationManifest } from "./publication-manifest.mjs";
 import { publicCanonicalMismatch, publicationRowMismatch, singleExtensionDetail } from "./publication-canonical.mjs";
@@ -11,6 +12,7 @@ const args = process.argv.slice(2);
 const scannerBuild = valueAfter("--scanner-build");
 const output = valueAfter("--out");
 const expectedReports = Number(valueAfter("--expected-reports") || 100);
+const freshSince = publicationFreshSince(process.env.PUBLICATION_FRESH_SINCE);
 const accuracyGatePath = valueAfter("--accuracy-gate");
 const scanDatabase = process.env.CLOUDFLARE_SCAN_DATABASE || "abscissa-scan-data";
 if (!/^[0-9a-f]{40}$/.test(scannerBuild) || !output || !accuracyGatePath || !Number.isSafeInteger(expectedReports) || expectedReports < 1 || expectedReports > MAX_PUBLICATION_REPORTS) {
@@ -24,8 +26,14 @@ const sql = `
   select r.scan_id,r.extension_id,r.version,r.artifact_sha256,r.created_at,r.report_json
   from app_scan_reports r
   join app_scan_jobs j on j.id = r.job_id
-  where lower(coalesce(j.expected_scanner_build,''))='${scannerBuild}'
+  where ${freshSince ? 'j.expected_scanner_build' : "lower(coalesce(j.expected_scanner_build,''))"}='${scannerBuild}'
     and j.scan_purpose in ('public_intelligence','benchmark')
+    ${freshSince ? `and r.created_at>=${sqlString(freshSince)}
+      and exists (
+        select 1 from app_scan_publication_releases a
+        join app_scan_publication_release_reports m on m.release_id=a.id
+        where a.active=1 and m.extension_id=j.extension_id and m.version=j.version
+      )` : ""}
   order by r.created_at desc
 `;
 const payload = JSON.parse(execFileSync("npx", ["wrangler", "d1", "execute", scanDatabase, "--remote", "--command", sql, "--json"], {
@@ -156,6 +164,7 @@ assertAccuracyGate(accuracyGate, {
 const accuracyGateSha256 = createHash("sha256").update(accuracyGateBytes).digest("hex");
 const validation = {
   scanner_build: scannerBuild,
+  ...(freshSince ? { fresh_since: freshSince } : {}),
   policy_version: first.policy_version,
   ruleset_version: first.ruleset_version,
   score_schema_version: first.score_schema_version,

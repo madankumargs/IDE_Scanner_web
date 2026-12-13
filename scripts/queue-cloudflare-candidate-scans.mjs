@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { publicationFreshSince } from "./publication-freshness.mjs";
 import { defaultMarketplacePageCount } from "./marketplace-pagination.mjs";
 
 const scannerBuild = String(process.env.SCANNER_BUILD || "")
@@ -11,6 +12,7 @@ const scanDatabase =
   process.env.CLOUDFLARE_SCAN_DATABASE || "abscissa-scan-data";
 const batchLimit = boundedInteger("SCAN_BATCH_LIMIT", 100, 1, 10_000);
 const cohortLimit = boundedInteger("COHORT_LIMIT", 250, 1, 10_000);
+const freshSince = publicationFreshSince(process.env.PUBLICATION_FRESH_SINCE);
 const candidateOffset = boundedInteger("COHORT_OFFSET", 0, 0, 10_000);
 const requestedCandidateCount = Math.min(batchLimit, cohortLimit);
 const marketplacePageCount = boundedInteger(
@@ -57,7 +59,7 @@ if (requireActiveRelease) {
   }
 }
 
-const rows = queryD1(`
+const rows = freshSince ? [] : queryD1(`
   SELECT extension_id,chunk_index,payload
   FROM registry_product_chunks
   ORDER BY extension_id,chunk_index
@@ -73,6 +75,30 @@ for (const row of rows) {
 
 const candidates = [];
 const candidateByKey = new Map();
+if (freshSince) {
+  if (candidateOffset !== 0 || batchLimit !== cohortLimit) {
+    throw new Error("A public freshness refresh requires one complete cohort with no offset.");
+  }
+  const active = queryD1(`
+    SELECT m.extension_id,m.version
+    FROM app_scan_publication_releases a
+    JOIN app_scan_publication_release_reports m ON m.release_id=a.id
+    WHERE a.active=1
+    ORDER BY m.extension_id,m.version
+  `);
+  for (const row of active) {
+    const extensionId = String(row.extension_id || "").trim();
+    const version = String(row.version || "").trim();
+    if (extensionId && version) candidateByKey.set(`${extensionId.toLowerCase()}@${version}`, { extensionId, version, rank: 0, source: "active-publication" });
+  }
+  if (candidateByKey.size !== requestedCandidateCount) {
+    throw new Error(`Expected ${requestedCandidateCount} distinct active release members, found ${candidateByKey.size}.`);
+  }
+}
+const extensionMatch = (id) => freshSince ? `extension_id=${sql(id)}` : `lower(extension_id)=lower(${sql(id)})`;
+const reusableStatus = freshSince
+  ? `(status IN ('queued','running') OR (status='complete' AND completed_at>=${sql(freshSince)}))`
+  : "status IN ('queued','running','complete')";
 for (const chunks of products.values()) {
   let product;
   try {
@@ -158,7 +184,7 @@ const statements = selected.map((item) => {
     now,
     now,
   ].map(sql);
-  return `INSERT INTO app_scan_jobs(id,extension_id,version,profile,status,lifecycle_stage,requester_hash,scan_purpose,expected_scanner_build,created_at,updated_at,last_event_at) SELECT ${values.join(",")} WHERE NOT EXISTS (SELECT 1 FROM app_scan_jobs WHERE lower(extension_id)=lower(${sql(item.extensionId)}) AND version=${sql(item.version)} AND scan_purpose='public_intelligence' AND expected_scanner_build=${sql(scannerBuild)} AND status IN ('queued','running','complete'));`;
+  return `INSERT INTO app_scan_jobs(id,extension_id,version,profile,status,lifecycle_stage,requester_hash,scan_purpose,expected_scanner_build,created_at,updated_at,last_event_at) SELECT ${values.join(",")} WHERE NOT EXISTS (SELECT 1 FROM app_scan_jobs WHERE ${extensionMatch(item.extensionId)} AND version=${sql(item.version)} AND scan_purpose='public_intelligence' AND expected_scanner_build=${sql(scannerBuild)} AND ${reusableStatus});`;
 });
 
 const temp = await mkdtemp(join("/tmp", "guardrails-candidate-d1-"));
@@ -222,7 +248,7 @@ function verifySelectedJobs(items, build) {
     const identityFilter = batch
       .map(
         (item) =>
-          `(lower(extension_id)=lower(${sql(item.extensionId)}) AND version=${sql(item.version)})`,
+          `(${extensionMatch(item.extensionId)} AND version=${sql(item.version)})`,
       )
       .join(" OR ");
     const rows = queryD1(`
@@ -230,7 +256,7 @@ function verifySelectedJobs(items, build) {
       FROM app_scan_jobs
       WHERE scan_purpose='public_intelligence'
         AND expected_scanner_build=${sql(build)}
-        AND status IN ('queued','running','complete')
+        AND ${reusableStatus}
         AND (${identityFilter})
     `);
     for (const row of rows)
