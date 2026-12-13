@@ -7,7 +7,7 @@ type ActiveChunkRead = { active: boolean; payload: string | null };
 type RegistryCatalogEntry = Record<string, unknown>;
 type RegistryCatalogPayload = RegistryCatalogEntry[] | { catalog?: RegistryCatalogEntry[] };
 
-function registryDb(): D1Database | null {
+export function registryDb(): D1Database | null {
   try {
     return getCloudflareContext().env.ABSCISSA_REGISTRY || null;
   } catch {

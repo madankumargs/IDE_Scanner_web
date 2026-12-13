@@ -15,10 +15,11 @@ type CatalogChunk = { payload?: string | null; active_publication_id?: string | 
 export async function reconcileCloudflareBadgeHealth(
   db: D1Database,
   now = new Date().toISOString(),
+  catalogDb = db,
 ): Promise<{ teams_checked: number; teams_changed: number; releases_detected: number }> {
   let catalogResult: { results: CatalogChunk[] };
   try {
-    catalogResult = await db
+    catalogResult = await catalogDb
       .prepare(`
         SELECT c.payload, s.publication_id AS active_publication_id
         FROM registry_publication_state s
@@ -34,7 +35,7 @@ export async function reconcileCloudflareBadgeHealth(
   }
   const activePublication = catalogResult.results.some((row) => Boolean(row.active_publication_id));
   if (!activePublication) {
-    catalogResult = await db
+    catalogResult = await catalogDb
       .prepare("SELECT payload FROM registry_section_chunks WHERE section=? ORDER BY chunk_index")
       .bind("catalog")
       .all<CatalogChunk>();

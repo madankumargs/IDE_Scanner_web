@@ -1,0 +1,72 @@
+name: Stage isolated public catalog
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage-isolated-public-catalog
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 26e873c5d55e5e386df482c9dbe8bcd7
+      CATALOG_STAGE: abscissa-public-catalog-staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Export the active public catalog
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_REGISTRY_DATABASE: abscissa-registry
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          mkdir -p .tmp/catalog-stage
+          node scripts/export-cloudflare-registry-snapshot.mjs --out .tmp/catalog-stage/source.json
+          test "$(wc -c < .tmp/catalog-stage/source.json)" -lt 100000000
+      - name: Copy public catalog into the isolated database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          databases=$(npx wrangler d1 list --json)
+          stage_count=$(jq --arg name "$CATALOG_STAGE" '[.[] | select(.name == $name)] | length' <<< "$databases")
+          if [ "$stage_count" -eq 0 ]; then
+            if [ "$(jq 'length' <<< "$databases")" -ge 10 ]; then
+              echo "::error::No D1 database slot is available within the free account limit."
+              exit 1
+            fi
+            npx wrangler d1 create "$CATALOG_STAGE" --update-config=false --use-remote=false
+          elif [ "$stage_count" -ne 1 ]; then
+            echo "::error::The staging database name is ambiguous."
+            exit 1
+          fi
+          for schema in d1/migrations-registry/000{1_public_registry,2_chunk_public_registry,3_atomic_public_registry}.sql; do
+            npx wrangler d1 execute "$CATALOG_STAGE" --remote --file "$schema"
+          done
+          active=$(npx wrangler d1 execute "$CATALOG_STAGE" --remote --json \
+            --command "SELECT count(*) AS active FROM registry_publication_state WHERE state_key='active'")
+          if [ "$(jq -er '.[0].results[0].active' <<< "$active")" -eq 0 ]; then
+            node scripts/import-public-registry-d1.mjs .tmp/catalog-stage/source.json \
+              --split-dir .tmp/catalog-stage/sql --max-part-bytes 4000000
+            for part in .tmp/catalog-stage/sql/part-*.sql; do
+              npx wrangler d1 execute "$CATALOG_STAGE" --remote --file "$part"
+            done
+          fi
+      - name: Verify the full public catalog round trip
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          CLOUDFLARE_REGISTRY_DATABASE="$CATALOG_STAGE" \
+            node scripts/export-cloudflare-registry-snapshot.mjs --out .tmp/catalog-stage/target.json
+          cmp -s .tmp/catalog-stage/source.json .tmp/catalog-stage/target.json
+          echo "Staging public catalog matches the source sections, products, and release attestation." >> "$GITHUB_STEP_SUMMARY"
