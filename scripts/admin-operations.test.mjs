@@ -195,10 +195,10 @@ describe('admin hostname and single-use sign-in',()=>{
   expect(adminHostRedirect(root)).toBeNull();
   expect(adminPageRequest(root).url).toBe('https://admin.abscissa.dev/admin');
   expect(adminHostRedirect(request('abscissa.dev','/admin')).href).toBe('https://admin.abscissa.dev/');
-  expect(adminHostRedirect(request('admin.abscissa.dev','/admin/operations/roles')).href).toBe('https://admin.abscissa.dev/operations/roles');
+  expect(adminHostRedirect(request('admin.abscissa.dev','/admin/operations/access')).href).toBe('https://admin.abscissa.dev/operations/access');
   expect(adminHostRedirect(request('testui.abscissa.dev','/admin'))).toBeNull();
-  const roles = request('admin.abscissa.dev','/operations/roles?page=2');
-  expect(adminPageRequest(roles).url).toBe('https://admin.abscissa.dev/admin/operations/roles?page=2');
+  const roles = request('admin.abscissa.dev','/operations/access?page=2');
+  expect(adminPageRequest(roles).url).toBe('https://admin.abscissa.dev/admin/operations/access?page=2');
   expect(adminPageRequest(request('admin.abscissa.dev','/api/admin/operations/jobs')).url).toBe('https://admin.abscissa.dev/api/admin/operations/jobs');
   expect(adminHostRedirect(request('admin.abscissa.dev','/pricing')).hostname).toBe('abscissa.dev');expect(adminHostRedirect(request('admin.abscissa.dev','/api/admin/operations/jobs'))).toBeNull();expect(adminHostRedirect(request('abscissa.dev','/'))).toBeNull();
  });

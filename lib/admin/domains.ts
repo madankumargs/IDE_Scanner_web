@@ -15,7 +15,7 @@ const isDashboard = (path: string) =>
 // needs the app directory prefix. Never forward staging requests to production.
 export function adminHostRedirect(request: Request): URL | null {
   const url = new URL(request.url);
-  const host = requestHost(request);
+  const host = url.hostname;
   if (host !== ADMIN_HOST && host !== "abscissa.dev") return null;
   const path = url.pathname;
   if (/^\/admin(\/|$)/.test(path)) {
@@ -38,7 +38,9 @@ export function adminPageRequest(request: Request) {
   const url = new URL(request.url);
   if (url.hostname !== ADMIN_HOST || (url.pathname !== "/" && !isDashboard(url.pathname))) return request;
   url.pathname = url.pathname === "/" ? "/admin" : "/admin" + url.pathname;
-  return new Request(url.toString(), request);
+  const internal = new Request(url.toString(), request);
+  internal.headers.set("host", ADMIN_HOST);
+  return internal;
 }
 
 export function adminPageLink(section = "") {
