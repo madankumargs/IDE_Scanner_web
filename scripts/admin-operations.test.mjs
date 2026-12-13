@@ -163,6 +163,33 @@ describe('reviewable company publishing',()=>{
 });
 
 describe('admin hostname and single-use sign-in',()=>{
+ it('gives signed-out and unauthorized visitors distinct recovery screens without exposing the challenge',async()=>{
+  const url='https://abscissa.dev/api/admin/sso/start?challenge='+'c'.repeat(64);
+  for(const [user,reason,status] of [[null,'expired',401],[{id:'other'},'denied',403]]) {
+   state.user=user;
+   const start=accept=>sso(new Request(url,{headers:{accept}}),{params:Promise.resolve({action:'start'})});
+   const result=await start('text/html');
+   expect(result.headers.get('location')).toBe('https://abscissa.dev/account?admin='+reason);
+   expect(result.headers.get('cache-control')).toContain('no-store');
+   expect((await start('application/json')).status).toBe(status);
+   expect(sql.prepare('SELECT count(*) AS n FROM app_admin_sso_tickets').get().n).toBe(0);
+  }
+ });
+ it('distinguishes storage failures from permission denials',async()=>{
+  sql.exec('DROP TABLE app_admin_sso_tickets');
+  const response=await sso(request('abscissa.dev','/api/admin/sso/start?challenge='+'c'.repeat(64)),{params:Promise.resolve({action:'start'})});
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({error:'Admin sign-in is temporarily unavailable.'});
+ });
+ it('recognizes two explicitly configured owners without granting access by email alone',async()=>{
+  state.env.ABSCISSA_ADMIN_USER_IDS='github:100, google:200';
+  for (const id of ['github:100','google:200','other']){
+   state.user={id,email:'same@example.test'};
+   const check=requireAdmin(request('abscissa.dev','/admin'),'access:write');
+   if(id==='other') await expect(check).rejects.toMatchObject({status:403});
+   else await expect(check).resolves.toMatchObject({id});
+  }
+ });
  it('routes only the admin host and does not expand cookie scope',()=>{
   expect(adminHostRedirect(request('admin.abscissa.dev','/')).pathname).toBe('/admin');expect(adminHostRedirect(request('admin.abscissa.dev','/pricing')).hostname).toBe('abscissa.dev');expect(adminHostRedirect(request('admin.abscissa.dev','/api/admin/operations/jobs'))).toBeNull();expect(adminHostRedirect(request('abscissa.dev','/'))).toBeNull();
  });

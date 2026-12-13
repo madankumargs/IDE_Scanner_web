@@ -87,6 +87,16 @@ export default function AccountPage() {
     typeof window === "undefined"
       ? "/workspace"
       : new URLSearchParams(window.location.search).get("next") || "/workspace";
+  const isProduct = typeof window !== "undefined" && window.location.hostname === "abscissa.dev";
+  const adminStart = isProduct && /^\/api\/admin\/sso\/start\?challenge=[a-f0-9]{64}$/.test(destination);
+  const adminStatus = isProduct ? new URLSearchParams(window.location.search).get("admin") : null;
+  const adminNotice = adminStatus === "denied"
+    ? "This account has no admin role. Switch accounts or ask the owner for access."
+    : adminStatus === "expired"
+      ? "Your admin sign-in expired. Start again to get a fresh link."
+      : adminStatus === "unavailable"
+        ? "Admin sign-in is temporarily unavailable. Try again in a moment."
+        : "";
   const isHackathonEntry =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("source") === "hackathon";
@@ -150,10 +160,10 @@ export default function AccountPage() {
     window.history.replaceState(null, "", clean);
   }, []);
   useEffect(() => {
-    if (isHackathonEntry && account?.profile?.onboarding_completed) {
+    if (!adminStart && !adminNotice && isHackathonEntry && account?.profile?.onboarding_completed) {
       router.replace(safeDestination(destination));
     }
-  }, [account, destination, isHackathonEntry, router]);
+  }, [account, destination, isHackathonEntry, router, adminStart, adminNotice]);
   async function oauth(provider: "google" | "github") {
     trackProductEvent({
       name: "workspace_signup_started",
@@ -294,6 +304,32 @@ export default function AccountPage() {
         <div className="authLoading">
           <LoaderCircle className="spin" /> Opening secure session…
         </div>
+      </main>
+    );
+  if (adminNotice || (account && adminStart))
+    return (
+      <main className="authProductPage accountModern">
+        <section className="signedInProduct">
+          <div>
+            <span><ShieldCheck /> Abscissa Admin</span>
+            <h1>{adminStatus === "denied" ? "Access required" : "Admin sign-in"}</h1>
+            {account && <p>{account.email}</p>}
+            {adminNotice && <p role="alert">{adminNotice}</p>}
+          </div>
+          <div>
+            <a className="button" href={adminStart && !adminNotice ? destination : "https://admin.abscissa.dev/api/admin/sso/login"}>
+              {adminStart && !adminNotice ? "Continue to admin" : "Restart sign-in"}
+            </a>
+            {account && (
+              <button className="button buttonQuiet" onClick={async () => {
+                await signOut();
+                window.location.assign("https://admin.abscissa.dev/api/admin/sso/login");
+              }}>
+                <LogOut /> Switch account
+              </button>
+            )}
+          </div>
+        </section>
       </main>
     );
   if (account && !account.profile?.onboarding_completed)
