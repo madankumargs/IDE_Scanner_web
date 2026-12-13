@@ -64,17 +64,19 @@ export function reportVerdict(scan: RecordData, id: string, version: string, reg
     && artifact && completed && !empty && percent === 100;
   const block = groups.some(group => group.actionability === "block") || scan.decision === "block" || ["confirmed_threat", "preventive_block"].includes(key(scan.public_outcome));
   const review = groups.length > 0 || scan.decision === "review" || scan.public_outcome === "investigate";
-  const decision = block ? "block" : !complete ? "incomplete"
+  const decision: "block" | "review" | "allow" | "incomplete" = block ? "block" : !complete ? "incomplete"
     : review ? "review" : scan.decision === "allow" ? "allow" : "incomplete";
   function explain() {
     if (decision === "block") {
       return complete
-        ? "Block this release because the scanner flagged a policy violation."
-        : "Block this release because a policy warning remains despite incomplete analysis.";
+        ? "Block this release and do not install it because the scanner flagged a policy violation."
+        : "Block this release even though analysis is incomplete because a blocking warning remains.";
     }
-    if (decision === "review") return "Review the flagged behavior before using this release.";
-    if (decision === "allow") return "The scanner allows this release because the completed analysis found no blocking or review issues.";
-    if (review) return "Analysis is incomplete and the flagged behavior still needs review.";
+    if (decision === "review") return "Review the flagged behavior before installing this release.";
+    if (decision === "allow") return "The scanner allows this release because the completed checks found no issues requiring review.";
+    if (review) return analyzerStatus === "Unconfirmed"
+      ? "Required analyzer completion is unconfirmed, so analysis is incomplete and the flagged behavior still needs review."
+      : "Analysis is incomplete and the flagged behavior still needs review.";
     if (!artifact) return "The verdict is incomplete because the package identity could not be confirmed.";
     if (analyzerStatus === "Unconfirmed") return "Analysis is incomplete because required analyzer completion is unconfirmed.";
     if (!completed) return "The verdict is incomplete because analysis did not finish successfully.";

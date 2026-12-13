@@ -12,6 +12,13 @@
 .mast :global(.dossierDecision>p){margin:0!important;font-size:13px!important;line-height:1.5!important;color:var(--report-muted)!important}
 .mast :global(.dossierDecision.block){border-color:var(--red,#ba3038)!important}.mast :global(.dossierDecision.review){border-color:var(--amber,#966000)!important}
 .mast :global(.dossierDecision>.button){justify-self:start;min-height:34px;margin-top:4px;font-size:12px}
+.mast :global(.dossierDecision > .button.buttonDark) {
+  background-color: var(--brand) !important;
+  color: var(--product-paper) !important;
+}
+.mast :global(.dossierDecision > .button.buttonDark:hover) {
+  background-color: var(--ledger-signal-ink) !important;
+}
 .mast :global(.reportHeaderActions){grid-column:1/-1;display:flex!important;flex-wrap:wrap;gap:8px!important;margin:0!important;border-top:1px solid var(--report-line);padding-top:16px}
 .mast :global(.reportActions){display:flex!important;flex-wrap:wrap;gap:8px!important;margin:0!important;width:auto!important}
 .mast :global(.reportHeaderActions .button){min-height:34px!important;border-radius:4px!important;font-size:12px!important}
@@ -32,3 +39,70 @@
 .workflow{scroll-margin-top:90px;display:grid;grid-template-columns:175px minmax(0,1fr);gap:32px;margin:32px 0;padding:24px 0;border-top:1px solid var(--report-line)}.workflow>div>span{font:400 11px var(--mono);color:var(--report-muted)}.workflow h2{font-size:18px;margin:8px 0}.workflow p{font-size:13px}.workflow :global(.reportActions){display:grid!important;gap:16px!important;margin:0!important;width:100%!important}.workflow :global(.monitorPrompt){margin:0!important;border:1px solid var(--report-line)!important;border-radius:4px!important;padding:20px!important;background:var(--white,#fff)!important;box-shadow:none!important}.workflow :global(.monitorPrompt strong){font-size:17px!important}.workflow :global(.monitorPrompt p){font-size:13px!important}
 @media(max-width:980px){.mast :global(.dossierMast){grid-template-columns:1fr 1fr}.layout{grid-template-columns:145px minmax(0,1fr)!important;gap:24px!important}.workflow{grid-template-columns:145px minmax(0,1fr);gap:24px}}
 @media(max-width:700px){.shell{width:calc(100% - 24px);padding-top:12px}.mast :global(.dossierMast){grid-template-columns:1fr;padding:18px!important;gap:18px!important}.mast :global(.dossierDecision){padding-left:14px!important}.mast :global(.xid-lg .xid-name){font-size:21px!important}.pulse{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.pulse strong{font-size:21px}.layout{grid-template-columns:1fr!important;gap:18px!important}.layout :global(.dossierRail){position:static!important;display:flex!important;overflow:auto;gap:6px;padding-bottom:8px!important;border-bottom:1px solid var(--report-line)!important}.layout :global(.dossierRail>header),.layout :global(.dossierRailGroup>span){display:none!important}.layout :global(.dossierRailGroup){display:flex;padding:0;gap:4px;flex-shrink:0}.layout :global(.dossierRail a){white-space:nowrap}.sectionHeading{align-items:start}.sectionHeading h2{font-size:20px}.sectionHeading button{max-width:125px;flex-shrink:1}.capabilityList>div{grid-template-columns:1fr;gap:5px}.workflow{grid-template-columns:1fr;gap:14px}.workflow>div>p{margin-bottom:0}}
+
+/* Keep decision evidence above the technical detail on small screens. */
+.shell .pulse {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  padding: 0 !important;
+  gap: 1px !important;
+  background: var(--report-line) !important;
+}
+.shell .pulse > article {
+  min-height: 0 !important;
+  height: auto !important;
+  padding: 12px 16px !important;
+  background: var(--product-paper) !important;
+}
+.shell .pulse > article strong {font-size: 18px !important}
+.decisionGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.decisionGrid h2 {font-size: 19px; margin: 0; line-height: 1.35}
+.decisionGrid .sectionHeading {flex-wrap: wrap; gap: 4px 12px}
+.finding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  width: 100%;
+  padding: 13px 4px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--report-line);
+  color: var(--report-ink);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.finding > * {grid-column: 1}
+.finding span, .finding code {font: 12px/1.45 var(--mono); color: var(--report-muted)}
+.finding strong {font: 600 14px/1.45 var(--sans)}
+.finding svg {grid-column: 2; grid-row: 2; color: var(--brand)}
+.finding:hover {background: var(--brand-soft)}
+.finding:focus-visible, .shell :global(.ds-evidence-locations code:focus) {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.scores {
+  padding: 18px;
+  border: 1px solid var(--report-line);
+  border-radius: 4px;
+  background: var(--product-paper);
+}
+.score {display: grid; grid-template-columns: 1fr auto; gap: 6px; margin: 16px 0; font: 500 13px/1.5 var(--sans)}
+.score strong {font: 600 13px/1.5 var(--mono)}
+.score meter {grid-column: 1/-1; width: 100%; height: 10px; border: 0; appearance: none; background: var(--report-line)}
+.score meter::-webkit-meter-bar {background: var(--report-line); border: 0; height: 100%}
+.score meter::-webkit-meter-optimum-value {background: var(--product-blue)}
+.score meter::-moz-meter-bar {background: var(--product-blue)}
+.scores p, .scores > strong {margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--report-muted)}
+.scores > strong {display: block}
+@media (max-width: 900px) {
+  .decisionGrid {grid-template-columns: minmax(0, 1fr); gap: 16px}
+}
+@media (max-width: 700px) {
+  .shell .pulse {grid-template-columns: repeat(2, minmax(0, 1fr)) !important}
+  .shell .pulse > article {padding: 8px 10px !important}
+}

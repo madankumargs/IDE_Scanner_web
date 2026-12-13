@@ -40,7 +40,6 @@ import OverviewSection from "@/app/dossier/OverviewSection";
 import EvidenceIntelligenceReport from "@/app/EvidenceIntelligenceReport";
 import { benchmarkValidation } from "@/lib/benchmarkLookup";
 import {
-  coveragePresentation,
   requiresReview,
 } from "@/lib/classificationContract";
 import type {
@@ -108,7 +107,18 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
     scan.scan_purpose === "benchmark"
       ? benchmarkValidation(id, version, String(scan.artifact_sha256 || ""))
       : null;
-  const coverage = coveragePresentation(scan);
+  function inspectFinding(index: number) {
+    setActive("alerts");
+    if (window.location.hash !== "#alerts") window.history.pushState(null, "", "#alerts");
+    window.requestAnimationFrame(() => {
+      const group = document.getElementById("evidence-" + index);
+      if (!(group instanceof HTMLDetailsElement)) return focusEvidencePanel();
+      group.open = true;
+      const target = group.querySelector<HTMLElement>(".ds-evidence-locations code") ?? group.querySelector("summary");
+      target?.focus({ preventScroll: true });
+      group.scrollIntoView({ block: "center" });
+    });
+  }
   const badgeCount = (section: Section) =>
     section === "alerts"
       ? actionableGroups.length + lowGroups.length
@@ -123,10 +133,10 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
               : 0;
   useEffect(() => {
     const selectHash = () => {
-      const section = window.location.hash.slice(1) as Section;
+      const section = (window.location.hash.slice(1) || "overview") as Section;
       if (sections.some((item) => item.id === section)) {
         setActive(section);
-        window.requestAnimationFrame(focusEvidencePanel);
+        if (window.location.hash) window.requestAnimationFrame(focusEvidencePanel);
       }
     };
     selectHash();
@@ -141,13 +151,12 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
       >
         Back to extension profile
       </Link>
-      <div className={`${reportStyles.mast} productReportMast`}><DossierHeader id={id} version={version} extension={extension} scan={scan} verdict={verdict} /></div>
+      <div className={`${reportStyles.mast} productReportMast`}><DossierHeader highlight={decision !== "block" || actionableGroups[0]?.actionability === "block" ? actionableGroups[0]?.summary : undefined} onInspect={actionableGroups.length ? () => inspectFinding(0) : undefined} id={id} version={version} extension={extension} scan={scan} verdict={verdict} /></div>
       <section className={`${reportStyles.pulse} productReportPulse`} aria-label="Scan summary">
         <article><span>Actionable findings</span><strong>{actionableGroups.length}</strong></article>
         <article><span>Contextual notes</span><strong>{lowGroups.length + contextualGroups.length}</strong></article>
         <article><span>Files analyzed</span><strong>{files.length}</strong></article>
         <article><span>Dependencies</span><strong>{dependencies.length}</strong></article>
-        <article><span>{coverage.label}</span><strong>{verdict.coverageText}</strong></article>
       </section>
       <details className={`${immutableStyles.immutableBar} productReportImmutableBar`}>
         <summary><LockKeyhole size={14} aria-hidden="true" /> Scan details & limits <span>Saved scan report</span></summary>
@@ -199,6 +208,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
         <section id="report-evidence" className="dossierContent" tabIndex={-1} aria-label={sections.find((section) => section.id === active)?.label}>
           {active === "overview" ? (
             <OverviewSection
+              onInspect={inspectFinding}
               decision={decision}
               verdict={verdict}
               scan={scan}
@@ -230,7 +240,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
           ) : null}
           {active === "alerts" ? (
             <AlertsSection
-              analysisComplete={scan.analysis_status === "complete"}
+              analysisComplete={verdict.complete}
               actionableGroups={actionableGroups}
               lowGroups={lowGroups}
               contextualGroups={contextualGroups}
@@ -257,7 +267,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
             <PublisherSection extension={extension} files={files} />
           ) : null}
           {active === "provenance" ? <ProvenanceSection scan={scan} /> : null}
-          {active === "coverage" ? <CoverageSection scan={scan} /> : null}
+          {active === "coverage" ? <CoverageSection verdict={verdict} scan={scan} /> : null}
           {active === "raw" ? (
             <RawEvidenceSection scan={scan} findings={findings} />
           ) : null}
@@ -313,6 +323,11 @@ function groupFindings(findings: ReportFinding[]): Group[] {
       ? item.file_refs.map(String)
       : [];
     if (current) {
+      if (actionabilityRank(actionability) > actionabilityRank(current.actionability) ||
+          (actionability === current.actionability && severityRank(findingSeverity) > severityRank(current.severity))) {
+        current.summary = String(item.summary || item.evidence_summary || rule.replaceAll("-", " "));
+        current.locations = [...new Set([...locations, ...current.locations])];
+      }
       current.count += 1;
       current.occurrences += findingOccurrences(item, locations);
       current.severity =
@@ -348,7 +363,7 @@ function groupFindings(findings: ReportFinding[]): Group[] {
     (a, b) =>
       actionabilityRank(b.actionability) - actionabilityRank(a.actionability) ||
       severityRank(b.severity) - severityRank(a.severity) ||
-      b.count - a.count,
+      a.rule.localeCompare(b.rule),
   );
 }
 function findingOccurrences(item: ReportFinding, locations: string[]) {
@@ -375,7 +390,7 @@ function severityRank(value: string) {
 function actionabilityRank(value: string) {
   return (
     (
-      { block: 5, investigate: 4, review: 3, low: 2, contextual: 1 } as Record<
+      { block: 5, investigate: 3, review: 3, low: 2, contextual: 1 } as Record<
         string,
         number
       >
