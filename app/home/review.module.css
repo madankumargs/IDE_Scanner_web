@@ -41,11 +41,6 @@
 .home .intro :global(.extensionSearch) > form button:hover { background:white !important; }
 .home .intro :global(.extensionSearch) > label { display:flex; align-items:center; gap:12px; margin-top:10px; color:#9da7bb; font-size:13px; }
 .home .intro select { border:0; border-radius:5px; background:#090a0c; color:#d9deea; font:500 13px var(--sans); cursor:pointer; min-height:34px; }
-.intro :global(.discoveryResults) { background:#14161c; border-radius:10px; padding:12px; overflow:auto; max-height:440px; }
-.home .intro :global(.discoveryResults) :is(article,section) { color:#f4f6f9; background:#14161c; border-color:#373c47; }
-.home .intro :global(.discoveryResults) :is(small,code,strong,span,p) {color:#d2d9e9;}
-.home .intro :global(.discoveryResults) a {color:#acc0ff;}
-.home .intro :global(.discoveryError) { color:#ffc0c0; margin-top:12px; }
 .visual { position:relative; }
 .visual .ribbon { display:block; width:100%; height:auto; aspect-ratio:600/440; }
 .signal button { display:grid; place-items:center; border:1px solid #333640; color:#d8deec; background:#101217; border-radius:7px; width:42px; height:42px; }

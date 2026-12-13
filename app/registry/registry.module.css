@@ -44,7 +44,6 @@
 .page .discoverySearch :global(.extensionSearch) > form button { background:#e4eaff !important; color:#0a0c11 !important; box-shadow:none !important; padding:0 15px; border:0; width:auto; border-radius:6px; }
 .page .discoverySearch :global(.extensionSearch) > label { font-size:13px; display:flex; align-items:center; margin-top:10px; gap:10px; color:var(--muted); }
 .page .discoverySearch select {background:#090a0c; color:var(--ink); border:none; font-size:13px; min-height:32px; }
-.page .discoverySearch :global(.discoveryResults) {background:white; color:#142134; padding:14px; border-radius:10px; --ledger-muted:#40526a; --ledger-ink:#141e2d; }
 .page .snapshot { background:none; border-block:1px solid var(--line); border-inline:0; border-radius:0; padding-block:20px; margin:0; box-shadow:none; }
 .page .snapshot > div { padding:0 20px; background:transparent; border-color:var(--line); }
 .page .snapshot > div:first-child {padding-left:0;}

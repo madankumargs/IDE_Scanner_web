@@ -26,3 +26,31 @@ body:has([data-registry]) .pageContent { background:#090a0c !important; }
   body:has([data-release-home], [data-registry], [data-reports]) [aria-controls="feedback-dialog"] { width:38px; height:38px; padding:0; right:12px; bottom:14px; justify-content:center; }
   body:has([data-release-home], [data-registry], [data-reports]) [aria-controls="feedback-dialog"] span { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
 }
+
+/* Search is mounted in both dark page headers. Cover asynchronous states too. */
+:is([data-release-home], [data-registry]) .extensionSearch {
+  & .discoveryResults {
+    --ink:#f2f4fa;
+    --muted:#bdc6db;
+    --faint:#b2bdd2;
+    --acid-dark:#a9c3ff;
+    --line:#373c47;
+    --ledger-ink:var(--ink);
+    --ledger-muted:var(--muted);
+    background:#14161c;
+    color:var(--ink);
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:0 14px;
+    max-height:440px;
+    overflow:auto;
+    overflow-wrap:anywhere;
+  }
+  & .discoveryResults > section:last-child { border-bottom:0; }
+  & .discoveryResults article { padding-block:10px; }
+  & .discoveryResults a { color:#b5caff; }
+  & .discoveryResults a:hover { color:white; text-decoration:underline; }
+  & .discoveryResults a:focus-visible { outline:2px solid #b5caff; outline-offset:2px; }
+  & :is(.discoveryLoading,.exactMiss) { background:#191e2b; color:#d5def3; border-color:#9abaff; }
+  & .discoveryError { background:#301c22; color:#ffc7c9; border-color:#ff949a; }
+}
