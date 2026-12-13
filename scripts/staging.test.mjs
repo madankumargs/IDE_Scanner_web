@@ -16,6 +16,13 @@ const prod = ts.parseConfigFileTextToJson("wrangler.jsonc", readFileSync("wrangl
 afterEach(() => vi.unstubAllEnvs());
 
 describe("testui deployment", () => {
+  it("keeps production owners in Cloudflare and staging owners in the test environment", () => {
+    expect(prod.keep_vars).toBe(true);
+    expect(prod.vars).not.toHaveProperty("ABSCISSA_ADMIN_USER_IDS");
+    const stage = stagingConfig(settings);
+    expect(stage.keep_vars).toBeUndefined();
+    expect(stage.vars.ABSCISSA_ADMIN_USER_IDS).toBe(settings.STAGING_ADMIN_USER_IDS);
+  });
   it("isolates the staging website and admin data", () => {
     const config = stagingConfig(settings);
     expect(config.routes).toEqual([{ pattern: "testui.abscissa.dev", custom_domain: true }]);

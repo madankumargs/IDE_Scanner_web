@@ -38,7 +38,15 @@ history remain available.
 | Editor | Analytics, blog content, facts and draft preparation |
 | Publisher | Analytics, content and publishing review/approval/scheduling |
 
-`ABSCISSA_ADMIN_USER_IDS` remains the immutable owner allowlist. At /admin/operations/access, the owner can enter an existing account email to
+Set `ABSCISSA_ADMIN_USER_IDS` on the production Worker in Cloudflare before
+the first deployment or when replacing the Worker. Use comma-separated
+account IDs from the corresponding sign-in providers. An email address
+is insufficient. Keep a working owner until the new sign-in has been tested.
+Production uses `keep_vars` to retain dashboard-managed variables across
+deployments. Remove obsolete variables explicitly in the dashboard.
+Staging uses its own separate owner list.
+
+At /admin/operations/access, the owner can enter an existing account email to
 assign or disable a role. The address must resolve to one account. Grants remain
 bound to its ID, so another account cannot inherit access by using the same email.
 Revocation takes effect at the next request. The approval capability is separate from editing, but a publisher can
