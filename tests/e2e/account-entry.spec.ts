@@ -39,12 +39,13 @@ test("ribbon animates, pauses, and a report can be changed", async ({ page }) =>
   await page.addInitScript(() => localStorage.setItem("guardrails-consent","denied"));
   await page.goto("/");
   const ribbon = page.getByRole("slider",{name:"Rotate ribbon"});
-  const before = await ribbon.screenshot();
-  await expect.poll(async () => before.equals(await ribbon.screenshot())).toBe(false);
+  await expect(page.locator(".particles-canvas")).toHaveCount(1);
+  const before = await ribbon.screenshot({caret:"initial"});
+  await expect.poll(async () => before.equals(await ribbon.screenshot({caret:"initial"}))).toBe(false);
   await page.getByRole("button", { name:"Pause animation" }).click();
   await expect(page.getByRole("button", { name:"Play animation" })).toBeVisible();
-  const frame = await ribbon.screenshot();
-  expect(frame.equals(await ribbon.screenshot())).toBe(true);
+  const frame = await ribbon.screenshot({caret:"initial"});
+  expect(frame.equals(await ribbon.screenshot({caret:"initial"}))).toBe(true);
   const report = page.locator("[data-release-home] [aria-live=polite] a").first();
   const original = await report.getAttribute("href");
   await page.getByRole("button",{name:"Next report"}).click();
