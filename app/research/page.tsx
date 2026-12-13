@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import {
   ArrowRight,
   BookOpen,
@@ -55,9 +56,8 @@ export default function ResearchPage() {
       </section>
 
       <section className={styles.principles} aria-label="Research principles">
-        {principles.map((principle, index) => (
+        {principles.map((principle) => (
           <span key={principle}>
-            <i>{String(index + 1).padStart(2, "0")}</i>
             <CheckCircle2 />
             {principle}
           </span>
@@ -67,9 +67,7 @@ export default function ResearchPage() {
       <section className={styles.feature}>
         <Link href={`/research/${featured.slug}`}>
           <div className={styles.featureArt} aria-hidden="true">
-            <span>CAPABILITY</span>
-            <strong>≠</strong>
-            <span>MALWARE</span>
+            <Image src="/brand/package-evidence.webp" width={690} height={630} alt="" unoptimized />
           </div>
           <div className={styles.featureCopy}>
             <span>
@@ -84,7 +82,7 @@ export default function ResearchPage() {
         </Link>
         <aside>
           <FlaskConical />
-          <small>Validation, not decoration</small>
+          <small>Published benchmark</small>
           <h3>See which results we are willing to publish.</h3>
           <p>
             The frozen benchmark withholds a result when its exact Deep Scan
@@ -108,11 +106,8 @@ export default function ResearchPage() {
           </p>
         </header>
         <div>
-          {articles.map((article, index) => (
+          {articles.map((article) => (
             <Link href={`/research/${article.slug}`} key={article.slug}>
-              <span className={styles.articleNumber}>
-                {String(index + 2).padStart(2, "0")}
-              </span>
               <BookOpen />
               <div>
                 <span>

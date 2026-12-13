@@ -1,11 +1,11 @@
 import Link from "next/link";
+import Image from "next/image";
 import { FileSearch, GitCompareArrows, ShieldCheck } from "lucide-react";
 import ExtensionIcon from "@/app/ExtensionIcon";
 import ExtensionSearch from "@/app/ExtensionSearch";
 import { getPublicInventory, type PublicInventoryItem } from "@/lib/productData";
 import { decisionLabel } from "@/lib/dossierPresentation";
 import styles from "./authorityLanding.module.css";
-import ExtensionSignalBoard from "./ExtensionSignalBoard";
 import IdeCompatibility from "./IdeCompatibility";
 import ReleaseReviewFilm from "./ReleaseReviewFilm";
 import TrustProof from "./TrustProof";
@@ -31,20 +31,22 @@ export default async function AuthorityLanding() {
   const inventory = await getPublicInventory(8);
   const review = selectPublicReview(inventory.items);
   const reviewHref = review ? publicReviewHref(review) : "/registry";
+  const scanTime = review?.scanned_at ? Date.parse(review.scanned_at) : NaN;
+  const scanDate = Number.isFinite(scanTime) ? new Date(scanTime) : null;
 
   return (
     <main className={styles.page}>
       <section className={styles.hero} aria-labelledby="landing-heading">
         <div className={styles.heroLayout}>
           <div className={styles.heroCopy}>
-            <span className={styles.heroKicker}>GuardRails by Abscissa</span>
-            <h1 id="landing-heading">Review VS Code extensions before they run.</h1>
+            <span className={styles.heroKicker}>VS Code extension security</span>
+            <h1 id="landing-heading">See what changed <em>before it runs.</em></h1>
             <p className={styles.heroLead}>
-              Inspect the exact package before installing it. Record your team’s decision and compare the next update against the version you reviewed.
+              Find a VS Code extension, read the evidence for its exact release, and decide what your team can run.
             </p>
             <div className={styles.heroSearch}>
               <ExtensionSearch submitLabel="Find extension" placeholder="Extension name or Marketplace URL" />
-              <p className={styles.trialHint}>Public reports and five Deep Scans every 30 days without an account.</p>
+              <p className={styles.trialHint}>Read public reports without an account.</p>
               <div className={styles.searchExamples} aria-label="Example extension searches">
                 <span>Try</span>
                 {["GitHub Copilot", "Cline", "ESLint"].map((name) => (
@@ -53,14 +55,59 @@ export default async function AuthorityLanding() {
               </div>
             </div>
             <div className={styles.heroLinks}>
-              <Link className={styles.heroTextLink} href="/compare">Compare releases</Link>
+              <Link className={styles.heroTextLink} href="/compare">Compare two releases</Link>
               <Link className={styles.heroTextLink} href="#how">See the team review workflow</Link>
             </div>
           </div>
+          <figure className={styles.packageFigure}>
+            <div className={styles.packageVisual}>
+              <picture>
+                <source media="(max-width: 760px)" srcSet="/brand/package-comparison-mobile.webp" />
+                <Image
+                  src="/brand/package-comparison.webp"
+                  width={1200}
+                  height={840}
+                  alt="Illustration of two layered extension packages"
+                  unoptimized
+                  loading="eager"
+                  fetchPriority="high"
+                />
+              </picture>
+            </div>
+            <figcaption className={styles.packageCaption}>
+              <div className={styles.packageCase}>
+                <strong>Nx Console</strong>
+                <small>Historical case study · <time dateTime="2026-09">September 2026</time></small>
+              </div>
+              <span><b>18.94.0</b><small>Separate control</small></span>
+              <span><b><i aria-hidden="true" /> 18.95.0</b><small>Blocked · independently verified advisory match</small></span>
+              <div className={styles.packageCaseAction}>
+                <Link className={styles.heroTextLink} href="/research/nx-console-18-95-0">Read the Nx Console case study</Link>
+              </div>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section className={styles.evidenceIntro} aria-labelledby="evidence-heading">
+        <div className={styles.demoIntro}>
+          <span className={styles.sectionKicker}>Published evidence</span>
+          <h2 id="evidence-heading">Inspect the release, then decide.</h2>
+          <p>A real GuardRails report shows what was inspected and what needs a closer look. Its findings stay attached to the version and package hash.</p>
+          <div className={styles.links}>
+            <Link href="/registry">Browse the extension registry</Link>
+            <Link href="/vscode-extension-security">How the extension scanner works</Link>
+          </div>
+        </div>
           <aside className={styles.reportExample} aria-label="Public extension report">
             <div className={styles.reportTop}>
               <FileSearch size={17} aria-hidden="true" />
-              Public scan evidence
+              <span>Published scan</span>
+              {review && <span className={styles.reportScanned}>
+                {scanDate
+                  ? <>Scanned <time dateTime={scanDate.toISOString()}>{scanDate.toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" })}</time></>
+                  : "Scan date unavailable"}
+              </span>}
             </div>
             {review ? <>
               <div className={styles.reportIdentity}>
@@ -86,7 +133,6 @@ export default async function AuthorityLanding() {
               </div>
               <div className={styles.reportAction}>
                 <Link href={reviewHref}>Read the release report</Link>
-                <span>Scan result for this package version</span>
               </div>
             </> : <>
               <div className={styles.reportFinding}>
@@ -96,7 +142,6 @@ export default async function AuthorityLanding() {
               <div className={styles.reportAction}><Link href="/registry">Browse the registry</Link></div>
             </>}
           </aside>
-        </div>
       </section>
 
       <section className={styles.demoSection} id="how" aria-labelledby="demo-heading">
@@ -110,25 +155,6 @@ export default async function AuthorityLanding() {
           </div>
         </div>
         <ReleaseReviewFilm />
-      </section>
-
-      <section className={styles.liveEvidence} aria-labelledby="live-evidence-heading">
-        <header className={styles.sectionHeader}>
-          <div>
-            <span className={styles.sectionKicker}>Public registry</span>
-            <h2 id="live-evidence-heading">Start with a real release.</h2>
-          </div>
-          <div>
-            <p>Check what a release can access, which checks ran, and where the evidence is incomplete.</p>
-            <div className={styles.links}>
-              <Link href="/registry">Browse the extension registry</Link>
-              <Link href="/vscode-extension-security">How the extension scanner works</Link>
-            </div>
-          </div>
-        </header>
-        <div className={styles.liveBoard}>
-          <ExtensionSignalBoard items={inventory.items} total={inventory.totals.releases} />
-        </div>
       </section>
 
       <section className={styles.positioning} aria-labelledby="positioning-heading">
@@ -169,11 +195,15 @@ export default async function AuthorityLanding() {
       </section>
 
       <section className={styles.researchLink} aria-labelledby="research-heading">
+        <div className={styles.researchArt} aria-hidden="true">
+          <Image src="/brand/package-evidence.webp" width={690} height={630} alt="" unoptimized />
+        </div>
         <div>
           <span className={styles.sectionKicker}>Case study</span>
           <h2 id="research-heading">How GuardRails investigated Solidity Pro.</h2>
+          <p>Read the findings and the limits of what the investigation could establish.</p>
+          <Link href="/research/solidity-pro">Read the investigation</Link>
         </div>
-        <Link href="/research/solidity-pro">Read the investigation</Link>
       </section>
 
       <TrustProof />

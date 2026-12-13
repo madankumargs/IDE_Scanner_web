@@ -170,7 +170,7 @@ export default function PricingPage() {
             25 seats; neither plan can be purchased yet.
           </p>
         </div>
-        <aside>
+        <aside className={styles.pricingAvailability}>
           <ShieldCheck />
           <strong>No payment is possible yet.</strong>
           <p>
@@ -231,7 +231,7 @@ export default function PricingPage() {
           <h2>What your team can use.</h2>
           <p>Team workspaces are available through the pilot. Confirm limits during setup; planned services are labelled below.</p>
         </header>
-        <div className={styles.compareScroll}>
+        <div className={styles.compareScroll} role="region" aria-label="Plan comparison table" tabIndex={0}>
           <table className={styles.compare}>
             <thead>
               <tr>

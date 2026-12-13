@@ -4,3 +4,21 @@
 @media(max-width:900px){.gate{grid-template-columns:1fr;padding:36px 22px}.gatePreview{transform:none}.gateCopy h1{font-size:48px}}
 @media(max-width:560px){.stateActions{align-items:stretch;flex-direction:column;width:100%}.gateCopy h1{font-size:40px}.gatePreview{padding:12px}.previewMetrics{grid-template-columns:1fr}.previewItem{grid-template-columns:38px 1fr auto}.previewItem>span{display:none}}
 .previewNote{margin:14px 4px 0;border-top:1px solid #edf0eb;padding-top:12px;color:#7a837d;font-size:12px}
+
+.gate {
+  background: var(--brand-stage);
+  color: var(--brand-stage-text);
+  min-height: min(730px, 100svh);
+}
+.gateCopy > span { color: var(--brand-stage-accent); }
+.gateCopy > span i { background: var(--brand-stage-accent); box-shadow: none; }
+.gateCopy > p, .gateCopy > small { color: var(--brand-stage-muted); }
+.gateCopy .stateActions a { color: var(--brand-stage-text); border-color: #59748d; border-radius: 6px; }
+.gateCopy .stateActions a:first-child { color: #10243a; background: var(--brand-stage-accent); border-color: var(--brand-stage-accent); }
+.gateCopy .pinnedRelease { margin-top: 14px; font-size: .9375rem; }
+.gateCopy .pinnedRelease code { color: var(--brand-stage-accent); overflow-wrap: anywhere; }
+.gatePreview { color: var(--product-ink); border-radius: 10px; transform: none; }
+.gatePreview small, .previewItem > span, .previewNote { color: #526477; }
+
+.previewMetrics span { color: #526477; }
+.previewItem em.safe { color: #195849; }
