@@ -56,7 +56,7 @@ describe("D1 migration failure in publication recovery", () => {
 
 describe("publication recovery freshness", () => {
   it("requires an available proof before scheduling either phase", () => {
-    expect(workflow).toContain('.expired == false');
+    expect(workflow).toContain("scripts/select-publication-holdout.mjs");
     expect(workflow.match(/needs.inputs.outputs.available == 'true'/g)).toHaveLength(2);
   });
 
