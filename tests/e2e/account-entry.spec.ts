@@ -38,7 +38,7 @@ test("signed-out admin uses the right provider return path without workspace pro
 test("ribbon animates, pauses, and a report can be changed", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("guardrails-consent","denied"));
   await page.goto("/");
-  const ribbon = page.locator("[data-release-home] canvas");
+  const ribbon = page.getByRole("slider",{name:"Rotate ribbon"});
   const before = await ribbon.screenshot();
   await expect.poll(async () => before.equals(await ribbon.screenshot())).toBe(false);
   await page.getByRole("button", { name:"Pause animation" }).click();
@@ -49,4 +49,53 @@ test("ribbon animates, pauses, and a report can be changed", async ({ page }) =>
   const original = await report.getAttribute("href");
   await page.getByRole("button",{name:"Next report"}).click();
   await expect(report).not.toHaveAttribute("href",original!);
+});
+
+test("reduced motion stops autoplay but preserves manual ribbon controls", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => localStorage.setItem("guardrails-consent", "denied"));
+  await page.goto("/");
+  await expect(page.getByRole("button", {name: "Play animation"})).toBeVisible();
+  const ribbon = page.getByRole("slider", {name: "Rotate ribbon"});
+  const pixels = () => ribbon.evaluate(el => (el as HTMLCanvasElement).toDataURL());
+  const initial = await pixels();
+  await ribbon.press("ArrowRight");
+  await expect(ribbon).toHaveAttribute("aria-valuenow","15");
+  expect((await pixels()) !== initial).toBeTruthy();
+  await ribbon.press("Escape");
+  expect((await pixels()) === initial).toBeTruthy();
+  const box = (await ribbon.boundingBox())!;
+  await page.mouse.move(box.x + box.width * .25, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * .5, box.y + box.height / 2, {steps: 6});
+  await page.mouse.up();
+  expect(Number(await ribbon.getAttribute("aria-valuenow"))).toBeCloseTo(90,-1);
+  await ribbon.dblclick();
+  await expect(ribbon).toHaveAttribute("aria-valuenow", "0");
+  await expect(page.locator(".particles-canvas")).toHaveCount(1);
+});
+
+test("a phone swipe turns the ribbon and preserves vertical page scrolling", async ({ browser, baseURL }) => {
+  const page = await browser.newPage({baseURL, viewport:{width:390,height:844}, hasTouch:true, isMobile:true, reducedMotion:"reduce"});
+  try {
+    await page.addInitScript(() => localStorage.setItem("guardrails-consent","denied"));
+    await page.goto("/");
+    await expect(page.getByRole("button", {name:"Play animation"})).toBeVisible();
+    const ribbon = page.getByRole("slider", {name:"Rotate ribbon"});
+    const { x, y, width, height } = (await ribbon.boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const swipe = async (dx: number, dy: number) => {
+      for (let step=0; step<=8; step++) {
+        await cdp.send("Input.dispatchTouchEvent", {type:step===0?"touchStart":"touchMove",
+          touchPoints:[{x:x+width/2+dx*step/8,y:y+height/2+dy*step/8}]});
+      }
+      await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd",touchPoints:[]});
+    };
+    await swipe(95,0);
+    expect(Number(await ribbon.getAttribute("aria-valuenow"))).toBeGreaterThan(60);
+    await swipe(0,-145);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(40);
+  } finally {
+    await page.close();
+  }
 });
