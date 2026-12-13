@@ -46,6 +46,27 @@ async function approvePost(post){post=await studioAction('review',{id:post.id,re
 async function scheduledPost(){let post=await approvePost(await makePost());post=await studioAction('schedule',{id:post.id,revision:post.revision,scheduled_at:new Date(Date.now()+120_000).toISOString(),reason:'Approved campaign'},'publisher');sql.prepare('UPDATE app_social_posts SET scheduled_at=? WHERE id=?').run(new Date(Date.now()-60000).toISOString(),post.id);return socialPost(post.id);}
 
 describe('operational access and real SQL',()=>{
+ it('only lets the owner grant, review and revoke a role by existing email',async()=>{
+  const grant={email:' Other@Example.test ',role:'viewer',active:true,reason:'Review usage'};
+  await expect(operate('role',grant,'operator')).rejects.toMatchObject({status:403});
+  await operate('role',grant,'owner');
+  const result=await readOperations('access',adminFilters(new URLSearchParams('q=other')));
+  expect(result.rows).toContainEqual(expect.objectContaining({email:'other@example.test',user_id:'other',role:'viewer',active:1}));
+  state.user={id:'other',email:'other@example.test'};
+  await expect(requireAdmin(new Request('https://abscissa.dev'))).resolves.toMatchObject({id:'other'});
+  await expect(requireAdmin(new Request('https://abscissa.dev'),'access:write')).rejects.toMatchObject({status:403});
+  await operate('role',{...grant,active:false},'owner');
+  await expect(requireAdmin(new Request('https://abscissa.dev'))).rejects.toMatchObject({status:403});
+ });
+ it('does not grant ownership or silently authorize an ambiguous or unknown email',async()=>{
+  const grant={email:'other@example.test',role:'editor',active:true,reason:'Content updates'};
+  for(const patch of [{role:'owner'},{email:'owner@example.test'},{email:'missing@example.test'},{user_id:'viewer'},{active:'false'}]){
+   await expect(operate('role',{...grant,...patch},'owner')).rejects.toThrow();
+  }
+  sql.prepare('UPDATE app_users SET email=? WHERE id=?').run('OTHER@example.test','viewer');
+  await expect(operate('role',grant,'owner')).rejects.toThrow();
+  expect(sql.prepare("SELECT COUNT(*) AS n FROM app_admin_members WHERE user_id='other'").get().n).toBe(0);
+ });
  it('separates content, publishing, operations and owner-only access',async()=>{
   expect(canAdmin('editor','publishing:review')).toBe(false);expect(canAdmin('publisher','operations:write')).toBe(false);expect(canAdmin('administrator','access:write')).toBe(false);
   state.user={id:'viewer'};await expect(requireAdmin(new Request('https://abscissa.dev'),'operations:read')).rejects.toMatchObject({status:403});

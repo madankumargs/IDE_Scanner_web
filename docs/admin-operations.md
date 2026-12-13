@@ -38,9 +38,10 @@ history remain available.
 | Editor | Analytics, blog content, facts and draft preparation |
 | Publisher | Analytics, content and publishing review/approval/scheduling |
 
-`ABSCISSA_ADMIN_USER_IDS` remains the immutable owner allowlist. Delegation uses
-an existing account ID, never an email match. Revocation takes effect at the next
-request. The approval capability is separate from editing, but a publisher can
+`ABSCISSA_ADMIN_USER_IDS` remains the immutable owner allowlist. At /admin/operations/access, the owner can enter an existing account email to
+assign or disable a role. The address must resolve to one account. Grants remain
+bound to its ID, so another account cannot inherit access by using the same email.
+Revocation takes effect at the next request. The approval capability is separate from editing, but a publisher can
 also edit; this is not a mandatory two-person approval policy.
 
 ## Publishing setup
