@@ -1,16 +1,29 @@
+import { setTimeout as delay } from "node:timers/promises";
 const origin = "https://testui.abscissa.dev";
 
 // Do not give CI an owner session. Check the signed-out boundary and OAuth
 // destination live. The authenticated app is exercised against local fixtures.
-export async function verifyStaging(env, request = fetch) {
+export async function verifyStaging(env, request = fetch, wait = delay) {
   const { GITHUB_SHA: sha, STAGING_GITHUB_CLIENT_ID: client } = env;
   if (!sha || !client) throw new Error("Missing staging revision or client ID");
   for (const path of ["/", "/registry", "/admin", "/api/auth/session", "/favicon.ico", "/robots.txt", "/sitemap.xml", "/api/auth/github?next=%2Fadmin"]) {
-    const response = await request(origin + path, {redirect:"manual", signal:AbortSignal.timeout(15000)});
-    if (response.headers.get("x-abscissa-revision") !== sha ||
-        !response.headers.get("x-robots-tag")?.includes("noindex") ||
-        !response.headers.get("cache-control")?.includes("no-store")) {
-      throw new Error("Wrong staging revision or missing privacy headers at " + path);
+    // The first edge may still serve the previous private deployment.
+    // Never retry a public response or a missing privacy header.
+    let response;
+    for (let attempt = 0; ; attempt++) {
+      response = await request(origin + path, {redirect:"manual", signal:AbortSignal.timeout(15000)});
+      const revision = response.headers.get("x-abscissa-revision");
+      if (!response.headers.get("x-robots-tag")?.includes("noindex") ||
+          !response.headers.get("cache-control")?.includes("no-store")) {
+        throw new Error("Missing staging privacy headers at " + path);
+      }
+      if (revision === sha) break;
+      if (path !== "/" || !/^[a-f0-9]{40}$/.test(revision || "") ||
+          response.status !== 401 || !(await response.text()).includes("Private staging") || attempt >= 6) {
+        throw new Error("Wrong staging revision at " + path);
+      }
+      console.log("Previous private revision still active. Rechecking in 5s.");
+      await wait(5000);
     }
     if (path.startsWith("/api/auth/github")) {
       const dest = new URL(response.headers.get("location") || "/", origin);
