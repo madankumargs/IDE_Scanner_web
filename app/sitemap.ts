@@ -22,6 +22,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ["/", 1, "weekly"],
     ["/pricing", 0.9, "weekly"],
     ["/registry", 0.9, "daily"],
+    ["/detections", 0.7, "weekly"],
     ["/vscode-extension-security", 0.9, "weekly"],
     ["/vsix-audit", 0.8, "monthly"],
     ["/ide", 0.9, "weekly"],

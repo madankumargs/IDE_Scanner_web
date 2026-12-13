@@ -10,7 +10,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const guide = seoGuides.find(item => item.slug === slug);
   if (!guide) return { title: "Guide not found", robots: { index: false } };
-  return { title: guide.title, description: guide.description, alternates: { canonical: `/guides/${slug}` }, openGraph: { type: "article", title: guide.title, description: guide.description, url: `/guides/${slug}` } };
+  return { title: guide.title, description: guide.description, alternates: { canonical: `/guides/${slug}` }, openGraph: { type: "article", title: guide.title, description: guide.description, url: `/guides/${slug}`, images: ["/opengraph-image"] } };
 }
 export default async function GuidePage({ params }: Props) {
   const { slug } = await params;

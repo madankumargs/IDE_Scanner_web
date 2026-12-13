@@ -26,6 +26,7 @@ import "./readability.css";
 import "./authority.css";
 import "./light-theme.css";
 import "./product-spine.css";
+import "./brand-experience.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://abscissa.dev"),
@@ -68,7 +69,7 @@ export default function RootLayout({
             <div className="headerInner">
               <Link className="wordmark" href="/" aria-label="GuardRails home">
                 <BrandMark />
-                <strong>GuardRails</strong>
+                <div className="headerBrandName"><strong>GuardRails</strong><small>by Abscissa</small></div>
               </Link>
               <SiteNav />
               <div className="headerCommands">

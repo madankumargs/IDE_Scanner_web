@@ -12,6 +12,7 @@ export const metadata: Metadata = {
     title: "VS Code Extension Security Scanner | GuardRails",
     description: "Inspect the published VS Code extension package and its exact release before it runs in your editor.",
     url: "/vscode-extension-security",
+    images: ["/opengraph-image"],
   },
 };
 

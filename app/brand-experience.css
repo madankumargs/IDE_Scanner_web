@@ -1,0 +1,36 @@
+:root {
+  --brand-stage: #0a1423;
+  --brand-panel: #121f30;
+  --brand-stage-line: #3b536b;
+  --brand-stage-text: #f1f6fc;
+  --brand-stage-muted: #bdcddd;
+  --brand-stage-accent: #b9dfff;
+  --brand-stage-amber: #ffc682;
+}
+.headerBrandName {
+  display: grid;
+  gap: 2px;
+}
+.siteHeader .headerBrandName strong { line-height: 1; }
+.headerBrandName small {
+  color: #465f73;
+  font: 550 .65rem/1 var(--sans);
+  letter-spacing: .035em;
+}
+.comparisonNext { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.productComparePage .compareHeroNote {
+  background: var(--brand-stage);
+  color: var(--brand-stage-text);
+  border: 1px solid var(--brand-stage-line) !important;
+  border-left: 3px solid var(--brand-stage-amber) !important;
+  border-radius: 7px;
+  padding: 16px 20px !important;
+}
+.productComparePage .compareHeroNote > span { color: var(--brand-stage-accent); }
+.productComparePage .compareHeroNote strong { color: var(--brand-stage-text); }
+.productComparePage .compareHeroNote p { color: var(--brand-stage-muted) !important; }
+.productReportPage .dossierMast {
+  border-top: 3px solid var(--brand-stage) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 14px 38px #101c2b12 !important;
+}

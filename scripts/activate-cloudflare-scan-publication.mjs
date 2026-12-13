@@ -1,3 +1,4 @@
+import { publicationFreshSince } from "./publication-freshness.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -64,6 +65,8 @@ const accuracyGateSha256 = createHash("sha256").update(accuracyGateBytes).digest
 if (String(report.accuracy_gate_sha256 || "") !== accuracyGateSha256) {
   throw new Error("The publication validation report was not built from the supplied accuracy gate.");
 }
+const freshSince = publicationFreshSince(process.env.PUBLICATION_FRESH_SINCE);
+if ((report.fresh_since || null) !== freshSince) throw new Error("Publication freshness cutoff does not match the validation report.");
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 if (apply) {
   const scanIds = extensions.map((item) => String(item.scan_id || "")).filter(Boolean);
@@ -74,6 +77,7 @@ if (apply) {
     from app_scan_reports r
     join app_scan_jobs j on j.id=r.job_id
     where r.scan_id in (${scanIds.map(quote).join(",")})
+      ${freshSince ? `and r.created_at>=${quote(freshSince)}` : ""}
   `;
   const raw = execFileSync("npx", ["wrangler", "d1", "execute", scanDatabase, "--remote", "--command", sql, "--json"], {
     encoding: "utf8",

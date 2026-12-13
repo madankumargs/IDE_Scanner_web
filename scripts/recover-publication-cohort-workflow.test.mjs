@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const workflow = readFileSync(new URL("../.github/workflows/recover-publication-cohort.yml", import.meta.url), "utf8");
 const start = "      - name: Apply pending D1 claim indexes before scanning";
-const end = "      - name: Replay the completed canary callback";
+const end = "      - name: Queue the exact active cohort through the validation workflow";
 const migration = workflow.slice(workflow.indexOf(start), workflow.indexOf(end))
   .split("        run: |\n")[1]
   .split("\n")
@@ -51,5 +51,20 @@ describe("D1 migration failure in publication recovery", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("D1 migration failed for abscissa-registry");
     expect(result.githubOutput).not.toContain("available=false");
+  });
+});
+
+describe("publication recovery freshness", () => {
+  it("requires an available proof before scheduling either phase", () => {
+    expect(workflow).toContain("scripts/select-publication-holdout.mjs");
+    expect(workflow.match(/needs.inputs.outputs.available == 'true'/g)).toHaveLength(2);
+  });
+
+  it("stages and promotes separately with explicit freshness cutoffs", () => {
+    expect(workflow).toContain("activeCohortIsFresh(row");
+    expect(workflow).toContain("MIN(r.created_at) AS oldest_scan_at");
+    expect(workflow).toContain("steps.cohort.outputs.ready == 'true'");
+    expect(workflow).toContain('FRESH_SINCE: ${{ needs.inputs.outputs.queue_since }}');
+    expect(workflow.match(/-f fresh_since="\$FRESH_SINCE"/g)).toHaveLength(2);
   });
 });

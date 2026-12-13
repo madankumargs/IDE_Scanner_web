@@ -11,6 +11,8 @@ import {
   Search,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
+import { trackProductEvent } from "@/lib/analyticsEvents";
+import { monitorWorkspaceHref, readExactReleaseIntent } from "@/lib/releaseReviewIntent";
 import { chooseBaselineVersion } from "./versionSelection";
 
 type Version = {
@@ -53,20 +55,32 @@ type CompletedComparison = {
 
 export default function ComparePage() {
   return (
-    <Suspense fallback={<CompareLoadingState />}>
-      <CompareWorkspace />
-    </Suspense>
+    <main className="comparePage productComparePage">
+      <header className="compareHero productCompareHero">
+        <div>
+          <span className="productEyebrow"><GitCompareArrows /> Release comparison</span>
+          <h1>What changed in this extension update?</h1>
+          <p>Compare the package you have with the version you are considering. Inspect changed files, dependencies, findings, and capabilities before recording a team decision.</p>
+        </div>
+        <aside className="compareHeroNote">
+          <span>Comparison evidence</span>
+          <strong>Match the scanner baseline</strong>
+          <p>Findings and capabilities are only attributed when both releases have completed evidence from the same scanner baseline.</p>
+        </aside>
+      </header>
+      <Suspense fallback={<CompareLoadingState />}>
+        <CompareWorkspace />
+      </Suspense>
+    </main>
   );
 }
 
 function CompareLoadingState() {
   return (
-    <main className="comparePage productComparePage" aria-busy="true">
-      <section className="compareWorkspace compareLoadingState">
-        <LoaderCircle className="spin" aria-label="Loading release comparison" />
-        <strong>Loading the release comparison workspace…</strong>
-      </section>
-    </main>
+    <section className="compareWorkspace compareLoadingState" aria-busy="true">
+      <LoaderCircle className="spin" aria-label="Loading release comparison" />
+      <strong>Loading the release comparison workspace…</strong>
+    </section>
   );
 }
 
@@ -176,6 +190,7 @@ function CompareWorkspace() {
       if (sequence !== requestSequence.current || controller.signal.aborted) return;
       if (!response.ok) throw new Error(String(body.error || "The release comparison could not be generated."));
       setResult({ ...identity, evidence: body });
+      if (body.comparable === true) trackProductEvent({ name: "release_comparison_completed", source_route: "/compare" });
     } catch (cause) {
       if (sequence !== requestSequence.current || controller.signal.aborted) return;
       setError(cause instanceof Error ? cause.message : "The release comparison could not be generated.");
@@ -188,24 +203,11 @@ function CompareWorkspace() {
   const name = product?.extension?.display_name || extensionId || "your extension";
 
   return (
-    <main className="comparePage productComparePage">
-      <header className="compareHero productCompareHero">
-        <div>
-          <span className="productEyebrow"><GitCompareArrows /> Release comparison</span>
-          <h1>What changed in this extension update?</h1>
-          <p>Compare the package you have with the version you are considering. Inspect changed files, dependencies, findings, and capabilities before recording a team decision.</p>
-        </div>
-        <aside className="compareHeroNote">
-          <span>GuardRails method</span>
-          <strong>Review what changed</strong>
-          <p>Findings and capabilities are only attributed when both releases have completed evidence from the same scanner baseline.</p>
-        </aside>
-      </header>
-
+    <>
       <section className="compareWorkspace" aria-labelledby="compare-workspace-title">
         <div className="compareWorkspaceHeader">
           <div>
-            <span className="compareStep">01 / Load a package</span>
+            <span className="compareStep">Extension identity</span>
             <h2 id="compare-workspace-title">Start with the extension you are reviewing.</h2>
           </div>
           {product?.extension ? <span className="compareLoaded"><Check /> Package loaded</span> : null}
@@ -221,7 +223,7 @@ function CompareWorkspace() {
         {product ? (
           <form className="releaseSelectors" onSubmit={compareReleases}>
             <div className="releaseSelectorIntro">
-              <span className="compareStep">02 / Set the question</span>
+              <span className="compareStep">Version selection</span>
               <strong>{name}</strong>
               <small>{product.extension?.publisher || "Publisher not reported"} · {product.extension?.registry === "openvsx" ? "Open VSX" : "VS Marketplace"}</small>
             </div>
@@ -249,7 +251,7 @@ function CompareWorkspace() {
 
       {error ? <p className="compareError" role="alert"><AlertTriangle /> {error}</p> : null}
       {result ? <ComparisonResult extensionId={result.extensionId} name={result.name} baseline={result.baseline} current={result.current} result={result.evidence} /> : null}
-    </main>
+    </>
   );
 }
 
@@ -263,10 +265,18 @@ function ComparisonResult({ extensionId, name, baseline, current, result }: { ex
   const dependencies = object(changes.dependencies);
   const files = object(changes.files);
   const comparable = result.comparable === true;
+  const release = comparable ? readExactReleaseIntent(new URLSearchParams({
+    extension: extensionId,
+    version: current,
+    scanId: typeof to.scan_id === "string" ? to.scan_id : "",
+  }).toString()) : null;
   return <section className="comparisonResult productComparisonResult" aria-labelledby="comparison-result-title">
     <div className="comparisonResultHeader">
-      <div><span className="compareStep">03 / Read the change</span><h2 id="comparison-result-title">{name}<span> / release delta</span></h2><p>Comparing {baseline} with {current}. This comparison does not record an approval.</p></div>
-      <Link className="textAction" href={`/extensions/${encodeURIComponent(extensionId)}/versions/${encodeURIComponent(current)}`}>Open {current} summary <ArrowRight /></Link>
+      <div><span className="compareStep">Comparison result</span><h2 id="comparison-result-title">{name}<span> / release delta</span></h2><p>Comparing {baseline} with {current}. This comparison does not record an approval.</p></div>
+      <div className="comparisonNext">
+        <Link className="textAction" href={`/extensions/${encodeURIComponent(extensionId)}/versions/${encodeURIComponent(current)}`}>Open {current} summary <ArrowRight /></Link>
+        {release ? <Link className="button buttonQuiet" href={monitorWorkspaceHref(release)}>Monitor this version</Link> : null}
+      </div>
     </div>
     {!comparable ? <div className="comparisonUnavailable productComparisonUnavailable"><AlertTriangle /><div><strong>Not comparable yet</strong><p>{String(result.reason || "Both exact releases need completed analysis before a release diff can be generated.")}</p></div></div> : null}
     <div className="releasePair">

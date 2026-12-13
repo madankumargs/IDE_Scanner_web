@@ -49,7 +49,7 @@
   border-radius: 30px;
   padding: 7px 10px;
   background: #f4faf8;
-  color: #2f7f76;
+  color: #1d6457;
   font: 800 12px var(--mono);
   text-transform: uppercase;
 }
@@ -146,20 +146,14 @@
 }
 .featureArt {
   display: grid;
-  align-content: center;
-  justify-items: center;
-  background: linear-gradient(145deg, #fff3ee, #f7f9fc 53%, #ffeaf2);
-  color: #2f7f76;
+  background: var(--brand-stage);
+  overflow: hidden;
 }
-.featureArt span {
-  font: 900 13px var(--mono);
-  letter-spacing: 0.16em;
-}
-.featureArt strong {
-  color: #e7578b;
-  font-size: 80px;
-  font-weight: 400;
-  line-height: 1;
+.featureArt img {
+  width: 100%;
+  height: 100%;
+  min-height: 210px;
+  object-fit: cover;
 }
 .featureCopy {
   padding: 48px;
@@ -207,7 +201,7 @@
 .feature > aside small {
   display: block;
   margin-top: 52px;
-  color: #7a8793;
+  color: #526477;
   font: 800 12px var(--mono);
   text-transform: uppercase;
 }
@@ -246,7 +240,7 @@
 }
 .library > div > a {
   display: grid;
-  grid-template-columns: 45px 34px 1fr 24px;
+  grid-template-columns: 34px minmax(0, 1fr) 24px;
   align-items: center;
   gap: 17px;
   min-height: 175px;
@@ -259,10 +253,6 @@
 }
 .library > div > a:hover {
   background: #f5f8fd;
-}
-.articleNumber {
-  color: #8a96a1;
-  font: 700 12px var(--mono);
 }
 .library > div > a > svg {
   color: #2f7f76;

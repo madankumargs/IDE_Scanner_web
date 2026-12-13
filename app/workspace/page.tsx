@@ -1,15 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ArrowRight, ShieldAlert } from "lucide-react";
 import TeamWorkspace from "@/app/TeamWorkspace";
 import { browserDb } from "@/lib/supabase";
 import { browserAuthHeaders } from "@/lib/browserAuth";
+import { monitorWorkspaceHref, readExactReleaseIntent, type ExactReleaseIntent } from "@/lib/releaseReviewIntent";
 import { sampleAlerts, sampleDecisions, sampleWatches } from "@/app/workspace/sampleData";
 import styles from "./workspace.module.css";
 
 export default function WorkspacePage() {
+  return <Suspense fallback={<WorkspaceGate />}><WorkspaceSession /></Suspense>;
+}
+
+function WorkspaceSession() {
+  const search = useSearchParams();
+  const release = search.get("intent") === "monitor" ? readExactReleaseIntent(search.toString()) : null;
+  const workspaceHref = release ? monitorWorkspaceHref(release) : "/workspace";
+  const accountHref = `/account?next=${release ? encodeURIComponent(workspaceHref) : workspaceHref}`;
   const db = useMemo(() => browserDb(), []);
   // Anonymous visitors see the gate immediately; the session check runs in the
   // background and only swaps in the workspace once a session is confirmed.
@@ -30,8 +40,8 @@ export default function WorkspacePage() {
   }, [db]);
 
   if (state === "ready") return <TeamWorkspace />;
-  if (state === "error") return <main className={styles.statePage}><ShieldAlert/><strong>Workspace unavailable</strong><p>We could not verify your session. Your public security reports are still available.</p><div className={styles.stateActions}><Link href="/account?next=/workspace">Sign in again <ArrowRight/></Link><Link href="/registry">Open registry</Link></div></main>;
-  return <WorkspaceGate />;
+  if (state === "error") return <main className={styles.statePage}><ShieldAlert/><strong>Workspace unavailable</strong><p>We could not verify your session. Your public security reports are still available.</p><div className={styles.stateActions}><Link href={accountHref}>Sign in again <ArrowRight/></Link><Link href="/registry">Open registry</Link></div></main>;
+  return <WorkspaceGate release={release} accountHref={accountHref} />;
 }
 
 function displayName(watch: (typeof sampleWatches)[number]) {
@@ -40,13 +50,13 @@ function displayName(watch: (typeof sampleWatches)[number]) {
   return record?.display_name || watch.extension_id;
 }
 
-function WorkspaceGate() {
+function WorkspaceGate({ release, accountHref = "/account?next=/workspace" }: { release?: ExactReleaseIntent | null; accountHref?: string }) {
   const clineWatch = sampleWatches[0];
   const clineDecision = sampleDecisions[0];
   const clineAlert = sampleAlerts[0];
   const eslintWatch = sampleWatches[2];
   return <main className={styles.gate}>
-    <section className={styles.gateCopy}><span><i/> GuardRails workspace</span><h1>Keep every release decision beside its evidence.</h1><p>Monitor exact versions, route meaningful changes to an owner, and preserve the rationale behind each decision.</p><div className={styles.stateActions}><Link href="/account?next=/workspace">Create your workspace <ArrowRight/></Link><Link href="/registry">Browse public reports</Link></div><small>No credit card required · Public reports stay open</small></section>
+    <section className={styles.gateCopy}><span><i/> GuardRails workspace</span><h1>Keep every release decision beside its evidence.</h1><p>Monitor exact versions, route meaningful changes to an owner, and preserve the rationale behind each decision.</p><div className={styles.stateActions}><Link href={accountHref}>Create your workspace <ArrowRight/></Link><Link href="/registry">Browse public reports</Link></div>{release ? <p className={styles.pinnedRelease}>Selected baseline <code>{release.extensionId}@{release.version}</code></p> : null}<small>No credit card required · Public reports stay open</small></section>
     <section className={styles.gatePreview} aria-label="Example workspace preview">
       <header><span>Example workspace</span><em>Sample data</em></header>
       <div className={styles.previewMetrics}>

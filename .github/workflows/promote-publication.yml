@@ -31,6 +31,10 @@ on:
         required: true
         default: false
         type: boolean
+      fresh_since:
+        description: Optional ISO UTC cutoff to rescan and publish the complete active cohort
+        required: false
+        type: string
       queue_bulk_scan:
         description: Dispatch the bounded public catalog scan after activation
         required: true
@@ -56,6 +60,9 @@ on:
         required: false
         default: ""
         type: string
+
+env:
+  PUBLICATION_FRESH_SINCE: ${{ inputs.fresh_since }}
 
 permissions:
   contents: read
@@ -87,6 +94,10 @@ jobs:
         run: |
           if [ "${{ inputs.queue_candidate_scan }}" = "true" ] && [ "${{ inputs.activate }}" = "true" ]; then
             echo "queue_candidate_scan and activate are separate promotion phases; rerun after candidate reports complete."
+            exit 1
+          fi
+          if [ -n "$PUBLICATION_FRESH_SINCE" ] && [ "${{ inputs.queue_bulk_scan }}" = "true" ]; then
+            echo "A freshness refresh cannot also queue the bulk catalog."
             exit 1
           fi
       - uses: actions/checkout@v4

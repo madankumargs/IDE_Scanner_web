@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const surfaces = [
-  ["/", /Review VS Code extensions before they run/i],
+  ["/", /See what changed before it runs/i],
   ["/registry", /Know what runs\s+in your editor/i],
   ["/analyze", /Start with what\s+you actually have/i],
   ["/cli", /Audit every VS Code-based editor on your machine/i],
@@ -21,12 +21,27 @@ for (const [path, heading] of surfaces) {
 }
 
 test("Registry search is the primary public route", async ({ page }) => {
-  await page.route("**/api/marketplace/search?q=vyper%20guard", (route) => route.fulfill({ json: { query: "vyper guard", exact_match: { extension_id: "acme.vyper-guard", version: "1.0.0", display_name: "Vyper Guard", publisher: "Acme", publisher_verified: true, registry: "vs-marketplace", match_reason: "exact_identity" }, matching_extensions: [], related_extensions: [] } }));
+  let fixtureHits = 0;
+  await page.route(
+    (url) => url.pathname === "/api/marketplace/search" && url.searchParams.get("q") === "vyper guard",
+    async (route) => {
+      fixtureHits += 1;
+      await route.fulfill({
+        json: {
+          query: "vyper guard",
+          exact_match: { extension_id: "acme.vyper-guard", version: "1.0.0", display_name: "Vyper Guard", publisher: "Acme", publisher_verified: true, registry: "vs-marketplace", match_reason: "exact_identity" },
+          matching_extensions: [],
+          related_extensions: [],
+        },
+      });
+    },
+  );
   await page.goto("/");
   await page.getByRole("textbox", { name: "Find an extension" }).first().fill("vyper guard");
   await page.getByRole("button", { name: "Find extension" }).first().click({ noWaitAfter: true });
   const profile = page.getByRole("link", { name: "Open Vyper Guard extension profile" });
   await expect(profile).toHaveAttribute("href", "/extensions/acme.vyper-guard");
+  expect(fixtureHits).toBe(1);
 });
 
 test("Workspace explains the team decision outcome before sign-in", async ({ page }) => {

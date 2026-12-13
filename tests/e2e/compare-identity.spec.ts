@@ -138,3 +138,24 @@ test("immutable report scan pins survive comparison only for their original exte
   expect(calls[3].has("fromScanId")).toBe(false);
   expect(calls[3].has("toScanId")).toBe(false);
 });
+
+test("comparison carries the exact target report through workspace sign-in", async ({ page }) => {
+  const scanId = "a1b2c3d4-0000-4000-8000-000000000001";
+  await page.route("**/api/extensions/example.first", (route) => route.fulfill({ json: product() }));
+  await page.route("**/api/extensions/example.first/compare?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get("toScanId")).toBe(scanId);
+    const result = comparison("2.0.0", "3.0.0");
+    await route.fulfill({ json: { ...result, to: { ...result.to, scan_id: scanId } } });
+  });
+  await page.route("**/api/auth/session", (route) => route.fulfill({ json: { user: null } }));
+  await page.goto(`/compare?extension=example.first&from=2.0.0&to=3.0.0&toScanId=${scanId}`);
+  await expect(page.getByLabel("Release to inspect")).toHaveValue("3.0.0");
+  await page.getByRole("button", { name: "Compare releases", exact: true }).click();
+  await page.getByRole("link", { name: "Monitor this version", exact: true }).click();
+  await expect(page).toHaveURL(/\/workspace\?intent=monitor/);
+  await expect(page.getByText("example.first@3.0.0", { exact: true })).toBeVisible();
+  const accountHref = await page.getByRole("link", { name: "Create your workspace" }).getAttribute("href");
+  const next = new URL(accountHref!, "https://example.test").searchParams.get("next");
+  expect(next).toBe(`/workspace?intent=monitor&extension=example.first&version=3.0.0&scanId=${scanId}`);
+});

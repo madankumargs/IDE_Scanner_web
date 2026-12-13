@@ -7,13 +7,13 @@ export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
 // Brand palette: cool ink, blue signal, pale blue accent.
-const INK = "#142c3d";
-const MUTED = "#465d6c";
-const SIGNAL = "#26699e";
-const ACCENT = "#e4f1fb";
+const MUTED = "#bdcddd";
 
 export default async function Image() {
-  const logo = await readFile(join(process.cwd(), "public/logo-transparent.png"));
+  const [logo, packages] = await Promise.all([
+    readFile(join(process.cwd(), "public/logo-transparent.png")),
+    readFile(join(process.cwd(), "public/brand/package-social.jpg")),
+  ]);
 
   return new ImageResponse(
     (
@@ -25,8 +25,8 @@ export default async function Image() {
           flexDirection: "column",
           justifyContent: "space-between",
           padding: "64px 72px",
-          background: "#ffffff",
-          color: INK,
+          background: "#0a1423",
+          color: "#f1f6fc",
         }}
       >
         <div
@@ -59,90 +59,44 @@ export default async function Image() {
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <div
-            style={{
-              display: "flex",
-              fontSize: 68,
-              fontWeight: 700,
-              lineHeight: 1.18,
-              letterSpacing: -1.5,
-            }}
-          >
-            Review VS Code extensions
-          </div>
-          <div
-            style={{
-              display: "flex",
-              fontSize: 68,
-              fontWeight: 700,
-              lineHeight: 1.18,
-              letterSpacing: -1.5,
-              color: SIGNAL,
-            }}
-          >
-            before they run.
-          </div>
-          <div
-            style={{
-              display: "flex",
-              fontSize: 31,
-              color: MUTED,
-              marginTop: 26,
-            }}
-          >
-            Inspect exact releases. Compare changes. Record team decisions.
-          </div>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 18,
-            }}
-          >
+        <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 18 }}>
+          <div style={{ display: "flex", flexDirection: "column", width: 535 }}>
             <div
               style={{
                 display: "flex",
-                padding: "14px 30px",
-                background: INK,
-                borderRadius: 999,
-                fontSize: 27,
-                color: "#ffffff",
+                fontSize: 58,
+                fontWeight: 700,
+                lineHeight: 1.18,
+                letterSpacing: -1.5,
               }}
             >
-              VS Code extension security
+              See what changed
             </div>
             <div
               style={{
                 display: "flex",
-                width: 34,
-                height: 34,
-                borderRadius: 10,
-                background: ACCENT,
+                fontSize: 58,
+                fontWeight: 700,
+                lineHeight: 1.18,
+                letterSpacing: -1.5,
+                color: "#b9dfff",
               }}
-            />
+            >
+              before it runs.
+            </div>
             <div
               style={{
                 display: "flex",
-                width: 34,
-                height: 34,
-                borderRadius: 10,
-                background: SIGNAL,
+                fontSize: 31,
+                color: MUTED,
+                marginTop: 26,
               }}
-            />
+            >
+              VS Code extension security
+            </div>
           </div>
-          <div style={{ display: "flex", fontSize: 27, color: MUTED }}>
-            abscissa.dev
-          </div>
+
+          <img src={`data:image/jpeg;base64,${packages.toString("base64")}`} width={500} height={350} alt="" style={{ borderRadius: 8 }} />
         </div>
       </div>
     ),

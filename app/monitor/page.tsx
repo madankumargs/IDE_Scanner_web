@@ -59,8 +59,9 @@ function MonitorLoading() {
       <span className={styles.stateIcon}>
         <LoaderCircle className={styles.spin} />
       </span>
-      <strong>Opening release monitoring…</strong>
-      <p>Checking your workspace and monitored extension baselines.</p>
+      <h1>VS Code extension release monitoring</h1>
+      <p>Track new extension releases and review what changed before approving an update.</p>
+      <p role="status">Opening release monitoring…</p>
     </main>
   );
 }

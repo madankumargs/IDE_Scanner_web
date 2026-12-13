@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   title: "VS Code Extension Security Guides",
   description: "Practical guides to checking VS Code extension safety, inspecting VSIX packages, and building an evidence-backed extension allowlist for your team.",
   alternates: { canonical: "/guides" },
-  openGraph: { title: "VS Code Extension Security Guides", description: "Practical extension review workflows for developers and security teams.", url: "/guides" },
+  openGraph: { title: "VS Code Extension Security Guides", description: "Practical extension review workflows for developers and security teams.", url: "/guides", images: ["/opengraph-image"] },
 };
 export default function GuidesPage() {
   return <main className={styles.page}><div className={styles.inner}>

@@ -20,7 +20,7 @@ export default function ReleaseReviewFilm() {
   };
 
   return <div className={`${styles.film} ${styles[stage]}`} aria-label="GuardRails release review in action">
-    <header className={styles.chrome}><div><i /><i /><i /></div><b>GuardRails</b><span>Acme workspace <ChevronRight /> Review queue</span><small>Live preview</small></header>
+    <header className={styles.chrome}><div><i /><i /><i /></div><b>GuardRails</b><span>Acme workspace <ChevronRight /> Review queue</span><small>Sample workflow</small></header>
     <div className={styles.body} style={{ position: "relative" }}>
       <aside className={styles.side}><b>WORKSPACE</b><span className={styles.active}>Review queue <i>1</i></span><span>Inventory</span><span>Decisions</span><span>Monitoring</span><footer><i /> Connected</footer></aside>
       <div className={styles.workspace}>
