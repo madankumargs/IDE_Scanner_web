@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const publicRoutes = [
-  ["/", /Review VS Code extensions before they run/i],
+  ["/", /Check extensions before you install/i],
   ["/registry", /Know what runs\s+in your editor/i],
   ["/benchmark", /A benchmark that shows what it cannot prove/i],
 ] as const;
@@ -65,6 +65,10 @@ test("homepage search metadata and public evidence are available without JavaScr
     await expect(report.getByRole("link", { name: "Read the release report" })).toHaveAttribute("href", /^\/extensions\/[^/]+\/versions\/[^/]+\/scans\/[^/]+$/);
     await expect(report.getByText("Package SHA-256")).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Registry statistics" })).toBeVisible();
+    const search = page.getByRole("textbox", { name: "Find an extension" });
+    await search.fill("GitHub.copilot");
+    await page.getByRole("button", { name: "Find extension" }).click();
+    await expect(page).toHaveURL(/\/registry\?q=GitHub\.copilot/);
     const robots = await page.request.get("/robots.txt");
     expect(robots.ok()).toBe(true);
     expect(await robots.text()).toMatch(/User-Agent: \*\nAllow: \//i);

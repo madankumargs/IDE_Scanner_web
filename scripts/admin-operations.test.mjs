@@ -21,7 +21,7 @@ import {attachReportNotice,saveNotice} from '@/lib/admin/reportNotices';
 import {authenticateCloudflareApiKey} from '@/lib/cloudflareApiKeys';
 import {hashApiKey} from '@/lib/apiKeys';
 import {formatGateResult} from '@/lib/gateLookup';
-import {adminHostRedirect} from '@/lib/admin/domains';
+import {adminHostRedirect, adminPageRequest} from '@/lib/admin/domains';
 import {GET as sso} from '@/app/api/admin/sso/[action]/route';
 let sql;
 const now=()=>new Date().toISOString();
@@ -191,13 +191,22 @@ describe('admin hostname and single-use sign-in',()=>{
   }
  });
  it('routes only the admin host and does not expand cookie scope',()=>{
-  expect(adminHostRedirect(request('admin.abscissa.dev','/')).pathname).toBe('/admin');expect(adminHostRedirect(request('admin.abscissa.dev','/pricing')).hostname).toBe('abscissa.dev');expect(adminHostRedirect(request('admin.abscissa.dev','/api/admin/operations/jobs'))).toBeNull();expect(adminHostRedirect(request('abscissa.dev','/'))).toBeNull();
+  const root = request('admin.abscissa.dev','/');
+  expect(adminHostRedirect(root)).toBeNull();
+  expect(adminPageRequest(root).url).toBe('https://admin.abscissa.dev/admin');
+  expect(adminHostRedirect(request('abscissa.dev','/admin')).href).toBe('https://admin.abscissa.dev/');
+  expect(adminHostRedirect(request('admin.abscissa.dev','/admin/operations/roles')).href).toBe('https://admin.abscissa.dev/operations/roles');
+  expect(adminHostRedirect(request('testui.abscissa.dev','/admin'))).toBeNull();
+  const roles = request('admin.abscissa.dev','/operations/roles?page=2');
+  expect(adminPageRequest(roles).url).toBe('https://admin.abscissa.dev/admin/operations/roles?page=2');
+  expect(adminPageRequest(request('admin.abscissa.dev','/api/admin/operations/jobs')).url).toBe('https://admin.abscissa.dev/api/admin/operations/jobs');
+  expect(adminHostRedirect(request('admin.abscissa.dev','/pricing')).hostname).toBe('abscissa.dev');expect(adminHostRedirect(request('admin.abscissa.dev','/api/admin/operations/jobs'))).toBeNull();expect(adminHostRedirect(request('abscissa.dev','/'))).toBeNull();
  });
  it('binds a one-time ticket to the initiating browser and prevents replay',async()=>{
   const nonce='local-browser-nonce',challenge=createHash('sha256').update(nonce).digest('hex');
   const started=await sso(request('abscissa.dev','/api/admin/sso/start?challenge='+challenge),{params:Promise.resolve({action:'start'})});expect(started.status).toBe(307);const finishUrl=started.headers.get('location');
   const callback=()=>new Request(finishUrl,{headers:{host:'admin.abscissa.dev',cookie:'gr_admin_sso='+nonce}});
-  const finished=await sso(callback(),{params:Promise.resolve({action:'finish'})});expect(finished.status).toBe(307);expect(finished.headers.get('set-cookie')).toContain('HttpOnly');expect(finished.headers.get('set-cookie')).not.toContain('Domain=');
+  const finished=await sso(callback(),{params:Promise.resolve({action:'finish'})});expect(finished.status).toBe(307);expect(finished.headers.get('location')).toBe('https://admin.abscissa.dev/');expect(finished.headers.get('set-cookie')).toContain('HttpOnly');expect(finished.headers.get('set-cookie')).not.toContain('Domain=');
   expect((await sso(callback(),{params:Promise.resolve({action:'finish'})})).status).toBe(403);
  });
 });

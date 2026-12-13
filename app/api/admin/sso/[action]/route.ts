@@ -38,7 +38,7 @@ export async function GET(request:Request,{params}:{params:Promise<{action:strin
    const row=await privateDb().prepare('DELETE FROM app_admin_sso_tickets WHERE token_hash=? AND challenge=? AND expires_at>? RETURNING user_id').bind(digest(ticket),digest(nonce),new Date().toISOString()).first<{user_id:string}>();
    if(!row)return failure(request,'expired',403);
    if(!await adminRole(row.user_id))return failure(request,'denied',403);
-   const response=NextResponse.redirect(`https://${ADMIN_HOST}/admin`,{headers});response.headers.append('Set-Cookie',sessionCookie(await createSession(row.user_id)));
+   const response=NextResponse.redirect(`https://${ADMIN_HOST}/`,{headers});response.headers.append('Set-Cookie',sessionCookie(await createSession(row.user_id)));
    response.cookies.set('gr_admin_sso','',{httpOnly:true,secure:true,sameSite:'lax',path:'/api/admin/sso',maxAge:0});return response;
   }
   return Response.json({error:'Not found.'},{status:404,headers});

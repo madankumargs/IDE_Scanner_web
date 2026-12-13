@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const surfaces = [
-  ["/", /Review VS Code extensions before they run/i],
+  ["/", /Check extensions before you install/i],
   ["/registry", /Know what runs\s+in your editor/i],
   ["/analyze", /Start with what\s+you actually have/i],
   ["/cli", /Audit every VS Code-based editor on your machine/i],

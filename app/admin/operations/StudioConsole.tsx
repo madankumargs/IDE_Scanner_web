@@ -1,4 +1,5 @@
 'use client';
+import { adminPageLink } from "@/lib/admin/domains";
 import { useCallback,useEffect,useState } from 'react';
 import Link from 'next/link';
 import { canAdmin,type AdminRole } from '@/lib/admin/permissions';
@@ -30,7 +31,7 @@ export default function StudioConsole({mode,role}:{mode:'facts'|'studio';role:Ad
  const edit=(field:'title'|'caption',value:string)=>{if(post){setPost({...post,[field]:value});setDirty(true);setChecked(false);}};
  const editable=post&&['draft','in_review','approved','scheduled','blocked','failed','cancelled'].includes(post.state);
  const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
- return <><div className="adminHeadingActions"><Link href="/admin/operations/facts">Product fact library</Link><Link href="/admin/operations/studio">Post library & schedule</Link></div>
+ return <><div className="adminHeadingActions"><Link href={adminPageLink("operations/facts")}>Product fact library</Link><Link href={adminPageLink("operations/studio")}>Post library & schedule</Link></div>
  <p className="adminDataNote">Drafts are assembled from approved facts. They do not invent product capabilities, customer numbers, or detection claims. Editing a fact invalidates dependent approvals at the next verification; published posts are preserved for review.</p>
  <form className="adminFilters" onSubmit={event=>{event.preventDefault();const input=new FormData(event.currentTarget);setQ(String(input.get('q')||''));setPage(1);}}><label className="adminSearch">Search library<input name="q" type="search" maxLength={120}/></label><button>Search</button><button type="button" onClick={()=>void refresh()}>Refresh</button></form>
  <label className="adminRecordSelect">Reason for this change or review<textarea required maxLength={1000} rows={2} value={reason} onChange={event=>setReason(event.target.value)}/></label><p role="status" aria-live="polite">{message}</p>
