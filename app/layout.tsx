@@ -69,7 +69,7 @@ export default function RootLayout({
             <div className="headerInner">
               <Link className="wordmark" href="/" aria-label="GuardRails home">
                 <BrandMark />
-                <div className="headerBrandName"><strong>GuardRails</strong><small>by Abscissa</small></div>
+                <div className="headerBrandName"><strong>GuardRails</strong><small>{process.env.NEXT_PUBLIC_SITE_URL === "https://testui.abscissa.dev" ? "STAGING" : "by Abscissa"}</small></div>
               </Link>
               <SiteNav />
               <div className="headerCommands">

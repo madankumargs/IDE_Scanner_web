@@ -1,0 +1,65 @@
+name: Deploy and verify staging
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: abscissa-staging
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment:
+      name: staging
+      url: https://testui.abscissa.dev
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Run CI before touching Cloudflare
+        run: |
+          npm run lint
+          npx tsc --noEmit
+          npm test
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Prepare isolated Worker
+        env:
+          STAGING_REGISTRY_ID: ${{ vars.STAGING_REGISTRY_ID }}
+          STAGING_SCAN_DATA_ID: ${{ vars.STAGING_SCAN_DATA_ID }}
+          STAGING_ADMIN_USER_IDS: ${{ vars.STAGING_ADMIN_USER_IDS }}
+          STAGING_GITHUB_CLIENT_ID: ${{ vars.STAGING_GITHUB_CLIENT_ID }}
+        run: node scripts/staging-config.mjs
+      - name: Build the test site and admin dashboard
+        env:
+          NEXT_PUBLIC_SITE_URL: https://testui.abscissa.dev
+          CLOUDFLARE_BUILD: "1"
+        run: |
+          npx opennextjs-cloudflare build --config wrangler.staging.json
+          printf '%s\n' 'registry-snapshot.json' > .open-next/assets/.assetsignore
+          npx wrangler deploy --dry-run --config wrangler.staging.json
+      - name: Migrate and deploy staging only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          ACCESS_READY: ${{ vars.STAGING_ACCESS_READY }}
+        run: |
+          test "$ACCESS_READY" = "true" || { echo 'Protect testui with Cloudflare Access before enabling staging'; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$CLOUDFLARE_API_TOKEN" || exit 1
+          npx wrangler d1 migrations apply abscissa-registry-staging --remote --config wrangler.staging.json
+          npx wrangler d1 migrations apply abscissa-scan-data-staging --remote --config wrangler.staging.json
+          npx wrangler deploy --config wrangler.staging.json
+      - name: Check staging release, admin sign-in and indexing
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.STAGING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.STAGING_ACCESS_CLIENT_SECRET }}
+        run: node scripts/verify-staging.mjs
