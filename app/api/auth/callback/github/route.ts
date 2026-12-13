@@ -1,4 +1,4 @@
-import { allowedStagingUser } from "@/lib/stagingAccess";
+import { allowedStagingUser, githubRequestUrl } from "@/lib/stagingAccess";
 import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import {
@@ -18,7 +18,7 @@ type GithubUser = { id?: unknown; login?: unknown; name?: unknown; email?: unkno
 type GithubEmail = { email?: unknown; primary?: unknown; verified?: unknown };
 
 export async function GET(request: Request) {
-  const url = new URL(request.url);
+  const url = githubRequestUrl(request, runtimeEnv("STAGING_REVISION"));
   const cookies = parseCookies(request.headers.get("cookie") || "");
   const state = url.searchParams.get("state") || "";
   const expectedState = cookies.gr_oauth_state || "";

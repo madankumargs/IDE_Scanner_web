@@ -2,7 +2,7 @@ import app from "./worker";
 import { stagingSession, stagingSignIn } from "./lib/stagingAccess";
 
 // Deployed only to the isolated test hostname. Run before static assets too.
-export default {
+const stagingWorker = {
   async fetch(...args: Parameters<typeof app.fetch>): Promise<Response> {
     const [request, env] = args;
     const url = new URL(request.url);
@@ -31,3 +31,5 @@ export default {
     return result;
   },
 };
+
+export default stagingWorker;

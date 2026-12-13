@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { allowedStagingUser, stagingSession, stagingSignIn } from "./stagingAccess";
+import { allowedStagingUser, githubRequestUrl, stagingSession, stagingSignIn } from "./stagingAccess";
 
 it("uses the stable numeric account ID only", () => {
   expect(allowedStagingUser("github:123","123")).toBe(true);
@@ -28,4 +28,10 @@ it("retains the admin destination and offers a retry on login failure", async ()
   expect(signIn.status).toBe(401);
   expect(await signIn.text()).toContain("/api/auth/github?next=%2Fadmin");
   expect(stagingSignIn(new URL("https://testui.abscissa.dev/account?error=denied")).status).toBe(403);
+});
+
+it("pins staging redirects to testui without changing production or local development", () => {
+  const request = new Request("http://localhost:3000/api/auth/github?next=%2Fadmin");
+  expect(githubRequestUrl(request,"test").href).toBe("https://testui.abscissa.dev/api/auth/github?next=%2Fadmin");
+  expect(githubRequestUrl(request,"").href).toBe(request.url);
 });

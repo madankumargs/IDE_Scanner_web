@@ -36,3 +36,15 @@ p{color:#afb7c7;line-height:1.5}a{display:block;background:#eef1ff;color:#0d1119
     "Referrer-Policy":"no-referrer",
   }});
 }
+
+// OpenNext can expose an internal origin to route handlers behind a proxy.
+// Pin the callback and return URL to the actual staging hostname.
+export function githubRequestUrl(request: Request, stagingRevision: string) {
+  const url = new URL(request.url);
+  if (stagingRevision) {
+    url.protocol = "https:";
+    url.hostname = "testui.abscissa.dev";
+    url.port = "";
+  }
+  return url;
+}
