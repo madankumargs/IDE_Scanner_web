@@ -17,7 +17,7 @@ describe("Account return paths", () => {
     expect(accountDestination(next + "&other=1")).toBe("");
   });
   it("rejects foreign, recursive and unrelated API destinations", () => {
-    for (const value of ["https://example.test", "//example.test", "/\\example.test", "/account", "/account?continue=1", "/api/admin/sso/start", "/workspace/../api/auth/logout", "/api/auth/github"]) {
+    for (const value of ["https://example.test", "//example.test", "/workspace/..//example.test", "/\\example.test", "/account", "/account?continue=1", "/api/admin/sso/start", "/workspace/../api/auth/logout", "/api/auth/github"]) {
       expect(accountDestination(value)).toBe("");
     }
   });
