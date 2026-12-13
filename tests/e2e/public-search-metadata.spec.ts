@@ -1,0 +1,22 @@
+import { expect, test } from "@playwright/test";
+
+test("publishes exact-release metadata and rejects missing release URLs", async ({ request }) => {
+  const profile = "/extensions/github.codespaces/versions/1.18.16";
+  const release = await request.get(profile, { headers: { "user-agent": "Googlebot" } });
+  expect(release.status()).toBe(200);
+  const html = await release.text();
+  expect(html).toContain("GitHub Codespaces 1.18.16 security review");
+  expect(html).toContain('rel="canonical" href="https://abscissa.dev/extensions/GitHub.codespaces/versions/1.18.16"');
+  expect(html).not.toContain('name="robots" content="noindex');
+
+  const missing = await request.get("/extensions/GitHub.codespaces/versions/9999.99.99");
+  expect(missing.status()).toBe(404);
+});
+
+test("compare and monitor have a primary heading in the initial HTML", async ({ request }) => {
+  const [compare, monitor] = await Promise.all([request.get("/compare"), request.get("/monitor")]);
+  expect(compare.status()).toBe(200);
+  expect(monitor.status()).toBe(200);
+  expect(await compare.text()).toMatch(/<h1[^>]*>What changed in this extension update\?/);
+  expect(await monitor.text()).toMatch(/<h1[^>]*>VS Code extension release monitoring/);
+});
