@@ -11,7 +11,9 @@ const stagingWorker = {
     const oauth = request.method === "GET" && (path === "/api/auth/github" || path === "/api/auth/callback/github");
     let response: Response;
     if (path === "/robots.txt") {
-      response = new Response("User-agent: *\nDisallow: /\n");
+      // Cloudflare adds a wildcard Allow before the origin rules on this zone.
+      // Give the major search crawlers an unambiguous, dedicated group.
+      response = new Response("User-agent: Googlebot\nUser-agent: Bingbot\nDisallow: /\n\nUser-agent: *\nDisallow: /\n");
     } else if (path === "/sitemap.xml") {
       response = new Response(null, { status: 404 });
     } else if (oauth) {

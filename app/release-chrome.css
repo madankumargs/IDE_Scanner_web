@@ -12,7 +12,7 @@ body:has([data-release-home], [data-registry], [data-reports]) {
   & .desktopHeaderAccount { order:-1; }
   & [aria-controls="feedback-dialog"] { background:#16181f !important; border-color:#373c46; color:#dbe0eb !important; border-radius:8px; }
   & .siteFooter { background:#090a0c !important; border-top:1px solid #303541; }
-  & .siteFooter :is(strong, h2, small, p, span, a:not(.footerCta)) { color:#c2c9da !important; }
+  & .siteFooter :is(strong, h2, small, p, span, label, a:not(.footerCta)) { color:#c2c9da !important; }
 }
 @media(max-width:760px) {
   body:has([data-release-home], [data-registry], [data-reports]) .siteHeader .headerInner { height:62px; width:calc(100% - 40px); }

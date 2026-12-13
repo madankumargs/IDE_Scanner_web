@@ -22,7 +22,9 @@ export async function verifyStaging(env, request = fetch) {
     } else if (path === "/sitemap.xml") {
       if (response.status !== 404) throw new Error("Unexpected staging sitemap");
     } else if (path === "/robots.txt") {
-      if (!response.ok || !(await response.text()).includes("Disallow: /")) throw new Error("Check staging robots");
+      const robots = (await response.text()).replaceAll("\r\n", "\n");
+      if (!response.ok || !robots.includes("User-agent: Googlebot\nUser-agent: Bingbot\nDisallow: /") ||
+          !robots.includes("User-agent: *\nDisallow: /")) throw new Error("Check staging robots");
     } else if (response.status !== 401 || !(await response.text()).includes("Private staging")) {
       throw new Error("Missing staging sign-in at " + path);
     }

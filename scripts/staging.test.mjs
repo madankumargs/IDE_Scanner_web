@@ -91,7 +91,7 @@ describe("testui deployment", () => {
       const path = new URL(url).pathname;
       if (path==="/api/auth/github") return new Response(null,{status:307,headers:{...headers,Location:"https://github.com/login/oauth/authorize?client_id=fixture&redirect_uri="+encodeURIComponent(callback)}});
       if (path==="/sitemap.xml") return new Response(null,{status:404,headers});
-      if (path==="/robots.txt") return new Response("User-agent: *\nDisallow: /",{headers});
+      if (path==="/robots.txt") return new Response("User-agent: *\nAllow: /\n\nUser-agent: Googlebot\nUser-agent: Bingbot\nDisallow: /\n\nUser-agent: *\nDisallow: /",{headers});
       return new Response("Private staging",{status:guest,headers});
     });
     const callback="https://testui.abscissa.dev/api/auth/callback/github";

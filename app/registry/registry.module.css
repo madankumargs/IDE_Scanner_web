@@ -93,3 +93,7 @@
 .page[data-registry] .card header span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
 .page[data-registry] .card header div {min-width:0;}
 .page[data-registry] .cards .card { min-width:0; }
+.page .cardFacts b { color:var(--ink); }
+.page .showMore button { color:var(--ink); background:#14161c; border-color:#424957; }
+.page .showMore button:hover { background:#222735; border-color:#8194bf; }
+.page .resultMeta button { color:#b9caff; }
