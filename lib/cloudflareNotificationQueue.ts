@@ -17,10 +17,17 @@ export function notificationRetryAt(attempts: number, now = Date.now()): string 
 export async function deliverCloudflareNotifications(
   db: PrivateDatabase,
   now = new Date().toISOString(),
-  deliveryRequest: DeliveryRequest = workerSafeDelivery,
+  deliveryRequest?: DeliveryRequest,
 ) {
+  // Email and Jira require the authenticated delivery route. Filter before
+  // applying the queue limit so those jobs neither lose attempts nor block webhooks.
+  const workerFilter = deliveryRequest ? "" : `
+    AND kind NOT IN ('email_resend','jira_cloud')
+    AND (kind IN ('slack_webhook','generic_webhook') OR target LIKE 'https://hooks.slack.com/services/%')
+    AND target LIKE 'https://%'
+  `;
   const pending = await db
-    .prepare("SELECT id,kind,target,payload_json,attempts FROM app_notification_deliveries WHERE status IN ('pending','failed') AND next_attempt_at<=? ORDER BY created_at LIMIT 50")
+    .prepare(`SELECT id,kind,target,payload_json,attempts FROM app_notification_deliveries WHERE status IN ('pending','failed') AND next_attempt_at<=?${workerFilter} ORDER BY created_at LIMIT 50`)
     .bind(now)
     .all<Record<string, unknown>>();
   let sent = 0;
@@ -32,7 +39,7 @@ export async function deliverCloudflareNotifications(
       const payload = JSON.parse(String(row.payload_json || "{}"));
       const target = String(row.target);
       const kind = String(row.kind || "generic_webhook");
-      const delivery = deliveryRequest(kind, target, payload);
+      const delivery = (deliveryRequest ?? workerSafeDelivery)(kind, target, payload);
       const response = await fetch(delivery.destination, {
         method: "POST",
         redirect: "manual",
