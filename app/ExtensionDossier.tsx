@@ -19,6 +19,8 @@ import {
   Waypoints,
 } from "lucide-react";
 import ReportActions from "@/app/ReportActions";
+import { reportVerdict } from "@/lib/reportVerdict";
+import DecisionTree from "./dossier/DecisionTree";
 import DossierHeader from "@/app/dossier/DossierHeader";
 import DossierNavigation from "@/app/dossier/DossierNavigation";
 import DependenciesSection from "@/app/dossier/DependenciesSection";
@@ -39,7 +41,6 @@ import EvidenceIntelligenceReport from "@/app/EvidenceIntelligenceReport";
 import { benchmarkValidation } from "@/lib/benchmarkLookup";
 import {
   coveragePresentation,
-  displayedDecision,
   requiresReview,
 } from "@/lib/classificationContract";
 import type {
@@ -92,12 +93,13 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
     dependencies,
   } = data;
   const [active, setActive] = useState<Section>("overview");
-  const decision = displayedDecision(scan);
   const capabilities = normalizeCapabilities(scan.capabilities);
   const grouped = useMemo(() => groupFindings(findings), [findings]);
   const actionableGroups = grouped.filter((group) =>
     requiresReview(group.actionability),
   );
+  const verdict = reportVerdict(scan, id, version, extension.registry, files.length, actionableGroups);
+  const { decision } = verdict;
   const lowGroups = grouped.filter((group) => group.actionability === "low");
   const contextualGroups = grouped.filter(
     (group) => group.actionability === "contextual",
@@ -139,18 +141,31 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
       >
         Back to extension profile
       </Link>
-      <div className={`${reportStyles.mast} productReportMast`}><DossierHeader id={id} version={version} extension={extension} scan={scan} /></div>
+      <div className={`${reportStyles.mast} productReportMast`}><DossierHeader id={id} version={version} extension={extension} scan={scan} verdict={verdict} /></div>
       <section className={`${reportStyles.pulse} productReportPulse`} aria-label="Scan summary">
         <article><span>Actionable findings</span><strong>{actionableGroups.length}</strong></article>
         <article><span>Contextual notes</span><strong>{lowGroups.length + contextualGroups.length}</strong></article>
         <article><span>Files analyzed</span><strong>{files.length}</strong></article>
         <article><span>Dependencies</span><strong>{dependencies.length}</strong></article>
-        <article><span>{coverage.label}</span><strong>{coverage.percent}%</strong></article>
+        <article><span>{coverage.label}</span><strong>{verdict.coverageText}</strong></article>
       </section>
       <details className={`${immutableStyles.immutableBar} productReportImmutableBar`}>
         <summary><LockKeyhole size={14} aria-hidden="true" /> Scan details & limits <span>Saved scan report</span></summary>
         <p>This report describes the package downloaded for this scan. Its results stay available here when later scans run. Static analysis cannot confirm how an extension behaves at runtime.</p>
-        <dl><div><dt>Scan ID</dt><dd><code>{String(scan.id || "Not reported")}</code></dd></div><div><dt>Package SHA-256</dt><dd><code>{String(scan.artifact_sha256 || "Not reported")}</code></dd></div><div><dt>Analysis</dt><dd>{scan.analysis_status} · {coverage.providerDetail}</dd></div></dl>
+        <DecisionTree verdict={verdict} groups={actionableGroups.length} />
+        <dl aria-label="Scan provenance">
+          {[
+            ["Extension ID", scan.extension_id],
+            ["Version", scan.version],
+            ["Registry", verdict.registry],
+            ["Scan ID", scan.id],
+            ["Package SHA-256", scan.artifact_sha256],
+            ["Scan timestamp", scan.scanned_at || scan.created_at],
+            ["Engine version", scan.scanner_version],
+            ["Engine build", scan.scanner_build],
+            ["Ruleset", scan.ruleset_version],
+          ].map(([label, value]) => <div key={String(label)}><dt>{String(label)}</dt><dd><code>{String(value || "Not reported")}</code></dd></div>)}
+        </dl>
       </details>
       {validation ? (
         <Link className="dossierValidated" href="/benchmark">
@@ -185,6 +200,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
           {active === "overview" ? (
             <OverviewSection
               decision={decision}
+              verdict={verdict}
               scan={scan}
               actionableGroups={actionableGroups}
               noteGroups={[...lowGroups, ...contextualGroups]}
