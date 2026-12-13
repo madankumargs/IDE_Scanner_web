@@ -3,6 +3,7 @@ body:has([data-release-home], [data-registry], [data-reports]) {
   background:#090a0c;
   & .siteFrame > .siteHeader { background:#090a0c !important; border-bottom:1px solid #25282e !important; box-shadow:none !important; height:auto; }
   & .siteHeader .headerInner { width:min(89%,1248px); max-width:none; padding:0; height:72px; margin:auto; }
+  & .siteHeader .wordmark, & .siteHeader .headerBrandName small[data-staging] { color:#c2c9da !important; }
   & .siteHeader .headerBrandName strong { color:#f7f8fb !important; font:580 21px var(--sans) !important; }
   & .siteHeader .headerBrandName small:not([data-staging]) { display:none; }
   & .siteHeader .desktopNav > a, & .siteHeader .navMenu > button { color:#b8bfcd !important; font-size:14px; background:transparent !important; }
