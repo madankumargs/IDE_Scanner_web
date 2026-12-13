@@ -52,10 +52,11 @@ describe("GuardRails workspace product surface", () => {
     expect(workspace).toContain("Allow release");
   });
 
-  it("gives first-time users a guided activation step", () => {
-    expect(workspace).toContain("Step 1 of 2");
-    expect(workspace).toContain("Set up your first release review.");
-    expect(workspace).toContain("Exact release baselines");
+  it("starts a workspace without forcing an extension watch", () => {
+    expect(workspace).toContain("Workspace name (optional)");
+    expect(workspace).toContain('name.trim() || "My workspace"');
+    expect(workspace).toContain("Skip for now");
+    expect(workspace).not.toContain("Step 1 of 2");
   });
 
   it("reaches monitoring after selecting one extension without blocking on team setup", () => {

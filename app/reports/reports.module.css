@@ -681,3 +681,12 @@
     transform: none;
   }
 }
+.page[data-reports] { background:#f4f5f8; padding-top:0; }
+.page[data-reports] .hero { position:relative; isolation:isolate; padding-block:clamp(44px,6vw,84px); margin-bottom:36px; }
+.page[data-reports] .hero::before { content:""; position:absolute; z-index:-1; inset:0 -100vw; background:#090a0c; }
+.page[data-reports] .hero h1 { font:520 clamp(43px,4.8vw,68px)/1.04 var(--sans); letter-spacing:-.055em; color:#fafafa; }
+.page[data-reports] .hero h1 em { color:#9da4b4; font-style:normal; }
+.page[data-reports] .hero > div:first-child > p { color:#c0c7d4; font-size:16px; }
+.page[data-reports] .eyebrow { color:#aabce9; background:transparent; border:none; padding:0; }
+.page[data-reports] .heroActions a { background:#161920; color:#e6eaff; border:1px solid #343a46; border-radius:7px; }
+.page[data-reports] .heroActions a:first-child { background:#e6eaff; color:#0a0c11; }

@@ -23,3 +23,73 @@
 .unavailable a { display: inline-flex; align-items: center; gap: 8px; margin: 8px 20px 0 0; color: var(--ledger-signal-ink); font-weight: 700; }
 .unavailable svg { width: 16px; }
 .snapshot small a{color:var(--ledger-signal-ink);font-weight:750}.staleValue{color:#9c372a!important}.freshValue{color:var(--ledger-signal-ink)}
+.page[data-registry] {
+  width:min(89%,1248px); padding:54px 0 90px; background:#090a0c;
+  --ink:#f2f4fa; --line:#292d35; --muted:#a8b3c8; --green:#b5c6ff;
+  --ledger-ink:var(--ink); --ledger-line:var(--line); --ledger-paper:#090a0c; --ledger-muted:var(--muted);
+  --ledger-signal:#b7c9ff; --ledger-signal-ink:#b7c9ff; --ledger-white:#101218;
+  color:var(--ink);
+}
+.page .hero { padding:0 0 36px; gap:7%; grid-template-columns:minmax(0,.73fr) minmax(0,1.17fr); }
+.page .hero h1 { font:530 clamp(44px,4.2vw,64px)/1.04 var(--sans); color:var(--ink); letter-spacing:-.055em; }
+.page .eyebrow { color:#b4c5f9; font:500 12px var(--mono); letter-spacing:.07em; }
+.page .eyebrow i,.page .searchHeading,.page .popular > span { display:none; }
+.page .searchPanel,.page .discoverySearch,.page .searchPanel footer { background:transparent; box-shadow:none; border:none; padding:0; border-radius:0; }
+.page .searchPanel footer { color:#a6b0c4; font-size:13px; margin-top:11px; }
+.page .searchPanel footer svg {display:none;}
+.page .popular { display:flex; flex-wrap:wrap; gap:14px; padding:0; margin-top:14px; }
+.page .popular a { background:transparent; color:#bfcef8; border:0; padding:0; font-size:13px; }
+.page .discoverySearch :global(.extensionSearch) > form { display:flex; background:#14161c !important; min-height:56px; padding:7px 9px !important; border:1px solid #3d4453 !important; border-radius:9px; box-shadow:none; }
+.page .discoverySearch :global(.extensionSearch) > form input,.page .filterSearch input {background:transparent !important; color:#f3f5fc !important; border:0 !important; box-shadow:none !important; min-width:0; flex:1; width:0;}
+.page .discoverySearch :global(.extensionSearch) > form button { background:#e4eaff !important; color:#0a0c11 !important; box-shadow:none !important; padding:0 15px; border:0; width:auto; border-radius:6px; }
+.page .discoverySearch :global(.extensionSearch) > label { font-size:13px; display:flex; align-items:center; margin-top:10px; gap:10px; color:var(--muted); }
+.page .discoverySearch select {background:#090a0c; color:var(--ink); border:none; font-size:13px; min-height:32px; }
+.page .discoverySearch :global(.discoveryResults) {background:white; color:#142134; padding:14px; border-radius:10px; --ledger-muted:#40526a; --ledger-ink:#141e2d; }
+.page .snapshot { background:none; border-block:1px solid var(--line); border-inline:0; border-radius:0; padding-block:20px; margin:0; box-shadow:none; }
+.page .snapshot > div { padding:0 20px; background:transparent; border-color:var(--line); }
+.page .snapshot > div:first-child {padding-left:0;}
+.page .snapshot :is(small,span) {color:var(--muted); font:450 13px var(--sans); letter-spacing:0; text-transform:none;}
+.page .snapshot strong {font:500 28px/1.15 var(--sans); letter-spacing:-.04em; color:var(--ink);}
+.page .snapshot .staleValue { color:#ffd28d !important; }
+.page .catalog { padding-top:25px; margin-top:0; }
+.page .catalogHeader { position:absolute; clip-path:inset(50%); width:1px; height:1px; padding:0; overflow:hidden; }
+.page .viewTabs { border-bottom:1px solid var(--line); margin-bottom:18px; }
+.page .viewTabs a { background:none; border:0; border-radius:0; color:var(--muted); }
+.page .viewTabs .viewTabActive {background:none;color:white;border-bottom:2px solid #9dafff;}
+.page .controls {background:none; border:0; padding:0; }
+.page .filterSearch,.page .controls select {background:#14161c; color:var(--ink); border:1px solid var(--line); border-radius:6px; box-shadow:none; }
+.page .cards {display:grid; grid-template-columns:1fr; gap:0; background:none; border-radius:0;}
+.page .card {display:grid; grid-template-columns:minmax(0,1.6fr) 1fr 1fr .7fr; gap:20px; align-items:center; padding:18px 10px; border:none; box-shadow:none; border-radius:0; border-top:1px solid var(--line); background:none; min-height:0; color:var(--ink);}
+.page .card:hover {background:#11131a; transform:none;}
+.page .card > p,.page .card header > svg {display:none;}
+.page .card :is(header,footer,.cardFacts,.outcome) { padding:0; border:none; margin:0; background:none; }
+.page .card :is(footer,.cardFacts,.outcome) { display:grid; gap:5px; justify-content:start; }
+.page .card header strong { color:var(--ink); }
+.page .card :is(header span,.cardFacts span,footer span,footer code,.outcome small) {color:#adb8cf;}
+.page .card footer strong { color:#bdccff; }
+.page .card .outcome span { background:none; color:#f5cb87; padding:0; }
+.page .card .allow span { color:#75dbbd; }
+.page .card .block span { color:#ffaaa9; }
+.page :is(.signalRoom,.trustStrip) { background:#11141b; border:1px solid var(--line); border-radius:10px; }
+.page .signalCard {--ink:#141924;--muted:#4e5768;--ledger-ink:#141924;--ledger-muted:#4e5768;}
+@media(max-width:900px){
+  .page .hero {grid-template-columns:1fr; gap:24px;}
+  .page .card {grid-template-columns:1fr 1fr;}
+  .page .snapshot { grid-template-columns:1fr 1fr; gap:18px 0; }
+  .page .snapshot > div:nth-child(odd) {padding-left:0;}
+}
+@media(max-width:680px) {
+  .page[data-registry] { width:calc(100% - 36px); padding-top:32px; }
+  .page .card { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .page .card :is(footer,.cardFacts,.outcome) {display:flex; flex-wrap:wrap; gap:10px;}
+  .page .snapshot strong { font-size:21px; }
+  .page .discoverySearch :global(.extensionSearch) > form button {font-size:12px; padding:0 9px;}
+}
+.page[data-registry] .hero { min-height:0; }
+.page[data-registry] .snapshot > div { min-height:0; align-content:start; gap:5px; }
+.page[data-registry] .snapshot > div:last-child { border:0; }
+.page[data-registry] .snapshot strong { margin:0; }
+.page[data-registry] .card header {min-width:0; grid-template-columns:40px minmax(0,1fr);}
+.page[data-registry] .card header span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
+.page[data-registry] .card header div {min-width:0;}
+.page[data-registry] .cards .card { min-width:0; }

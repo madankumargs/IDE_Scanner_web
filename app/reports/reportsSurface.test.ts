@@ -41,8 +41,8 @@ const globals = readFileSync(
 
 describe("reports product surface", () => {
   it("leads with portable evidence and represents local storage honestly", () => {
-    expect(page).toContain("Keep the decision portable");
-    expect(page).toContain("without uploading them");
+    expect(page).toContain("Your saved");
+    expect(page).toContain("Your files stay in your browser");
     expect(page).toContain("Stored in this browser");
     expect(page).toContain("Import a report");
   });

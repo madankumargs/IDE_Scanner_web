@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const publicRoutes = [
-  ["/", /See what changed before it runs/i],
+  ["/", /Review VS Code extensions before they run/i],
   ["/registry", /Know what runs\s+in your editor/i],
   ["/benchmark", /A benchmark that shows what it cannot prove/i],
 ] as const;
@@ -63,8 +63,8 @@ test("homepage search metadata and public evidence are available without JavaScr
     await expect(page.getByRole("link", { name: "How the extension scanner works" })).toHaveAttribute("href", "/vscode-extension-security");
     const report = page.getByRole("complementary", { name: "Public extension report" });
     await expect(report.getByRole("link", { name: "Read the release report" })).toHaveAttribute("href", /^\/extensions\/[^/]+\/versions\/[^/]+\/scans\/[^/]+$/);
-    await report.getByText("Artifact details", { exact: true }).click();
-    await expect(report.getByText("Package SHA-256", { exact: true })).toBeVisible();
+    await expect(report.getByText("Package SHA-256")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Registry statistics" })).toBeVisible();
     const robots = await page.request.get("/robots.txt");
     expect(robots.ok()).toBe(true);
     expect(await robots.text()).toMatch(/User-Agent: \*\nAllow: \//i);
@@ -85,7 +85,7 @@ for (const [width, height] of [[360, 800], [390, 844], [1440, 900]]) {
     await expect(page.getByRole("textbox", { name: "Find an extension" })).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("button", { name: "Find extension" })).toBeInViewport({ ratio: 1 });
     const art = page.locator("figure").filter({ has: page.getByText("Historical case study", { exact: false }) });
-    await expect(art.getByRole("img", { name: "Illustration of two layered extension packages" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /animation/ })).toBeVisible();
     await expect(art.getByText("18.94.0", { exact: true })).toBeVisible();
     await expect(art.getByText("Separate control", { exact: true })).toBeVisible();
     await expect(art.getByText("18.95.0", { exact: true })).toBeVisible();

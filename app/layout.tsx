@@ -27,6 +27,7 @@ import "./authority.css";
 import "./light-theme.css";
 import "./product-spine.css";
 import "./brand-experience.css";
+import "./release-chrome.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://abscissa.dev"),
@@ -65,11 +66,12 @@ export default function RootLayout({
           <a className="skipLink" href="#main-content">
             Skip to content
           </a>
+          <PublicSiteTools>
           <header className="siteHeader">
             <div className="headerInner">
               <Link className="wordmark" href="/" aria-label="GuardRails home">
                 <BrandMark />
-                <div className="headerBrandName"><strong>GuardRails</strong><small>{process.env.NEXT_PUBLIC_SITE_URL === "https://testui.abscissa.dev" ? "STAGING" : "by Abscissa"}</small></div>
+                <div className="headerBrandName"><strong>GuardRails</strong><small data-staging={process.env.NEXT_PUBLIC_SITE_URL === "https://testui.abscissa.dev" || undefined}>{process.env.NEXT_PUBLIC_SITE_URL === "https://testui.abscissa.dev" ? "STAGING" : "by Abscissa"}</small></div>
               </Link>
               <SiteNav />
               <div className="headerCommands">
@@ -80,9 +82,11 @@ export default function RootLayout({
               </div>
             </div>
           </header>
+          </PublicSiteTools>
           <div id="main-content" className="pageContent">
             {children}
           </div>
+          <PublicSiteTools>
           <footer className="siteFooter">
             <div className="footerMain">
               <div className="footerLead">
@@ -165,9 +169,10 @@ export default function RootLayout({
               </span>
             </div>
           </footer>
+          </PublicSiteTools>
         </div>
-        <FirstPartyAnalytics />
         <PublicSiteTools>
+          <FirstPartyAnalytics />
           <Analytics />
           <CookieConsent />
           <FeedbackWidget />

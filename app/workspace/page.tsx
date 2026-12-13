@@ -56,7 +56,7 @@ function WorkspaceGate({ release, accountHref = "/account?next=/workspace" }: { 
   const clineAlert = sampleAlerts[0];
   const eslintWatch = sampleWatches[2];
   return <main className={styles.gate}>
-    <section className={styles.gateCopy}><span><i/> GuardRails workspace</span><h1>Keep every release decision beside its evidence.</h1><p>Monitor exact versions, route meaningful changes to an owner, and preserve the rationale behind each decision.</p><div className={styles.stateActions}><Link href={accountHref}>Create your workspace <ArrowRight/></Link><Link href="/registry">Browse public reports</Link></div>{release ? <p className={styles.pinnedRelease}>Selected baseline <code>{release.extensionId}@{release.version}</code></p> : null}<small>No credit card required · Public reports stay open</small></section>
+    <section className={styles.gateCopy}><span><i/> GuardRails workspace</span><h1>Keep every release decision beside its evidence.</h1><p>Track updates, assign reviews, and see who approved each release.</p><div className={styles.stateActions}><Link href={accountHref}>Create your workspace <ArrowRight/></Link><Link href="/registry">Browse public reports</Link></div>{release ? <p className={styles.pinnedRelease}>Selected baseline <code>{release.extensionId}@{release.version}</code></p> : null}<small>No credit card required · Public reports stay open</small></section>
     <section className={styles.gatePreview} aria-label="Example workspace preview">
       <header><span>Example workspace</span><em>Sample data</em></header>
       <div className={styles.previewMetrics}>
@@ -66,7 +66,7 @@ function WorkspaceGate({ release, accountHref = "/account?next=/workspace" }: { 
       </div>
       <div className={styles.previewItem}><b>UP</b><div><strong>{displayName(clineWatch)} · {clineDecision.extension_id}</strong><small>{clineWatch.baseline_version} → {clineDecision.version}</small></div><span>{clineAlert.title.replace(/^Cline /, "")}</span><em>Review</em></div>
       <div className={styles.previewItem}><b>BL</b><div><strong>{displayName(eslintWatch)} · {eslintWatch.extension_id}</strong><small>Baseline {eslintWatch.baseline_version} approved</small></div><span>No meaningful change</span><em className={styles.safe}>Ready</em></div>
-      <p className={styles.previewNote}>Illustrative sample rows — your workspace starts empty and fills with your own extensions.</p>
+      <p className={styles.previewNote}>Example data. You choose which extensions to monitor.</p>
     </section>
   </main>;
 }

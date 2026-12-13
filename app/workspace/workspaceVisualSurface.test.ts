@@ -9,15 +9,15 @@ describe("workspace visual surface", () => {
     const workspace = read("../TeamWorkspace.tsx");
     expect(workspace).toContain("Release pulse");
     expect(workspace).toContain("release needs");
-    expect(workspace).toContain("Nothing urgent. Keep shipping.");
-    expect(workspace).toContain("signalConstellation");
+    expect(workspace).toContain("No releases need review.");
+    expect(workspace).toContain("Workspace measurements");
   });
 
-  it("uses a warm editorial canvas with a floating navigation rail", () => {
+  it("keeps the workspace summary compact and the sidebar distinct", () => {
     const css = read("./teamWorkspace.module.css");
     expect(css).toContain("2026 workspace canvas");
     expect(css).toContain(".focusDeck");
-    expect(css).toContain(".signalConstellation");
+    expect(css).toContain(".app .sidebar");
     // One brand palette: the canvas washes are warm, and the retired
     // green/pink/blue/violet accents must not return.
     expect(css).toContain("#e8f8f3");

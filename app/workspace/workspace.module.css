@@ -22,3 +22,5 @@
 
 .previewMetrics span { color: #526477; }
 .previewItem em.safe { color: #195849; }
+main.gate { min-height:100svh; background:#090a0c; }
+.gate .gateCopy h1 { font:540 clamp(44px,5vw,72px)/1.03 var(--sans); letter-spacing:-.05em; }

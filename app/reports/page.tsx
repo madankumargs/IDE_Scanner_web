@@ -65,22 +65,14 @@ export default function ReportsPage() {
   }
 
   return (
-    <main className={styles.page}>
+    <main className={styles.page} data-reports>
       <section className={styles.hero}>
         <div>
           <span className={styles.eyebrow}>
             <LockKeyhole /> Private report library
           </span>
-          <h1>
-            Bring the evidence.
-            <br />
-            <em>Keep the decision portable.</em>
-          </h1>
-          <p>
-            Open GuardRails report bundles without uploading them. Every result
-            stays attached to the exact extension version, artifact hash, and
-            rules that produced it.
-          </p>
+          <h1>Your saved <em>reports.</em></h1>
+          <p>Open reports on this device. Your files stay in your browser.</p>
           <div className={styles.heroActions}>
             <Link href="/scan">
               <Import /> Import a report <ArrowRight />
@@ -99,9 +91,9 @@ export default function ReportsPage() {
             <b>Browser only</b>
           </header>
           <div>
-            <small>EXACT RELEASE</small>
+            <small>EXAMPLE REPORT</small>
             <strong>GitHub.copilot@1.250.0</strong>
-            <code>sha256 · 9a83…71c2</code>
+
           </div>
           <article>
             <span>Decision</span>
@@ -112,7 +104,7 @@ export default function ReportsPage() {
             <strong>Network +1</strong>
           </article>
           <footer>
-            <CheckCircle2 /> Evidence identity verified
+            <CheckCircle2 /> Example only
           </footer>
         </div>
       </section>
@@ -142,7 +134,7 @@ export default function ReportsPage() {
             <h2>
               {reports.length
                 ? "Continue where you left off."
-                : "Your evidence library is ready."}
+                : "Saved reports"}
             </h2>
             <p>Imported reports remain on this device until you remove them.</p>
           </div>
@@ -176,7 +168,7 @@ export default function ReportsPage() {
                     <code>
                       {primary
                         ? `Version ${primary.version}`
-                        : report.metadata.scan_id}
+                        : "Version unavailable"}
                     </code>
                   </div>
                   <div className={styles.outcome}>

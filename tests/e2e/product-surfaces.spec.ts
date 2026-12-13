@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 const surfaces = [
-  ["/", /See what changed before it runs/i],
+  ["/", /Review VS Code extensions before they run/i],
   ["/registry", /Know what runs\s+in your editor/i],
   ["/analyze", /Start with what\s+you actually have/i],
   ["/cli", /Audit every VS Code-based editor on your machine/i],
   ["/workspace", /Keep every release decision beside its evidence/i],
   ["/monitor", /Approve once\.\s*Return only when it changes/i],
-  ["/account", /Know what changed\.\s*Keep the decision/i],
+  ["/account", /Sign in to GuardRails/i],
   ["/benchmark", /A benchmark that shows what it cannot prove/i],
 ] as const;
 

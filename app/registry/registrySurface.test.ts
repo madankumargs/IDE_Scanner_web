@@ -15,7 +15,7 @@ describe("Extension Registry product surface",()=>{
     expect(page).toContain("A decision never silently follows an extension update.");
   });
   it("separates the age of published reports from service status",()=>{
-    for(const label of ["Public intelligence","Exact artifacts","Needs attention","Last published analysis"]) expect(page).toContain(label);
+    for(const label of ["Extensions","Versions checked","Needs attention","Last published analysis"]) expect(page).toContain(label);
     expect(page).toContain("Age of the newest report shown here.");
     expect(page).toContain("Check service status");
   });

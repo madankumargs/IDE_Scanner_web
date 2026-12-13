@@ -49,3 +49,25 @@
 .monitoringStatus{display:grid;gap:6px;margin:24px 0;padding:16px;border:1px solid var(--line);border-left:3px solid #24645f;background:#e1f3ef;color:var(--ink)}
 .monitoringStatus b{font-size:22px;line-height:1.25;overflow-wrap:anywhere}
 .monitoringStatus small{color:var(--muted);font-size:13px;line-height:1.5}
+.app .sidebar { background:#0f1117; border-color:#242832; box-shadow:none; border-radius:0; margin:0; height:100svh; color:#ebeffa; }
+.app .sidebar .brand strong { font:600 19px var(--sans); color:#f1f5ff; }
+.app .sidebar :is(nav button, .sidebarBottom button, .brand button, .switcher) { background:transparent; color:#b8c0d1; border-color:#282c37; }
+.app .sidebar :is(nav button:hover, nav .navActive, .switcher) { color:white; background:#20232b; border-radius:7px; }
+.app .sidebar :is(.switcher, .sidebarBottom) :is(small,strong,span) {color:#c2cada;}
+.app .focusDeck { background:#0f1117; color:#f4f6fd; border-radius:10px; border:1px solid #252834; box-shadow:none; }
+.app .focusGlow { display:none; }
+.app .focusDeck .pageTitle h1 { font:520 clamp(24px,2.5vw,38px)/1.15 var(--sans); color:white; letter-spacing:-.04em; }
+.app .focusDeck .pageTitle > div:first-child > :is(p,span) { color:#b2c3e7; }
+.app .focusDeck { min-height:0; padding:clamp(22px,3vw,38px); }
+.app .focusDeck .pageTitle { margin:0; padding:0; }
+.app .topActions > button:last-child { width:auto; height:42px; padding:0 14px; display:inline-flex; gap:8px; align-items:center; border-radius:6px; white-space:nowrap; color:#1a2234; font-size:14px; border:1px solid #d8dce2; }
+.app .topActions > a { background:#12141b; color:white; border-radius:6px; box-shadow:none; border:none; }
+.app .topbar { background:white; border-bottom:1px solid #e5e7ed; }
+.app .main { background:#f5f6f9; }
+.app .metrics { border-radius:10px; box-shadow:none; }
+.app .metrics strong { font-size:clamp(21px,2.15vw,34px); }
+@media (max-width:750px) {
+  .app .topActions > button:last-child { font-size:0; gap:0; padding:0 10px; }
+  .app .focusDeck .pageTitle {display:grid;gap:18px;}
+  .app .focusDeck .overviewActions { display:flex; flex-wrap:wrap; }
+}
