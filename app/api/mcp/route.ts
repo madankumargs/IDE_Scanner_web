@@ -2,7 +2,7 @@ import { recordOperationalEvent } from "@/lib/admin/telemetry";
 import { NextResponse } from "next/server";
 import { rankAlternatives } from "@/lib/alternatives";
 import { isValidGateCheck, lookupGateVerdict } from "@/lib/gateLookup";
-import { getBadgeDecision, getExtensionProduct, getPublicAnalysisHistory, getPublicInventory, getVersionProduct, listCatalog } from "@/lib/productData";
+import { getBadgeDecision, getPublicVersionSummary, getPublicAnalysisHistory, getPublicInventory, getVersionProduct, listCatalog } from "@/lib/productData";
 import { publicDb } from "@/lib/supabase";
 import { deriveTrustTier } from "@/lib/trustTiers";
 import { validBearerSecret } from "@/lib/internalRunnerAuth";
@@ -343,7 +343,9 @@ async function handleMcpRequest(request: Request, onMethod: (value: string) => v
   const toolName = method === "tools/call" ? String(params.name || "") : "";
   const knownMethods = new Set(["initialize", "notifications/initialized", "notifications/cancelled", "ping", "tools/list", "resources/list", "resources/templates/list", "resources/read", "prompts/list", "prompts/get"]);
   onMethod(method === "tools/call" ? (TOOLS.some(tool => tool.name === toolName) ? toolName : "unknown_tool") : knownMethods.has(method) ? method : "unknown_method");
-  if (WORKSPACE_TOOLS.has(toolName) && (!oauth || !oauth.scopes.includes("workspace:read"))) return oauthRequired();
+  const evidence = toolName === "compare_extension_releases" ||
+    (method === "resources/read" && parseReleaseEvidenceUri(String(params.uri || "")));
+  if ((evidence || WORKSPACE_TOOLS.has(toolName)) && (!oauth?.userId || !oauth.scopes.includes("workspace:read"))) return oauthRequired();
 
   switch (method) {
     case "initialize":
@@ -611,7 +613,7 @@ async function getExtensionRelease(args: Record<string, unknown>, origin: string
   const extension = String(args.extension || "").trim();
   const version = String(args.version || "").trim();
   if (!EXTENSION_PATTERN.test(extension)) return toolError("Provide extension as publisher.name, e.g. ms-python.python.");
-  const product = version ? await getVersionProduct(extension, version) : await getExtensionProduct(extension);
+  const product = await getPublicVersionSummary(extension, version || undefined);
   if (!product) return toolJson({ extension, version: version || null, analysis_state: "not_found", note: "No matching extension or published release was found." });
   const record = product as Record<string, unknown>;
   const scan = record.scan && typeof record.scan === "object" ? record.scan as Record<string, unknown> : null;
@@ -826,7 +828,7 @@ function authorize(request: Request, oauth: { userId: string } | null): NextResp
 
 function oauthRequired() {
   return NextResponse.json(
-    { error: "OAuth authorization with workspace:read is required for GuardRails workspace tools." },
+    { error: "OAuth authorization with workspace:read is required for workspace tools and release evidence." },
     { status: 401, headers: { ...rpcHeaders(), "WWW-Authenticate": 'Bearer resource_metadata="https://abscissa.dev/.well-known/oauth-protected-resource/api/mcp", scope="workspace:read"' } },
   );
 }
@@ -837,5 +839,5 @@ function contentLength(request: Request): number {
 }
 
 function rpcHeaders(): Record<string, string> {
-  return { "Cache-Control": "no-store", "Content-Type": "application/json; charset=utf-8", "MCP-Protocol-Version": PROTOCOL_VERSION, "X-Content-Type-Options": "nosniff" };
+  return { "Cache-Control": "private, no-store", "Content-Type": "application/json; charset=utf-8", "MCP-Protocol-Version": PROTOCOL_VERSION, "X-Content-Type-Options": "nosniff" };
 }

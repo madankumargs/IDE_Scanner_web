@@ -39,7 +39,7 @@ vi.mock("@/lib/publicationHealth", () => ({
   ),
 }));
 
-import { getBadgeDecision, getPublicAnalysisHistory, getVersionScanProduct } from "./productData";
+import { getPublicVersionSummary, getBadgeDecision, getPublicAnalysisHistory, getVersionScanProduct } from "./productData";
 
 const build = "a".repeat(40);
 const attestedRelease = {
@@ -106,6 +106,19 @@ const mirroredHistory = {
 };
 
 describe("public publication boundaries", () => {
+  it("projects only published summary fields without touching the evidence mirror or owner tables", async () => {
+    harness.catalog.mockResolvedValueOnce({ id: "p.ext", latest_version: "1", registry: "vs-marketplace" });
+    configureDatabase(attestedRelease, [{ scan_id: "published" }], [
+      { id: "published", extension_id: "p.ext", version: "1", decision: "allow", canonical_report: "secret" },
+    ]);
+    const summary = await getPublicVersionSummary("p.ext", "1");
+    expect(summary?.scan).toMatchObject({ id: "published", decision: "allow" });
+    expect(JSON.stringify(summary)).not.toContain("secret");
+    expect(harness.product).not.toHaveBeenCalled();
+    expect(harness.snapshot).not.toHaveBeenCalled();
+    expect(harness.calls.some(c => c.table === "scan_job_results")).toBe(false);
+    expect(harness.calls.find(c => c.table === "scans" && c.method === "select")?.args[0]).not.toMatch(/\*|canonical_report|artifact_inventory/);
+  });
   it("does not expose live history when the active release is unattested", async () => {
     harness.snapshot.mockReset().mockResolvedValue({ history: [mirroredHistory] });
     configureDatabase(null, [], [{ id: "unpublished-1" }]);

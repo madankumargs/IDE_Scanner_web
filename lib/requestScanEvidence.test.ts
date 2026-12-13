@@ -20,33 +20,30 @@ describe("request-scoped evidence access", () => {
   it("uses subscriber-scoped completed evidence for a signed-in user's version", async () => {
     mocks.auth.mockResolvedValue({ provider: "cloudflare", db: null, user: { id: "owner" } });
     mocks.owned.mockResolvedValue({ scan: { id: "own" } });
-    expect(await (await requestScanEvidence(new Request("https://example.test")))("publisher.extension", "1")).toMatchObject({ scan: { id: "own" } });
+    expect(await (await requestScanEvidence(new Request("https://example.test")))!("publisher.extension", "1")).toMatchObject({ scan: { id: "own" } });
     expect(mocks.owned).toHaveBeenCalledWith("publisher.extension", "1", "owner", "");
     expect(mocks.version).not.toHaveBeenCalled();
   });
   it("pins explicit scan IDs and never silently substitutes the latest report", async () => {
+    mocks.auth.mockResolvedValue({ provider: "cloudflare", db: null, user: { id: "owner" } });
     const read = await requestScanEvidence(new Request("https://example.test"));
-    expect(await read("publisher.extension", "1", "private-other-user")).toBeNull();
-    expect(mocks.exact).toHaveBeenCalledWith("publisher.extension", "1", "private-other-user", mocks.legacy, { skipCloudflareCatalog: true, authorizedUserId: undefined, guestTrialToken: "" });
+    expect(await read!("publisher.extension", "1", "private-other-user")).toBeNull();
+    expect(mocks.exact).toHaveBeenCalledWith("publisher.extension", "1", "private-other-user", mocks.legacy, { skipCloudflareCatalog: true, authorizedUserId: "owner", guestTrialToken: "" });
     expect(mocks.owned).not.toHaveBeenCalled();
     expect(mocks.version).not.toHaveBeenCalled();
   });
-  it("keeps anonymous reads inside the public evidence boundary", async () => {
-    mocks.version.mockResolvedValue({ scan: { id: "public" }, findings: [] });
-    mocks.exact.mockResolvedValue({ scan: { id: "public" }, findings: [{ rule_id: "full-evidence" }] });
-    const product = await (await requestScanEvidence(new Request("https://example.test")))("publisher.extension", "1");
-    expect(product?.findings).toEqual([{ rule_id: "full-evidence" }]);
+  it("denies signed-out requests even with a guest token before any lookup", async () => {
+    const request = new Request("https://example.test", { headers: { cookie: "gr_trial=guest-cookie" } });
+    expect(await requestScanEvidence(request)).toBeNull();
     expect(mocks.owned).not.toHaveBeenCalled();
-  });
-  it("passes guest ownership cookies to the same authorized lookup", async () => {
-    await (await requestScanEvidence(new Request("https://example.test", { headers: { cookie: "gr_trial=guest-cookie" } })))("publisher.extension", "1");
-    expect(mocks.owned).toHaveBeenCalledWith("publisher.extension", "1", undefined, "guest-cookie");
+    expect(mocks.version).not.toHaveBeenCalled();
+    expect(mocks.exact).not.toHaveBeenCalled();
   });
   it("retains the caller's RLS client for the Supabase compatibility path", async () => {
     const client = { auth: {} };
     mocks.cloudflare.mockReturnValue(false);
     mocks.auth.mockResolvedValue({ provider: "supabase", db: client, user: { id: "legacy-owner" } });
-    await (await requestScanEvidence(new Request("https://example.test")))("publisher.extension", "1");
+    await (await requestScanEvidence(new Request("https://example.test")))!("publisher.extension", "1");
     expect(mocks.version).toHaveBeenCalledWith("publisher.extension", "1", client);
     expect(mocks.owned).not.toHaveBeenCalled();
   });
