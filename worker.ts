@@ -188,7 +188,7 @@ const worker = {
     }
     try { await cleanupAnalytics(scanData as unknown as PrivateDatabase); }
     catch { console.error("[scheduled-analytics] retention cleanup failed"); }
-    await reconcileCloudflareBadgeHealth(scanData);
+    await reconcileCloudflareBadgeHealth(scanData, undefined, env.ABSCISSA_REGISTRY ?? scanData);
   },
 };
 
