@@ -15,6 +15,7 @@ interface CloudflareEnv {
   ANALYTICS_HASH_SECRET?: string;
   ABSCISSA_REGISTRY: D1Database;
   ABSCISSA_SCAN_DATA: D1Database;
+  ABSCISSA_LEGACY_SCAN_DATA?: D1Database;
   AUTH_EMAIL?: {
     send(message: { to: string; from: string; subject: string; text: string; html?: string }): Promise<unknown>;
   };

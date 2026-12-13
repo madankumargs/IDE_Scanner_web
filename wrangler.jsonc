@@ -50,6 +50,12 @@
       "database_name": "abscissa-scan-data",
       "database_id": "42467eb8-8beb-4fd8-8e5e-332458cac5f3",
       "migrations_dir": "d1/migrations"
+    },
+    {
+      "binding": "ABSCISSA_LEGACY_SCAN_DATA",
+      "database_name": "abscissa-registry",
+      "database_id": "00dc29ae-0815-4393-a915-d0cc07b36556",
+      "migrations_dir": "d1/migrations-registry"
     }
   ],
   "send_email": [
