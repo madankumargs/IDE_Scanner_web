@@ -51,15 +51,18 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.STAGING_CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
-          ACCESS_READY: ${{ vars.STAGING_ACCESS_READY }}
+          STAGING_OAUTH_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
         run: |
-          test "$ACCESS_READY" = "true" || { echo 'Protect testui with Cloudflare Access before enabling staging'; exit 1; }
-          test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$CLOUDFLARE_API_TOKEN" || exit 1
+          test -n "$STAGING_OAUTH_SECRET" && test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$CLOUDFLARE_API_TOKEN" || exit 1
+          umask 077
+          secret_file=$(mktemp --suffix=.json)
+          trap 'rm -f "$secret_file"' EXIT
+          node -e 'process.stdout.write(JSON.stringify({GITHUB_OAUTH_CLIENT_SECRET:process.env.STAGING_OAUTH_SECRET}))' > "$secret_file"
+          unset STAGING_OAUTH_SECRET
           npx wrangler d1 migrations apply abscissa-registry-staging --remote --config wrangler.staging.json
           npx wrangler d1 migrations apply abscissa-scan-data-staging --remote --config wrangler.staging.json
-          npx wrangler deploy --config wrangler.staging.json
-      - name: Check staging release, admin sign-in and indexing
+          npx wrangler deploy --config wrangler.staging.json --secrets-file "$secret_file"
+      - name: Check private staging, GitHub redirect and indexing
         env:
-          CF_ACCESS_CLIENT_ID: ${{ secrets.STAGING_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.STAGING_ACCESS_CLIENT_SECRET }}
+          STAGING_GITHUB_CLIENT_ID: ${{ vars.STAGING_GITHUB_CLIENT_ID }}
         run: node scripts/verify-staging.mjs

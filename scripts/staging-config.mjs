@@ -20,7 +20,7 @@ export function stagingConfig(input) {
   if (new Set(ids.map(id => id.toLowerCase())).size !== 2 || ids.some(id => blocked.includes(id.toLowerCase()))) {
     throw new Error("Separate staging D1 databases are required");
   }
-  if (!admins?.trim() || !client?.trim() || client.trim() === production.vars.GITHUB_OAUTH_CLIENT_ID) {
+  if (!/^github:[1-9][0-9]*$/.test(admins?.trim() || "") || !client?.trim() || client.trim() === production.vars.GITHUB_OAUTH_CLIENT_ID) {
     throw new Error("Set staging administrators and a separate GitHub OAuth app");
   }
   if (!/^[0-9a-f]{40}$/.test(revision)) throw new Error("Expected a Git revision");
@@ -30,7 +30,7 @@ export function stagingConfig(input) {
     compatibility_flags: production.compatibility_flags,
     workers_dev: false, preview_urls: false,
     routes: [{ pattern: host, custom_domain: true }],
-    assets: { directory: ".open-next/assets", binding: "ASSETS", run_worker_first: ["/robots.txt", "/sitemap.xml"] },
+    assets: { directory: ".open-next/assets", binding: "ASSETS", run_worker_first: true },
     services: [{ binding: "WORKER_SELF_REFERENCE", service: name }],
     d1_databases: [
       { binding: "ABSCISSA_REGISTRY", database_name: "abscissa-registry-staging", database_id: registry, migrations_dir: "d1/migrations-registry" },

@@ -67,20 +67,25 @@ describe("testui deployment", () => {
     vi.stubEnv("GITHUB_REF","refs/heads/staging");
     expect(() => deploy("tested", [run])).toThrow();
   });
-  it("requires private staging and an admin login on the same host", async () => {
-    const env = {...settings, CF_ACCESS_CLIENT_ID:"fixture", CF_ACCESS_CLIENT_SECRET:"fixture"};
-    const check = (account,guest=403) => verifyStaging(env,async(url,options)=>{
+  it("protects all static assets and requires one GitHub owner", () => {
+    expect(stagingConfig(settings).assets.run_worker_first).toBe(true);
+    for (const id of ["github:100,github:200", "google:100", "github:me", ""]) {
+      expect(() => stagingConfig({...settings, STAGING_ADMIN_USER_IDS:id})).toThrow();
+    }
+  });
+  it("checks the signed-out gate and the staging-only callback", async () => {
+    const check = (callback,guest=401) => verifyStaging(settings,async(url,options)=>{
       expect(options.redirect).toBe("manual");
-      if (!options.headers["CF-Access-Client-Id"]) return new Response(null,{status:guest});
-      const headers = {"X-Robots-Tag":"noindex","X-Abscissa-Revision":settings.GITHUB_SHA,"Content-Type":"text/html"};
+      const headers = {"X-Robots-Tag":"noindex","X-Abscissa-Revision":settings.GITHUB_SHA,"Cache-Control":"private, no-store"};
       const path = new URL(url).pathname;
-      if (path==="/admin") return new Response(null,{status:307,headers:{...headers,Location:account}});
+      if (path==="/api/auth/github") return new Response(null,{status:307,headers:{...headers,Location:"https://github.com/login/oauth/authorize?client_id=fixture&redirect_uri="+encodeURIComponent(callback)}});
       if (path==="/sitemap.xml") return new Response(null,{status:404,headers});
-      return new Response(path==="/robots.txt"?"User-agent: *\nDisallow: /":"STAGING",{headers});
+      if (path==="/robots.txt") return new Response("User-agent: *\nDisallow: /",{headers});
+      return new Response("Private staging",{status:guest,headers});
     });
-    const account="/account?next=%2Fadmin";
-    await expect(check(account)).resolves.toBeUndefined();
-    await expect(check("https://abscissa.dev"+account)).rejects.toThrow();
-    await expect(check(account,200)).rejects.toThrow();
+    const callback="https://testui.abscissa.dev/api/auth/callback/github";
+    await expect(check(callback)).resolves.toBeUndefined();
+    await expect(check(callback.replace("testui.",""))).rejects.toThrow();
+    await expect(check(callback,200)).rejects.toThrow();
   });
 });

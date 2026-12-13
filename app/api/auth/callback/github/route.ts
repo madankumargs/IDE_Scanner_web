@@ -1,3 +1,4 @@
+import { allowedStagingUser } from "@/lib/stagingAccess";
 import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import {
@@ -43,6 +44,9 @@ export async function GET(request: Request) {
     const profile = await profileResponse.json() as GithubUser;
     const subject = String(profile.id || "").trim();
     if (!subject) return redirectError(url, "missing_identity");
+    if (url.hostname === "testui.abscissa.dev" && !allowedStagingUser(runtimeEnv("ABSCISSA_ADMIN_USER_IDS"), subject)) {
+      return redirectError(url, "denied");
+    }
     let email = typeof profile.email === "string" ? profile.email.trim().toLowerCase() : "";
     if (!email) {
       const emails = await githubFetch("https://api.github.com/user/emails", accessToken);

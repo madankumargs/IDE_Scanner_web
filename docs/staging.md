@@ -8,28 +8,24 @@ https://abscissa.dev and https://admin.abscissa.dev.
 
 ## First deployment
 
-1. In the Cloudflare account that owns abscissa.dev, protect the entire
-   testui.abscissa.dev hostname with Access **before** attaching a domain.
-   Allow your reviewers and a service token for the deployment check.
-   The Worker custom domain supplies the hostname. Do not point it at production.
-2. Create empty D1 databases named `abscissa-registry-staging` and
-   `abscissa-scan-data-staging`. Use the IDs of these two databases only.
-   Register a separate GitHub OAuth application with callback
+1. Create empty D1 databases named `abscissa-registry-staging` and
+   `abscissa-scan-data-staging`. Register a dedicated GitHub OAuth application
+   with homepage https://testui.abscissa.dev and callback
    https://testui.abscissa.dev/api/auth/callback/github.
-3. Add a GitHub environment called `staging` restricted to the staging branch.
-   Set its variables and secrets below. Restrict the `production` environment to
-   main, require a release reviewer and move production deployment credentials
-   into that environment. Account for any separate production jobs still
-   using repository secrets before removing them.
-4. Push this change to staging first. Once the test Worker exists, set
-   `GITHUB_OAUTH_CLIENT_SECRET` on **abscissa-web-staging** in Cloudflare using
-   the test OAuth app. Rerun staging and test sign-in. No production data,
-   mailer, cron jobs, production service binding or Supabase project is configured.
-   Mail delivery, scan dispatch, social publishing and the separate production
-   admin-domain SSO round trip are outside this test setup.
-5. Require PRs and CI for staging and main. Keep staging as a long-lived
-   branch. Before merging the first production PR, verify a successful staging
-   run and review the test dashboard. Do not delete staging after promotion.
+2. Add a GitHub environment called `staging` restricted to the staging branch.
+   Set its variables and secrets below. Protect the production environment
+   separately. Keep production credentials out of staging.
+3. Push the reviewed changes to staging. The Worker registers the custom domain.
+   It runs before assets, requires the approved GitHub user's staging session
+   and returns a private sign-in page for signed-out requests. The two GitHub
+   login routes and crawler exclusions remain available without a session.
+   The GitHub callback checks the numeric account ID before saving a user.
+   No Cloudflare Access subscription is required.
+4. Check the GitHub login and admin dashboard with the approved user.
+   The deployment check verifies the guest boundary and OAuth destination.
+   It never signs in as the owner. Mail, scan dispatch, social publishing and
+   the production cross-domain admin handoff are outside this test setup.
+5. Require reviews for staging and main. Keep staging after promotion.
 
 ## GitHub staging environment
 
@@ -38,20 +34,19 @@ https://abscissa.dev and https://admin.abscissa.dev.
 | STAGING_CLOUDFLARE_ACCOUNT_ID | Account containing the test domain |
 | STAGING_REGISTRY_ID | Test registry D1 ID |
 | STAGING_SCAN_DATA_ID | Test app D1 ID |
-| STAGING_ADMIN_USER_IDS | Comma-separated test admin IDs in the existing application format |
+| STAGING_ADMIN_USER_IDS | One approved account in the form `github:123456` |
 | STAGING_GITHUB_CLIENT_ID | Test GitHub OAuth app client ID |
-| STAGING_ACCESS_READY | Set to true only after Access is configured |
 
-Use separate environment secrets `STAGING_CLOUDFLARE_API_TOKEN`,
-`STAGING_ACCESS_CLIENT_ID` and `STAGING_ACCESS_CLIENT_SECRET`. Never paste
-their values in a PR. Keep production and staging deployment rights separate.
+Set `STAGING_CLOUDFLARE_API_TOKEN` and `STAGING_GITHUB_CLIENT_SECRET` as
+environment secrets. Use a token scoped to test deployment needs only.
+The workflow passes the dedicated OAuth secret to the staging Worker on deploy.
 
 ## Release process
 
 1. Start feature branches from staging. Merge reviewed work into staging.
 2. Check the staging run. It tests the code, builds the Worker, migrates the
-   staging databases, deploys and checks the revision, site, registry, admin
-   redirect and indexing headers. A failed run stops promotion.
+   staging databases, deploys and checks the revision, site, registry, sign-in
+   destination and indexing headers. A failed run stops promotion.
 3. Check the homepage, search, reports and workspace on mobile and desktop.
    Sign in as a staging admin, open the dashboard, and verify the test label
    and an empty or seeded test dataset. Check a normal user cannot view it.
