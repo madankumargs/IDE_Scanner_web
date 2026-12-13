@@ -25,7 +25,9 @@ describe("testui deployment", () => {
   });
   it("isolates the staging website and admin data", () => {
     const config = stagingConfig(settings);
-    expect(config.routes).toEqual([{ pattern: "testui.abscissa.dev", custom_domain: true }]);
+    expect(config.vars.NEXT_PUBLIC_SITE_URL).toBe("https://testui.abscissa.dev");
+    expect(config.routes).toBeUndefined();
+    expect(config.route).toBeUndefined();
     expect(config.workers_dev).toBe(false);
     expect(config.preview_urls).toBe(false);
     expect(config.services).toEqual([{ binding: "WORKER_SELF_REFERENCE", service: config.name }]);
@@ -34,6 +36,15 @@ describe("testui deployment", () => {
     expect(config.send_email).toBeUndefined();
     expect(config.vars.NEXT_PUBLIC_SUPABASE_URL).toBeUndefined();
     expect(config.d1_databases.map(db => db.database_id)).toEqual([settings.STAGING_REGISTRY_ID, settings.STAGING_SCAN_DATA_ID]);
+  });
+  it("deploys only the named staging Worker without database or routing credentials", () => {
+    const workflow = readFileSync(".github/workflows/staging.yml", "utf8");
+    expect(stagingConfig(settings).name).toBe("abscissa-web-staging");
+    expect(workflow).not.toMatch(/wrangler (d1|triggers|domains|routes)\b/);
+    expect(workflow).toContain("wrangler deploy --config wrangler.staging.json --secrets-file");
+    expect(workflow.match(/secrets\.[A-Z_]+/g)?.sort()).toEqual([
+      "secrets.STAGING_CLOUDFLARE_API_TOKEN", "secrets.STAGING_GITHUB_CLIENT_SECRET",
+    ]);
   });
   it("rejects missing, shared or live resources", () => {
     for (const id of ["",settings.STAGING_SCAN_DATA_ID,...prod.d1_databases.map(d=>d.database_id)]) {

@@ -15,7 +15,14 @@ https://abscissa.dev and https://admin.abscissa.dev.
 2. Add a GitHub environment called `staging` restricted to the staging branch.
    Set its variables and secrets below. Protect the production environment
    separately. Keep production credentials out of staging.
-3. Push the reviewed changes to staging. The Worker registers the custom domain.
+3. Create the inactive `abscissa-web-staging` Worker in Cloudflare and turn off
+   its workers.dev and preview URLs. Attach `testui.abscissa.dev` to this Worker
+   only. Apply the SQL files in filename order to their staging databases.
+   Use `d1/migrations-registry` for the registry and `d1/migrations` for scan
+   data. Record each applied filename in D1’s `d1_migrations` table. Before
+   deploying future schema changes, check those two migration histories
+   and apply only pending files with a database administrator account.
+   Push the reviewed changes to staging. GitHub updates the existing Worker.
    It runs before assets, requires the approved GitHub user's staging session
    and returns a private sign-in page for signed-out requests. The two GitHub
    login routes and crawler exclusions remain available without a session.
@@ -38,14 +45,16 @@ https://abscissa.dev and https://admin.abscissa.dev.
 | STAGING_GITHUB_CLIENT_ID | Test GitHub OAuth app client ID |
 
 Set `STAGING_CLOUDFLARE_API_TOKEN` and `STAGING_GITHUB_CLIENT_SECRET` as
-environment secrets. Use a token scoped to test deployment needs only.
+environment secrets. Use the Individual Workers Editor role on
+`abscissa-web-staging` only. Keep domain administration and direct D1
+access outside the workflow. Rotate expiring tokens before deployment.
 The workflow passes the dedicated OAuth secret to the staging Worker on deploy.
 
 ## Release process
 
 1. Start feature branches from staging. Merge reviewed work into staging.
-2. Check the staging run. It tests the code, builds the Worker, migrates the
-   staging databases, deploys and checks the revision, site, registry, sign-in
+2. Check the staging run. It tests the code, builds the Worker,
+   deploys and checks the revision, site, registry, sign-in
    destination and indexing headers. A failed run stops promotion.
 3. Check the homepage, search, reports and workspace on mobile and desktop.
    Sign in as a staging admin, open the dashboard, and verify the test label

@@ -29,7 +29,7 @@ export function stagingConfig(input) {
     compatibility_date: production.compatibility_date,
     compatibility_flags: production.compatibility_flags,
     workers_dev: false, preview_urls: false,
-    routes: [{ pattern: host, custom_domain: true }],
+    // Cloudflare manages the existing custom domain outside this deployment.
     assets: { directory: ".open-next/assets", binding: "ASSETS", run_worker_first: true },
     services: [{ binding: "WORKER_SELF_REFERENCE", service: name }],
     d1_databases: [
