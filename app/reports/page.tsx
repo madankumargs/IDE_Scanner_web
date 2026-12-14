@@ -20,7 +20,7 @@ const bundleFiles = [
   ["metadata.json", "Scan identity and analyzer versions"],
   ["summary.json", "Decisions and review priorities"],
   ["leaderboard.json", "Compact extension results"],
-  ["extensions/*.json", "Exact findings and artifact evidence"],
+  ["extensions/*.json", "Findings for each extension"],
   ["rules.json", "Rules used for the analysis"],
   ["posture.json", "Separate editor configuration posture"],
 ] as const;
@@ -69,7 +69,7 @@ export default function ReportsPage() {
       <section className={styles.hero}>
         <div>
           <span className={styles.eyebrow}>
-            <LockKeyhole /> Private report library
+            <LockKeyhole /> Private to this browser
           </span>
           <h1>Your saved <em>reports.</em></h1>
           <p>Open reports on this device. Your files stay in your browser.</p>
@@ -86,7 +86,7 @@ export default function ReportsPage() {
         >
           <header>
             <span>
-              <ShieldCheck /> GuardRails evidence
+              <ShieldCheck /> Scan report
             </span>
             <b>Browser only</b>
           </header>

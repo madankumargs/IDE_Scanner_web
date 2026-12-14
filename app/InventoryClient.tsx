@@ -60,8 +60,8 @@ function RegistryCard({item}:{item:PublicInventoryItem}) {
     <header><ExtensionIcon iconUrl={item.icon_url} publisher={item.publisher} name={item.display_name}/><div><strong>{item.display_name}{item.publisher_verified?<BadgeCheck aria-label="Verified publisher"/>:null}</strong><span>{item.publisher} · {item.extension_id}</span></div><ArrowUpRight/></header>
     <div className={`${styles.outcome} ${styles[item.decision]}`}><span>{item.decision === "allow" ? <CheckCircle2/> : <ShieldAlert/>}{decision}</span><small>{title(item.severity)} severity</small></div>
     <p>{item.decision_reason || item.description}</p>
-    <div className={styles.cardFacts}><span><CalendarClock/> Analyzed {shortDate(item.scanned_at)}</span><span><b>{item.coverage_percent}%</b> evidence coverage</span></div>
-    <footer><span>Exact release <code>@{item.version}</code></span><strong>Open security profile <ArrowUpRight/></strong></footer>
+    <div className={styles.cardFacts}><span><CalendarClock/> Analyzed {shortDate(item.scanned_at)}</span><span><b>{item.coverage_percent}%</b> scan coverage</span></div>
+    <footer><span>Version <code>{item.version}</code></span><strong>View extension <ArrowUpRight/></strong></footer>
   </Link>;
 }
 

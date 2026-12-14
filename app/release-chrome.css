@@ -1,31 +1,4 @@
-/* Keep the release search and its navigation on the same surface. */
-body:has([data-release-home], [data-registry], [data-reports]) {
-  background:#090a0c;
-  & .siteFrame > .siteHeader { background:#090a0c !important; border-bottom:1px solid #25282e !important; box-shadow:none !important; height:auto; }
-  & .siteHeader .headerInner { width:min(89%,1248px); max-width:none; padding:0; height:72px; margin:auto; }
-  & .siteHeader .wordmark, & .siteHeader .headerBrandName small[data-staging] { color:#c2c9da !important; }
-  & .siteHeader .headerBrandName strong { color:#f7f8fb !important; font:580 21px var(--sans) !important; }
-  & .siteHeader .headerBrandName small:not([data-staging]) { display:none; }
-  & .siteHeader .desktopNav > a, & .siteHeader .navMenu > button { color:#b8bfcd !important; font-size:14px; background:transparent !important; }
-  & .siteHeader .desktopNav > a:hover, & .siteHeader .navMenu > button:hover { color:white !important; }
-  & .siteHeader .headerProductCta { color:#10131b !important; background:#f2f4f9 !important; border:0 !important; box-shadow:none !important; border-radius:10px; }
-  & .siteHeader :is(.headerSignIn,.mobileNavToggle,.headerAccountButton) { color:#c9d0dd !important; background:#090a0c !important; border:1px solid #303642 !important; border-radius:8px; }
-  & .desktopHeaderAccount { order:-1; }
-  & [aria-controls="feedback-dialog"] { background:#16181f !important; border-color:#373c46; color:#dbe0eb !important; border-radius:8px; }
-  & .siteFooter { background:#090a0c !important; border-top:1px solid #303541; }
-  & .siteFooter :is(strong, h2, small, p, span, label, a:not(.footerCta)) { color:#c2c9da !important; }
-}
-@media(max-width:760px) {
-  body:has([data-release-home], [data-registry], [data-reports]) .siteHeader .headerInner { height:62px; width:calc(100% - 40px); }
-}
-body:has([data-release-home], [data-registry], [data-reports]) .wordmark .guardrailsBrand,
-body:has([data-release-home], [data-registry], [data-reports]) .wordmark .guardrailsBrand img { background:transparent !important; }
-body:has([data-registry]) .pageContent { background:#090a0c !important; }
-@media(max-width:760px) {
-  body:has([data-release-home], [data-registry], [data-reports]) .siteHeader .headerBrandName strong { font:580 18px var(--sans) !important; }
-  body:has([data-release-home], [data-registry], [data-reports]) [aria-controls="feedback-dialog"] { width:38px; height:38px; padding:0; right:12px; bottom:14px; justify-content:center; }
-  body:has([data-release-home], [data-registry], [data-reports]) [aria-controls="feedback-dialog"] span { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
-}
+body:has([data-registry]) .pageContent { background:var(--ui-canvas) !important; }
 
 /* Search is mounted in both dark page headers. Cover asynchronous states too. */
 :is([data-release-home], [data-registry]) .extensionSearch {
@@ -53,25 +26,4 @@ body:has([data-registry]) .pageContent { background:#090a0c !important; }
   & .discoveryResults a:focus-visible { outline:2px solid #b5caff; outline-offset:2px; }
   & :is(.discoveryLoading,.exactMiss) { background:#191e2b; color:#d5def3; border-color:#9abaff; }
   & .discoveryError { background:#301c22; color:#ffc7c9; border-color:#ff949a; }
-}
-
-body:has([data-release-home]) {
-  & .siteHeader .headerInner { height:64px; }
-  & .siteHeader .desktopNav > a, & .siteHeader .navMenu > button {font-weight:500;}
-  & [aria-label="Analytics cookie consent"] {
-    background:#111318!important;color:#e4e7ed!important;border-color:#343740!important;
-    box-shadow:none!important;
-  }
-  & [aria-label="Analytics cookie consent"] :is(strong,p,a) {color:#c4cbd8!important;}
-  & [aria-label="Analytics cookie consent"] button {color:#e3eaff!important;background:#181b22!important;border-color:#3b414e!important;}
-  & [aria-label="Analytics cookie consent"] button:hover {background:#252931!important;}
-  & [aria-controls="feedback-dialog"] {width:36px;height:36px;padding:0;right:12px;bottom:12px;justify-content:center;}
-  & [aria-controls="feedback-dialog"] span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;}
-}
-body:has([data-release-home]) .siteFooter {
-  & .footerMain, & .footerBottom {width:min(89%,1248px);margin-inline:auto;padding-inline:0;}
-  & .footerLead h2 {font-size:clamp(28px,2.75vw,38px)!important;line-height:1.12!important;}
-  & .footerWordmark strong {font:580 21px var(--sans)!important;letter-spacing:-.03em;}
-  & .footerLead input {color:#eee!important;background:#121419!important;border-color:#3b404e!important;}
-  & .footerLead input::placeholder {color:#b3bbca!important;}
 }

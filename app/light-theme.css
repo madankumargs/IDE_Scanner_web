@@ -81,59 +81,6 @@ body {
   color: var(--ledger-ink) !important;
 }
 
-.siteHeader {
-  border-bottom-color: var(--ledger-line) !important;
-  background: rgb(255 255 255 / 92%) !important;
-  box-shadow: 0 1px 0 rgb(24 36 51 / 6%) !important;
-}
-
-.wordmark > span {
-  border: 1px solid var(--ledger-signal-strong);
-  background: var(--ledger-signal-soft) !important;
-  color: var(--ledger-signal) !important;
-}
-
-.wordmark strong,
-.primaryNav > a,
-.navMenu > button,
-.headerSignIn,
-.headerAccountMenu,
-.headerAccountMenu > *,
-.headerCommands button {
-  color: var(--ledger-ink) !important;
-}
-
-.primaryNav > a:hover,
-.primaryNav > a.active,
-.navMenu > button:hover,
-.navMenu > button.active,
-.headerAccountMenu > a:hover,
-.headerAccountMenu > button:hover {
-  background: var(--ledger-signal-soft) !important;
-  color: var(--ledger-signal-ink) !important;
-}
-
-.navPopover,
-.headerAccountMenu,
-.headerAccountButton {
-  border-color: var(--ledger-line) !important;
-  background: var(--ledger-white) !important;
-  box-shadow: 0 20px 55px rgb(24 36 51 / 12%) !important;
-}
-
-.navPopover aside {
-  border-color: var(--ledger-line) !important;
-  background: var(--ledger-signal-soft) !important;
-  color: var(--ledger-ink) !important;
-}
-
-.navPopover aside p,
-.navPopover aside a {
-  color: var(--ledger-muted) !important;
-}
-
-.headerProductCta,
-.footerCta,
 .buttonDark,
 .primaryAction,
 .heroAction,
@@ -150,8 +97,6 @@ body {
   box-shadow: 0 6px 16px rgb(47 127 118 / 10%) !important;
 }
 
-.headerProductCta:hover,
-.footerCta:hover,
 .buttonDark:hover,
 .primaryAction:hover,
 .heroAction:hover,
@@ -203,29 +148,6 @@ textarea::placeholder {
   color: var(--ledger-muted) !important;
 }
 
-.siteFooter {
-  border-top-color: var(--ledger-line) !important;
-  background: #f3f6f5 !important;
-  color: var(--ledger-ink) !important;
-}
-
-.footerWordmark > span {
-  background: var(--ledger-signal) !important;
-  color: #ffffff !important;
-}
-
-.footerWordmark strong,
-.footerLinks a,
-.footerLinks strong {
-  color: var(--ledger-ink) !important;
-}
-
-.footerLead p,
-.footerBottom {
-  color: var(--ledger-muted) !important;
-}
-
-.footerLinks a:hover,
 .footerScan {
   color: var(--ledger-signal-ink) !important;
 }

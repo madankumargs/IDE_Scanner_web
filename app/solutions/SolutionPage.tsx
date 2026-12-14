@@ -1,99 +1,58 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, type LucideIcon } from "lucide-react";
-import styles from "../marketing.module.css";
+import { ArrowRight } from "lucide-react";
 
 export type Solution = {
   eyebrow: string;
   title: string;
   emphasis: string;
   intro: string;
-  icon: LucideIcon;
   promise: string;
-  outcomes: Array<{ icon: LucideIcon; title: string; detail: string }>;
+  outcomes: Array<{ title: string; detail: string }>;
   steps: Array<{ title: string; detail: string }>;
   cta: string;
   href: string;
   callCta?: string;
 };
+
 export default function SolutionPage({ solution }: { solution: Solution }) {
-  const Icon = solution.icon;
   return (
-    <main className={styles.page}>
-      <section className={styles.hero}>
-        <div>
-          <span className={styles.eyebrow}>
-            <Icon />
-            {solution.eyebrow}
-          </span>
-          <h1>
-            {solution.title}
-            <em> {solution.emphasis}</em>
-          </h1>
-          <p>{solution.intro}</p>
+    <main className="gr:bg-canvas gr:text-ink gr:font-sans">
+      <div className="gr:mx-auto gr:w-[89%] gr:max-w-6xl gr:py-14 gr:lg:py-24">
+        <div className="gr:grid gr:items-start gr:gap-12 gr:lg:gap-20 gr:lg:grid-cols-[1.15fr_1fr]">
+          <header>
+            <p className="gr:text-accent gr:text-sm gr:font-mono">{solution.eyebrow}</p>
+            <h1 className="gr:my-6 gr:text-4xl gr:sm:text-5xl gr:lg:text-6xl gr:font-medium gr:tracking-tight gr:leading-[1.06]">
+              {solution.title} <span className="gr:text-subtle">{solution.emphasis}</span>
+            </h1>
+            <p className="gr:text-lg gr:leading-relaxed gr:text-subtle gr:max-w-lg">{solution.intro}</p>
+            <div className="gr:mt-8 gr:flex gr:gap-6 gr:flex-wrap gr:items-center">
+              <Link className="gr:inline-flex gr:items-center gr:gap-3 gr:bg-ink gr:text-canvas gr:rounded-lg gr:px-5 gr:py-3 gr:font-semibold gr:text-sm gr:hover:bg-accent" href={solution.href}>
+                {solution.cta}<ArrowRight size={16} aria-hidden />
+              </Link>
+              {solution.callCta && <a className="gr:text-accent" href="mailto:hello@abscissa.dev?subject=Intro%20call%20(20%20min)">{solution.callCta}</a>}
+            </div>
+          </header>
+          <section className="gr:bg-panel gr:rounded-xl gr:p-7 gr:md:p-10">
+            <h2 className="gr:text-xl gr:font-medium gr:mt-0 gr:mb-7">{solution.promise}</h2>
+            <ol className="gr:m-0 gr:p-0 gr:list-none gr:grid gr:gap-7">
+              {solution.steps.map((step,i) => (
+                <li className="gr:flex gr:items-start gr:gap-5" key={step.title}>
+                  <span className="gr:font-mono gr:text-accent gr:text-sm gr:pt-1">0{i+1}</span>
+                  <div><strong className="gr:font-medium">{step.title}</strong><p className="gr:mt-1 gr:mb-0 gr:text-subtle gr:text-sm gr:leading-relaxed">{step.detail}</p></div>
+                </li>
+              ))}
+            </ol>
+          </section>
         </div>
-        <aside>
-          <CheckCircle2 />
-          <strong>{solution.promise}</strong>
-          <p>
-            Every conclusion remains attached to an exact extension release and
-            the evidence available for that artifact.
-          </p>
-        </aside>
-      </section>
-      <section className={styles.steps}>
-        <header className={styles.sectionHead}>
-          <span>Working sequence</span>
-          <h2>From extension identity to a recorded decision.</h2>
-        </header>
-        <div>
-          {solution.steps.map((step, index) => (
-            <article key={step.title}>
-              <i>{String(index + 1).padStart(2, "0")}</i>
-              <h3>{step.title}</h3>
-              <p>{step.detail}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-      <section>
-        <header className={styles.sectionHead}>
-          <span>Evidence for this role</span>
-          <h2>The release question stays visible.</h2>
-        </header>
-        <div className={styles.outcomes}>
-          {solution.outcomes.map(({ icon: OutcomeIcon, title, detail }) => (
+        <section aria-label="Review details" className="gr:mt-16 gr:lg:mt-24 gr:grid gr:gap-10 gr:md:grid-cols-3">
+          {solution.outcomes.map(({ title, detail }) => (
             <article key={title}>
-              <OutcomeIcon />
-              <h3>{title}</h3>
-              <p>{detail}</p>
+              <h2 className="gr:mt-0 gr:mb-3 gr:text-xl gr:font-medium">{title}</h2>
+              <p className="gr:text-subtle gr:leading-relaxed">{detail}</p>
             </article>
           ))}
-        </div>
-      </section>
-      <section className={styles.cta}>
-        <div>
-          <small>Choose the next review surface</small>
-          <h2>{solution.cta}</h2>
-          <p>
-            Open the product surface for this job. The exact release, its
-            evidence, and the limits of the conclusion stay attached.
-          </p>
-        </div>
-        {solution.callCta ? (
-          <div className={styles.ctaActions}>
-            <Link href={solution.href}>
-              Open the workflow <ArrowRight />
-            </Link>
-            <a href="mailto:hello@abscissa.dev?subject=Intro%20call%20(20%20min)">
-              {solution.callCta} <ArrowRight />
-            </a>
-          </div>
-        ) : (
-          <Link href={solution.href}>
-            Open the workflow <ArrowRight />
-          </Link>
-        )}
-      </section>
+        </section>
+      </div>
     </main>
   );
 }

@@ -278,7 +278,7 @@ function ComparisonResult({ extensionId, name, baseline, current, result }: { ex
         {release ? <Link className="button buttonQuiet" href={monitorWorkspaceHref(release)}>Monitor this version</Link> : null}
       </div>
     </div>
-    {!comparable ? <div className="comparisonUnavailable productComparisonUnavailable"><AlertTriangle /><div><strong>Not comparable yet</strong><p>{String(result.reason || "Both exact releases need completed analysis before a release diff can be generated.")}</p></div></div> : null}
+    {!comparable ? <div className="comparisonUnavailable productComparisonUnavailable"><AlertTriangle /><div><strong>Not comparable yet</strong><p>{String(result.reason || "Both versions need a completed scan before you can compare them.")}</p></div></div> : null}
     <div className="releasePair">
       <ReleaseCard label="Baseline" version={baseline} data={from} extensionId={extensionId} />
       <div className="releasePairArrow" aria-hidden="true"><ArrowRight /></div>
@@ -306,7 +306,7 @@ function ReleaseCard({ label, version, data, extensionId, current = false }: { l
   const scanId = typeof data.scan_id === "string" ? data.scan_id : "";
   const href = scanId ? `/extensions/${encodeURIComponent(extensionId)}/versions/${encodeURIComponent(version)}/scans/${encodeURIComponent(scanId)}` : `/extensions/${encodeURIComponent(extensionId)}/versions/${encodeURIComponent(version)}`;
   const decision = String(data.decision || "scan evidence unavailable").replaceAll("_", " ");
-  return <article className={`releaseCard ${current ? "isCurrent" : ""}`}><span>{label}</span><strong>{version}</strong><small>{decision.toUpperCase()}</small><dl><div><dt>Coverage</dt><dd>{data.coverage_percent == null ? "—" : `${String(data.coverage_percent)}%`}</dd></div><div><dt>Findings</dt><dd>{data.findings == null ? "—" : String(data.findings)}</dd></div><div><dt>Files</dt><dd>{data.files == null ? "—" : String(data.files)}</dd></div></dl><Link href={href}>{scanId ? "Open exact evidence" : "Open version summary"} <ArrowRight /></Link></article>;
+  return <article className={`releaseCard ${current ? "isCurrent" : ""}`}><span>{label}</span><strong>{version}</strong><small>{decision.toUpperCase()}</small><dl><div><dt>Coverage</dt><dd>{data.coverage_percent == null ? "—" : `${String(data.coverage_percent)}%`}</dd></div><div><dt>Findings</dt><dd>{data.findings == null ? "—" : String(data.findings)}</dd></div><div><dt>Files</dt><dd>{data.files == null ? "—" : String(data.files)}</dd></div></dl><Link href={href}>{scanId ? "Open scan report" : "Open version summary"} <ArrowRight /></Link></article>;
 }
 
 function Delta({ label, value, tone }: { label: string; value: string; tone: "quiet" | "attention" | "good" }) { return <article className={`delta ${tone}`}><span>{label}</span><strong>{value}</strong></article>; }
@@ -316,7 +316,7 @@ function DeltaGroup({ title, added, removed, changed = [], total, empty }: { tit
   const entries = [...added.map((item) => ({ item, kind: "added", symbol: "+" })), ...removed.map((item) => ({ item, kind: "removed", symbol: "−" })), ...changed.map((item) => ({ item, kind: "changed", symbol: "~" }))];
   const count = total ?? entries.length;
   const visible = expanded ? entries : entries.slice(0, 8);
-  return <article className="deltaGroup"><header><strong>{title}</strong><span>{count} changes</span></header>{entries.length ? <><div className="deltaItems">{visible.map(({ item, kind, symbol }, index) => <span className={kind} key={`${kind}-${index}`}><b aria-label={kind}>{symbol}</b>{itemLabel(item)}</span>)}</div>{entries.length > 8 ? <button type="button" className="textAction" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? "Show fewer changes" : `Show all ${entries.length} available changes`}</button> : null}{count > entries.length ? <p>{entries.length} of {count} changes included. Open the exact reports for the full evidence.</p> : null}</> : <p>{empty}</p>}</article>;
+  return <article className="deltaGroup"><header><strong>{title}</strong><span>{count} changes</span></header>{entries.length ? <><div className="deltaItems">{visible.map(({ item, kind, symbol }, index) => <span className={kind} key={`${kind}-${index}`}><b aria-label={kind}>{symbol}</b>{itemLabel(item)}</span>)}</div>{entries.length > 8 ? <button type="button" className="textAction" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? "Show fewer changes" : `Show all ${entries.length} available changes`}</button> : null}{count > entries.length ? <p>{entries.length} of {count} changes included. Open each report for the full list.</p> : null}</> : <p>{empty}</p>}</article>;
 }
 
 function changeCount(group: Record<string, unknown>) { return ["added", "removed", "changed"].reduce((total, key) => total + (typeof group[`total_${key}`] === "number" ? group[`total_${key}`] as number : array(group[key]).length), 0); }

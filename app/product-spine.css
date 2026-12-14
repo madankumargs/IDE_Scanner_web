@@ -1418,11 +1418,3 @@
 @media (max-width: 940px) {
   .productLandingHeroGrid { grid-template-columns: 1fr !important; }
 }
-@media (max-width: 640px) {
-  .desktopHeaderAccount { display: none; }
-  .siteHeader .wordmark { flex-shrink: 0; }
-  .siteHeader .wordmark strong { max-width: none; overflow: visible; text-overflow: clip; font-size: 23px; }
-  .headerInner { gap: 8px; }
-  .headerCommands { flex-shrink: 0; }
-  .headerProductCta { padding-inline: 9px; font-size: 11px; }
-}

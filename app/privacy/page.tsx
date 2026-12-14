@@ -73,16 +73,8 @@ export default function PrivacyPage() {
           <span className={styles.eyebrow}>
             <Database /> GuardRails data handling
           </span>
-          <h1>
-            Know what crosses
-            <br />
-            <em>each boundary.</em>
-          </h1>
-          <p>
-            Public packages, installed extensions, imported reports, and team
-            workspaces do not follow the same data path. GuardRails keeps those
-            differences explicit.
-          </p>
+          <h1>What data <em>leaves your device?</em></h1>
+          <p>Compare what stays in your browser with what GuardRails stores when you search, scan or use a workspace.</p>
           <div className={styles.actions}>
             <Link href="/analyze">
               Choose an analysis path <ArrowRight />

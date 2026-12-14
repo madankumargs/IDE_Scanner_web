@@ -1,0 +1,9 @@
+.initials {
+  display:grid;
+  place-items:center;
+  width:100%;
+  height:100%;
+  background:var(--ui-raised);
+  color:var(--ui-accent);
+  font:500 12px var(--mono);
+}

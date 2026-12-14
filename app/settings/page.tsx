@@ -14,6 +14,12 @@ import {
 } from "lucide-react";
 import styles from "./settings.module.css";
 
+export const metadata = {
+  title: "Where extension checks run",
+  description: "Compare local and hosted extension checks, what data they use and how long the results are kept.",
+  alternates: { canonical: "/settings" },
+};
+
 const paths = [
   {
     icon: Cloud,
@@ -97,16 +103,8 @@ export default function AnalysisBoundariesPage() {
           <span className={styles.eyebrow}>
             <ShieldCheck /> Analysis boundaries
           </span>
-          <h1>
-            One product.
-            <br />
-            <em>Four different trust paths.</em>
-          </h1>
-          <p>
-            GuardRails does not pretend every extension can be analyzed the same
-            way. The source, execution boundary, retained evidence, and user
-            control remain visible from the start.
-          </p>
+          <h1>Where each <em>check runs.</em></h1>
+          <p>Compare what the scanner, CLI, report importer and workspace receive, run and store.</p>
           <div className={styles.actions}>
             <Link href="/analyze">
               Choose an analysis path <ArrowRight />

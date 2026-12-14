@@ -160,23 +160,14 @@ export default function PricingPage() {
           <span className={styles.eyebrow}>
             <ReceiptText /> Pricing
           </span>
-          <h1>
-            Start with your team’s extensions.<em> Review them with Abscissa.</em>
-          </h1>
-          <p>
-            Abscissa’s public extension reports, registry, and GuardRails CLI are free.
-            Use the team workspace to review extensions and follow updates during the pilot. The proposed paid
-            plans are Monitoring at $19/month and Teams at $99/month for up to
-            25 seats; neither plan can be purchased yet.
-          </p>
+          <h1>Extension checks are free.</h1>
+          <p>Search the registry, read public reports or check installed extensions with the CLI. Teams can try monitoring and approvals during the pilot.</p>
         </div>
         <aside className={styles.pricingAvailability}>
           <ShieldCheck />
           <strong>No payment is possible yet.</strong>
           <p>
-            Billing is not enabled. Pilot access and its limits are confirmed
-            with your team before setup. Organization SSO and custom retention
-            are planned work, not services available in the pilot.
+            The prices below are proposed. We confirm pilot limits before setup. SSO and custom retention are still planned.
           </p>
         </aside>
       </section>

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Image from "next/image";
+import styles from "./ExtensionIcon.module.css";
 import {
   extensionIconCandidates,
   extensionInitials,
@@ -29,7 +30,7 @@ export default function ExtensionIcon({
   );
   return (
     <span className={`extensionIcon extensionIcon-${size}`} aria-hidden="true">
-      <span className="extensionIconFallback">{initials}</span>
+      <span className={styles.initials}>{initials}</span>
       {source ? (
         <Image
           key={source}

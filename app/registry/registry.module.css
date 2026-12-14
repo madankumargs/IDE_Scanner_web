@@ -89,7 +89,7 @@
 .page[data-registry] .snapshot > div:last-child { border:0; }
 .page[data-registry] .snapshot strong { margin:0; }
 .page[data-registry] .card header {min-width:0; grid-template-columns:40px minmax(0,1fr);}
-.page[data-registry] .card header span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
+.page[data-registry] .card header div span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
 .page[data-registry] .card header div {min-width:0;}
 .page[data-registry] .cards .card { min-width:0; }
 .page .cardFacts b { color:var(--ink); }

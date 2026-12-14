@@ -1,6 +1,3 @@
-/* Shared chrome for footer newsletter capture and the consent banner.
-   Uses the site's light-system variables so it tracks theme overrides. */
-
 .newsletter {
   display: grid;
   gap: 10px;
@@ -9,7 +6,7 @@
 }
 
 .newsletter label {
-  color: var(--faint, #655c57);
+  color: var(--ui-secondary);
   font: 650 12px var(--mono, monospace);
   letter-spacing: 0.1em;
 }
@@ -18,10 +15,12 @@
   display: grid;
   grid-template-columns: 1fr auto;
   overflow: hidden;
-  border: 1px solid var(--line-strong, #d5dbe2);
+  border: 1px solid var(--ui-line);
   border-radius: 9px;
-  background: #fff;
+  background: var(--ui-panel);
 }
+
+.newsletter > div:focus-within { outline: 2px solid var(--ui-accent); }
 
 .newsletter input {
   min-width: 0;
@@ -30,32 +29,32 @@
   outline: 0;
   background: transparent;
   padding: 0 14px;
-  color: var(--text, inherit);
+  color: var(--ui-type);
 }
 
 .newsletter input::placeholder {
-  color: var(--faint, #655c57);
+  color: var(--ui-secondary);
 }
 
 .newsletter button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  border: 1px solid var(--brand-strong, #a6cec8);
+  border: 1px solid var(--ui-line);
   border-radius: 7px;
   margin: 4px;
-  background: var(--brand-soft, #edf7f4);
+  background: var(--ui-raised);
   padding: 0 14px;
-  color: var(--acid-dark, #24645f) !important;
+  color: var(--ui-type);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
 }
 
 .newsletter button:hover {
-  border-color: var(--brand-strong, #a6cec8);
-  background: var(--ledger-signal-hover, #dcefeb);
-  color: var(--acid-dark, #24645f) !important;
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-type);
 }
 
 .newsletter button:disabled {
@@ -78,7 +77,7 @@
 
 .newsletter small,
 .newsletterDone {
-  color: var(--muted, #656f79);
+  color: var(--ui-secondary);
   font-size: 12px;
 }
 
@@ -97,46 +96,29 @@
 
 .feedbackLauncher {
   position: fixed;
-  right: 24px;
-  bottom: 74px;
+  right: 16px;
+  bottom: 16px;
   z-index: 80;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 42px;
-  border: 1px solid var(--brand-strong, #a6cec8);
-  border-radius: 999px;
-  background: var(--brand-soft, #edf7f4);
-  padding: 0 15px;
-  color: var(--acid-dark, #24645f) !important;
-  font-size: 12px;
-  font-weight: 700;
-  box-shadow: 0 8px 24px rgb(16 23 19 / 16%);
+  display: grid;
+  place-items: center;
+  background: var(--ui-panel);
+  color: var(--ui-type);
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
 }
-
-.feedbackLauncher:hover {
-  border-color: var(--brand-strong, #a6cec8);
-  background: var(--ledger-signal-hover, #dcefeb);
-  color: var(--acid-dark, #24645f) !important;
-}
-
-.feedbackLauncher svg {
-  width: 16px;
-}
-
+.feedbackLauncher:hover { background: var(--ui-raised); }
+.feedbackLauncher span { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+.feedbackLauncher svg { width:18px; }
 @media (max-width: 760px) {
-  /* Keep the launcher above the wrapped consent bar on narrow screens. */
-  .feedbackLauncher {
-    right: 16px;
-    bottom: 168px;
-  }
+  :global(body:has([aria-label="Analytics cookie consent"])) .feedbackLauncher { bottom: 192px; }
 }
-
 @media (min-width: 761px) and (max-width: 980px) {
-  /* The consent copy can still wrap before the desktop one-row layout begins. */
-  .feedbackLauncher {
-    bottom: 110px;
-  }
+  :global(body:has([aria-label="Analytics cookie consent"])) .feedbackLauncher { bottom: 110px; }
+}
+@media (min-width: 981px) {
+  :global(body:has([aria-label="Analytics cookie consent"])) .feedbackLauncher { bottom: 84px; }
 }
 
 .feedbackOverlay {
@@ -337,8 +319,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 18px;
-  border-top: 1px solid var(--line, #dde2da);
-  background: var(--white, #fff);
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-panel);
+  color: var(--ui-type);
   padding: 12px max(24px, calc((100vw - 1360px) / 2));
 }
 
@@ -350,7 +333,7 @@
 .consentBanner p {
   flex: 1 1 320px;
   margin: 0;
-  color: var(--muted, #656f79);
+  color: var(--ui-secondary);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -368,18 +351,18 @@
 
 .consentActions button {
   height: 34px;
-  border: 1px solid var(--line-strong, #cfd6cd);
+  border: 1px solid var(--ui-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--ui-panel);
   padding: 0 12px;
-  color: var(--text, inherit);
+  color: var(--ui-type);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .consentActions button.grant {
-  border-color: var(--brand-strong, #efb8a5);
-  background: var(--brand-soft, #edf7f4);
-  color: var(--acid-dark, #24645f);
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-type);
 }

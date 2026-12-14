@@ -1,41 +1,23 @@
-import {
-  BellRing,
-  Bot,
-  Braces,
-  ClipboardCheck,
-  Code2,
-  FileDiff,
-  Fingerprint,
-  Network,
-  ScrollText,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
 import type { Solution } from "./SolutionPage";
 export const solutions = {
   developers: {
     eyebrow: "For developers",
-    title: "Know what joins",
-    emphasis: "your editor.",
-    intro:
-      "Check an extension before installation, compare the next release, and keep useful capabilities separate from unsupported security conclusions.",
-    icon: Code2,
-    promise: "A clear install decision",
+    title: "Check a VS Code extension",
+    emphasis: "before installing it.",
+    intro: "Find the publisher and version, see what the extension can access and compare the changes in an update.",
+    promise: "Before installation",
     outcomes: [
       {
-        icon: Fingerprint,
-        title: "Exact release identity",
+        title: "Publisher and version",
         detail:
-          "Version and artifact evidence stay visible instead of collapsing into publisher reputation.",
+          "Match the publisher and version in the report to the extension in your editor.",
       },
       {
-        icon: FileDiff,
-        title: "Readable permission change",
+        title: "Permission changes",
         detail:
           "See newly observed file, terminal, network, secret, editor, and agent capabilities.",
       },
       {
-        icon: Braces,
         title: "Local-first inventory",
         detail:
           "Use the CLI to create a portable report without uploading local extension files by default.",
@@ -44,7 +26,7 @@ export const solutions = {
     steps: [
       {
         title: "Search",
-        detail: "Find the published extension and select the exact release.",
+        detail: "Find the extension and select your version.",
       },
       {
         title: "Inspect",
@@ -57,33 +39,28 @@ export const solutions = {
           "Keep the approved baseline visible when a new version arrives.",
       },
     ],
-    cta: "Check the next extension before installing it.",
+    cta: "Find an extension",
     href: "/registry",
   },
   teams: {
     eyebrow: "For engineering teams",
-    title: "Turn extension updates into",
-    emphasis: "owned review work.",
-    intro:
-      "Give every meaningful release change an owner, due date, rationale, notification path, and exportable audit record.",
-    icon: Users,
-    promise: "One shared release decision",
+    title: "Review updates",
+    emphasis: "as a team.",
+    intro: "Assign a reviewer when an extension changes and record who approved or blocked the new version.",
+    promise: "From update to approval",
     outcomes: [
       {
-        icon: ClipboardCheck,
         title: "Assigned review",
         detail:
-          "Route exact releases to a teammate instead of losing decisions in chat.",
+          "Send a teammate the version, changes and review deadline.",
       },
       {
-        icon: BellRing,
         title: "Useful notifications",
         detail:
           "Deliver release changes through tested channels and weekly digests.",
       },
       {
-        icon: ScrollText,
-        title: "Defensible history",
+        title: "Approval history",
         detail:
           "Export role-aware audit events and decision receipts as CSV or JSON.",
       },
@@ -91,47 +68,42 @@ export const solutions = {
     steps: [
       {
         title: "Monitor",
-        detail: "Add the extension and anchor the currently accepted baseline.",
+        detail: "Choose the installed version to compare future updates against.",
       },
       {
         title: "Review",
-        detail: "Assign the new exact release with context and a due date.",
+        detail: "Assign a reviewer and a due date for the new version.",
       },
       {
         title: "Record",
         detail: "Allow, block, or grant an exception with required rationale.",
       },
     ],
-    cta: "Create a review workflow your team can revisit.",
+    cta: "Open workspace",
     href: "/workspace",
     callCta: "Book an intro call",
   },
   security: {
     eyebrow: "For security teams",
-    title: "Every verdict tied to",
-    emphasis: "an exact release.",
-    intro:
-      "Prioritize review with capabilities and findings while preserving coverage gaps, exact identities, and the limits of each conclusion.",
-    icon: ShieldCheck,
-    promise: "Answers you can point to later",
+    title: "Review the extensions",
+    emphasis: "your team uses.",
+    intro: "Start with installed versions. Look for new permissions and incomplete scans before approving an update.",
+    promise: "Check your inventory",
     outcomes: [
       {
-        icon: Fingerprint,
-        title: "Exact identity",
+        title: "Version history",
         detail:
-          "Every result names the package version, hash, scanner, and ruleset it used. No blending results across releases.",
+          "Each version has its own report. Reopen it to see which checks ran.",
       },
       {
-        icon: ScrollText,
         title: "Audit export",
         detail:
           "Filter and export workspace decisions without exposing delivery credentials.",
       },
       {
-        icon: Network,
-        title: "Policy direction",
+        title: "Access review",
         detail:
-          "Prepare for brokered file, command, network, and secret controls without claiming the native runtime exists.",
+          "Check whether the extension needs file, command or network access for its job.",
       },
     ],
     steps: [
@@ -150,47 +122,42 @@ export const solutions = {
         detail: "Retain the exact report and the team decision that followed.",
       },
     ],
-    cta: "Build an inventory of the extensions your team actually runs.",
+    cta: "Check installed extensions",
     href: "/analyze",
     callCta: "Book an intro call",
   },
   agents: {
     eyebrow: "For AI-agent security",
-    title: "Give autonomous tools",
-    emphasis: "clear, limited access.",
-    intro:
-      "Model requests for files, commands, network destinations, secrets, tools, and delegation before a native runtime is built.",
-    icon: Bot,
-    promise: "Capability before execution",
+    title: "Preview access requests",
+    emphasis: "from AI tools.",
+    intro: "Explore how the IDE prototype represents file access, commands and network requests. It does not enforce permissions on your machine.",
+    promise: "Inside the prototype",
     outcomes: [
       {
-        icon: FileDiff,
         title: "Reviewable changes",
         detail:
-          "The runtime target makes agent changes reviewable before applying them.",
+          "Preview proposed changes before deciding whether to apply them.",
       },
       {
-        icon: Network,
         title: "Explicit network access",
         detail:
-          "Network access is designed around explicit destinations rather than ambient egress.",
+          "Review which destinations a tool wants to contact.",
       },
       {
-        icon: Bot,
-        title: "Who did what, visible",
+        title: "Request history",
         detail:
-          "Agents and tools keep distinct principals so authority cannot silently expand.",
+          "See which agent or tool made each request.",
       },
     ],
     steps: [
       {
-        title: "Select a principal",
+        title: "Choose the requester",
         detail:
           "Identify the agent, extension, or delegated tool making the request.",
       },
       {
-        title: "Describe the grant",
-        detail: "Bind capability, action, resource, workspace, and expiration.",
+        title: "Set the scope",
+        detail: "Choose the action, resource, workspace and expiry time.",
       },
       {
         title: "Audit the result",
@@ -198,7 +165,7 @@ export const solutions = {
           "Record allow, deny, or prompt with a stable reason and policy version.",
       },
     ],
-    cta: "Inspect the GuardRails permission prototype.",
+    cta: "Explore the IDE preview",
     href: "/ide",
   },
 } satisfies Record<string, Solution>;

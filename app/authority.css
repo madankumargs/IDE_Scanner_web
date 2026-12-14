@@ -58,9 +58,6 @@
 
 /* A closed absolute menu must leave the layout entirely. Visibility and
    opacity alone still let a wide popover extend the document horizontally. */
-.navPopover:not(.isOpen) {
-  display: none !important;
-}
 
 /* Cascade repair: guardrails.css still carries a dark-theme pass that paints
    these tile children `color: white` while every surface underneath has since
@@ -164,95 +161,6 @@ h2,
 h3 {
   letter-spacing: -0.055em;
 }
-
-.siteHeader {
-  border-bottom-color: var(--ledger-line);
-  background: #fbfaffeb;
-  backdrop-filter: blur(16px);
-}
-.headerInner {
-  max-width: 1520px;
-}
-.wordmark > span {
-  border-radius: 10px;
-  background: var(--ledger-signal-soft);
-  color: var(--ledger-signal);
-}
-.wordmark strong {
-  letter-spacing: -0.035em;
-}
-.primaryNav > a,
-.navMenu > button {
-  border-radius: 10px;
-  color: #596176;
-  font-size: 13px;
-}
-.primaryNav > a:hover,
-.primaryNav > a.active,
-.navMenu > button:hover,
-.navMenu > button.active {
-  background: var(--ledger-signal-soft);
-  color: var(--ledger-signal);
-}
-.headerProductCta {
-  border-radius: 11px !important;
-  border: 1px solid var(--ledger-signal-strong) !important;
-  background: var(--ledger-signal-soft) !important;
-  color: var(--ledger-signal) !important;
-  box-shadow: 0 5px 14px rgb(47 127 118 / 12%) !important;
-}
-.headerProductCta:hover {
-  background: #dcefeb !important;
-}
-.navPopover,
-.headerAccountMenu {
-  border-color: var(--ledger-line);
-  border-radius: 14px;
-  box-shadow: 0 24px 70px rgb(44 41 66 / 14%);
-}
-.navPopover aside {
-  background: var(--ledger-signal-soft);
-}
-
-.siteFooter {
-  border-top: 1px solid var(--ledger-line);
-  background: var(--ledger-paper) !important;
-  color: var(--ledger-ink) !important;
-  padding-top: 80px;
-}
-.footerWordmark > span {
-  border-radius: 10px;
-  background: var(--ledger-signal);
-  color: #fff;
-}
-.footerWordmark strong {
-  color: var(--ledger-ink) !important;
-}
-.footerLead p {
-  color: var(--ledger-muted) !important;
-}
-.footerLinks strong {
-  color: var(--ledger-muted) !important;
-}
-.footerLinks a {
-  color: var(--ledger-ink) !important;
-}
-.footerBottom {
-  border-top-color: var(--ledger-line) !important;
-  color: var(--ledger-muted) !important;
-}
-.footerLead h2 {
-  max-width: 440px;
-  font-size: clamp(40px, 4vw, 62px);
-  line-height: 0.92;
-}
-.footerCta {
-  border-radius: 11px;
-  border: 1px solid var(--ledger-signal-strong) !important;
-  background: var(--ledger-signal-soft) !important;
-  color: var(--ledger-signal) !important;
-}
-.footerLinks a:hover,
 .footerScan {
   color: var(--ledger-signal) !important;
 }
@@ -324,27 +232,6 @@ h3 {
    quiet and secondary actions stay white so hierarchy comes from placement
    and wording instead of dark fills. */
 :where(
-  .button,
-  .buttonDark,
-  .primaryAction,
-  .heroAction,
-  .headerProductCta,
-  .footerCta,
-  .headerAnalyze,
-  .productSearch button,
-  .extensionSearch button,
-  .workflowQuestion a,
-  .trustInfoAction > a,
-  .reportActions .button,
-  .modeTabs button.active,
-  .consentActions button.grant
-) {
-  border-color: var(--ledger-signal-strong) !important;
-  background: var(--ledger-signal-soft) !important;
-  color: var(--ledger-signal-ink) !important;
-  box-shadow: 0 5px 14px rgb(47 127 118 / 10%);
-}
-:where(
   .buttonLight,
   .buttonQuiet,
   .secondaryAction,
@@ -359,26 +246,6 @@ h3 {
   box-shadow: none;
 }
 :where(
-  .button,
-  .buttonDark,
-  .primaryAction,
-  .heroAction,
-  .headerProductCta,
-  .footerCta,
-  .headerAnalyze,
-  .productSearch button,
-  .extensionSearch button,
-  .workflowQuestion a,
-  .trustInfoAction > a,
-  .reportActions .button,
-  .modeTabs button.active,
-  .consentActions button.grant
-):hover {
-  border-color: var(--ledger-signal-strong) !important;
-  background: var(--ledger-signal-hover) !important;
-  color: var(--ledger-signal-ink) !important;
-}
-:where(
   .buttonLight,
   .buttonQuiet,
   .secondaryAction,
@@ -390,81 +257,6 @@ h3 {
   border-color: var(--ledger-signal-strong) !important;
   background: var(--ledger-signal-soft) !important;
   color: var(--ledger-ink) !important;
-}
-:where(
-  .button,
-  .buttonDark,
-  .buttonLight,
-  .buttonQuiet,
-  .primaryAction,
-  .secondaryAction,
-  .heroAction,
-  .headerProductCta,
-  .footerCta,
-  .headerAnalyze,
-  .productSearch button,
-  .extensionSearch button,
-  .workflowQuestion a,
-  .trustInfoAction > a,
-  .reportActions .button,
-  .modeTabs button,
-  .alertActions a,
-  .alertActions button,
-  .consentActions button,
-  .feedbackClose
-):focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--ledger-focus) 42%, transparent) !important;
-  outline-offset: 3px;
-}
-:where(
-  .button,
-  .buttonDark,
-  .buttonLight,
-  .buttonQuiet,
-  .primaryAction,
-  .secondaryAction,
-  .heroAction,
-  .headerProductCta,
-  .footerCta,
-  .headerAnalyze,
-  .productSearch button,
-  .extensionSearch button,
-  .workflowQuestion a,
-  .trustInfoAction > a,
-  .reportActions .button,
-  .modeTabs button,
-  .alertActions a,
-  .alertActions button,
-  .consentActions button,
-  .feedbackClose
-):active {
-  transform: translateY(1px);
-}
-:where(
-  .button,
-  .buttonDark,
-  .buttonLight,
-  .buttonQuiet,
-  .primaryAction,
-  .secondaryAction,
-  .heroAction,
-  .headerProductCta,
-  .footerCta,
-  .headerAnalyze,
-  .productSearch button,
-  .extensionSearch button,
-  .workflowQuestion a,
-  .trustInfoAction > a,
-  .reportActions .button,
-  .modeTabs button,
-  .alertActions a,
-  .alertActions button,
-  .consentActions button,
-  .feedbackClose
-):disabled {
-  opacity: .58;
-  cursor: not-allowed;
-  transform: none;
 }
 
 :where(input, select, textarea) {
@@ -505,56 +297,6 @@ h3 {
 /* The compact mobile header has three jobs: identify the product, open the
    menu, and expose the account action. Constrain the brand column so those
    jobs never overlap at phone widths. */
-@media (max-width: 760px) {
-  .headerInner {
-    width: calc(100% - 24px) !important;
-    grid-template-columns: minmax(0, 1fr) 38px auto !important;
-    gap: 8px !important;
-  }
-  .wordmark {
-    min-width: 0 !important;
-    max-width: 100% !important;
-    overflow: hidden;
-  }
-  .wordmark strong {
-    min-width: 0;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .primaryNav {
-    width: 38px;
-    min-width: 38px;
-    justify-self: end;
-  }
-  .mobileNavToggle {
-    width: 38px !important;
-    min-width: 38px !important;
-  }
-  .headerCommands {
-    min-width: 0 !important;
-  }
-  .headerProductCta {
-    max-width: 145px;
-    overflow: hidden;
-    padding-inline: 10px !important;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
 
 /* Keep the wide grouped menu anchored to the viewport, not the small More
    button. This keeps the open menu usable without creating horizontal scroll. */
-.groupedNavPopover.isOpen {
-  position: fixed !important;
-  top: 72px !important;
-  right: max(16px, calc((100vw - 1440px) / 2)) !important;
-  left: auto !important;
-}
-
-@media (max-width: 920px) {
-  .groupedNavPopover.isOpen {
-    right: 12px !important;
-  }
-}

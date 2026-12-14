@@ -28,6 +28,8 @@ import "./light-theme.css";
 import "./product-spine.css";
 import "./brand-experience.css";
 import "./release-chrome.css";
+import "./site-shell.css";
+import "./foundation.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://abscissa.dev"),
@@ -42,7 +44,7 @@ export const metadata: Metadata = {
     siteName: "GuardRails by Abscissa",
     title: "GuardRails by Abscissa | VS Code extension security and release review",
     description:
-      "Inspect exact VS Code extension packages and releases, monitor meaningful behavior changes, and keep the evidence behind every decision.",
+      "Search VS Code extensions, compare permissions between versions and track the updates your team approves.",
   },
   twitter: { card: "summary_large_image" },
   manifest: "/manifest.webmanifest",

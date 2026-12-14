@@ -19,9 +19,9 @@ export const metadata: Metadata = {
 };
 
 const principles = [
-  "Exact artifact before reputation",
-  "Evidence before interpretation",
-  "Limitations beside every conclusion",
+  "We check the published version",
+  "We separate findings from assumptions",
+  "We explain gaps in coverage",
 ] as const;
 
 export default function ResearchPage() {
@@ -35,23 +35,15 @@ export default function ResearchPage() {
           <span className={styles.eyebrow}>
             <FlaskConical /> GuardRails Research
           </span>
-          <h1>
-            Security research for
-            <em> decisions you can defend.</em>
-          </h1>
-          <p>
-            Practical field notes about IDE extension capability, exact-release
-            evidence, and the line between a useful signal and an unsupported
-            conclusion.
-          </p>
+          <h1>VS Code extension <em>case studies.</em></h1>
+          <p>Read how individual releases changed, what the scanner found and which questions needed manual review.</p>
         </div>
         <aside>
           <Quote />
           <p>
-            A polished score never gets to outrun the artifact, coverage, or
-            evidence behind it.
+            A familiar publisher can release an update that adds new network access. Check the change before approving the update.
           </p>
-          <span>GuardRails research standard</span>
+          <span>Review tip</span>
         </aside>
       </section>
 

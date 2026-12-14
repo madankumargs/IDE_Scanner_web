@@ -37,6 +37,7 @@ import {
   X,
 } from "lucide-react";
 import BrandMark from "@/app/BrandMark";
+import { WorkspaceLoading } from "@/app/workspace/views/WorkspaceChrome";
 import ExtensionSearch from "@/app/ExtensionSearch";
 import ReleaseEventQueue from "@/app/ReleaseEventQueue";
 import NotificationCenter from "@/app/workspace/NotificationCenter";
@@ -1279,22 +1280,6 @@ function WorkspaceSwitcher({
         </div>
       ) : null}
     </div>
-  );
-}
-function WorkspaceLoading() {
-  return (
-    <main className={styles.loading}>
-      <div className={styles.loadingBrand}>
-        <BrandMark />
-        <strong>GuardRails</strong>
-      </div>
-      <div>
-        <span />
-        <span />
-        <span />
-      </div>
-      <p>Preparing your security workspace…</p>
-    </main>
   );
 }
 function WorkspaceOnboarding({

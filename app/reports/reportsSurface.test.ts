@@ -61,9 +61,9 @@ describe("reports product surface", () => {
     expect(css).toContain("prefers-reduced-motion");
   });
 
-  it("keeps shared labels visible on light surfaces", () => {
-    expect(chrome).toContain("background: var(--brand-soft");
-    expect(chrome).toContain("color: var(--acid-dark");
+  it("pairs the new control foreground with its dark background", () => {
+    expect(chrome).toContain("background: var(--ui-raised)");
+    expect(chrome).toContain("color: var(--ui-type)");
     expect(chrome).not.toContain("#2a342f");
     expect(css).not.toContain("#2e3b0e");
   });
@@ -73,7 +73,7 @@ describe("reports product surface", () => {
     expect(authority).toContain("--ledger-signal-hover: #dcefeb");
     expect(authority).toContain("--ledger-focus: #2f7f76");
     expect(authority).toContain("--faint: #655c57");
-    expect(authority).toContain("color: var(--ledger-signal-ink) !important");
+    expect(authority).toContain("--brand-ink: var(--ledger-signal-ink)");
     expect(refresh).not.toContain(".button,button,input,select,textarea");
     expect(globals).not.toContain("background: #2a342f");
     expect(primitives).toContain("background:var(--ledger-signal-soft)");

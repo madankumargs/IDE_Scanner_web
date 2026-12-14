@@ -105,17 +105,19 @@ export default async function AuthorityLanding() {
         </div>
       </section>
       <section className={ui.chapter} aria-labelledby="research-heading">
-        <div className={ui.head}>
-          <span className={ui.index}>03 / Research</span>
-          <h2 id="research-heading">One update changed the verdict.</h2>
+        <div className={ui.caseStudy}>
+          <div>
+            <span className={ui.index}>03 / Research</span>
+            <h2 id="research-heading">Why GuardRails blocked Nx Console 18.95.0</h2>
+          </div>
+          <figure className={ui.history}>
+            <figcaption>Historical case study · <time dateTime="2026-09">September 2026</time></figcaption>
+            <h3>Nx Console</h3>
+            <p><b>18.94.0</b> <span>Separate control</span></p>
+            <p><b>18.95.0</b> <span>Blocked · independently verified advisory match</span></p>
+            <Link href="/research/nx-console-18-95-0">Read the Nx Console case study <ArrowUpRight /></Link>
+          </figure>
         </div>
-        <figure className={ui.history}>
-          <figcaption>Historical case study · <time dateTime="2026-09">September 2026</time></figcaption>
-          <h3>Nx Console</h3>
-          <p><b>18.94.0</b> <span>Separate control</span></p>
-          <p><b>18.95.0</b> <span>Blocked · independently verified advisory match</span></p>
-          <Link href="/research/nx-console-18-95-0">Read the Nx Console case study <ArrowUpRight/></Link>
-        </figure>
         <div className={ui.links}>
           <Link href="/research/solidity-pro">Solidity Pro investigation</Link>
           <Link href="/research">All research</Link>

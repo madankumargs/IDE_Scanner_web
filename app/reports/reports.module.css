@@ -114,7 +114,7 @@
   border-radius: 20px;
   background: #fff;
   box-shadow: 0 32px 80px #7a655f1c;
-  transform: rotate(1.5deg);
+  transform: none;
 }
 .reportPreview header {
   display: flex;
@@ -221,7 +221,7 @@
   font-size: 32px;
 }
 .metrics small {
-  color: #75818d;
+  color: #566575;
   font-size: 12px;
 }
 .library {
@@ -682,8 +682,7 @@
   }
 }
 .page[data-reports] { background:#f4f5f8; padding-top:0; }
-.page[data-reports] .hero { position:relative; isolation:isolate; padding-block:clamp(44px,6vw,84px); margin-bottom:36px; }
-.page[data-reports] .hero::before { content:""; position:absolute; z-index:-1; inset:0 -100vw; background:#090a0c; }
+.page[data-reports] .hero { background:var(--ui-canvas); margin-inline:calc(-1 * max(24px, (100vw - 1320px)/2)); padding:clamp(40px,5vw,72px) max(5.5%,(100vw - 1248px)/2); margin-bottom:36px; min-height:0; }
 .page[data-reports] .hero h1 { font:520 clamp(43px,4.8vw,68px)/1.04 var(--sans); letter-spacing:-.055em; color:#fafafa; }
 .page[data-reports] .hero h1 em { color:#9da4b4; font-style:normal; }
 .page[data-reports] .hero > div:first-child > p { color:#c0c7d4; font-size:16px; }

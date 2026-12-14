@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 
 const publicRoutes = [
   ["/", /Check extensions before you install/i],
-  ["/registry", /Know what runs\s+in your editor/i],
-  ["/benchmark", /A benchmark that shows what it cannot prove/i],
+  ["/registry", /Find an extension\s+security report/i],
+  ["/benchmark", /Extension scanner benchmark/i],
 ] as const;
 
 for (const [path, heading] of publicRoutes) {
