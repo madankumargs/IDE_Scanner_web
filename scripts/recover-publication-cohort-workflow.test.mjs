@@ -14,7 +14,7 @@ const migration = workflow.slice(workflow.indexOf(start), workflow.indexOf(end))
   .join("\n");
 
 function runMigration(output, exitCode = 1) {
-  const mock = 'npx() { printf "%s\\n" "$MOCK_D1_ERROR" >&2; return "$MOCK_D1_EXIT_CODE"; }';
+  const mock = 'npx() { printf "migration args: %s\\n" "$*" >&2; printf "%s\\n" "$MOCK_D1_ERROR" >&2; return "$MOCK_D1_EXIT_CODE"; }';
   const dir = mkdtempSync(join(tmpdir(), "d1-recovery-test-"));
   const githubOutput = join(dir, "github-output");
   try {
@@ -31,10 +31,19 @@ function runMigration(output, exitCode = 1) {
 }
 
 describe("D1 migration failure in publication recovery", () => {
+  it("migrates only the database that owns scan claims", () => {
+    const result = runMigration("", 0);
+    expect(result.status).toBe(0);
+    expect(result.stdout.match(/migration args:.*/g)).toEqual([
+      "migration args: --yes wrangler@4.136.1 d1 migrations apply abscissa-scan-data --remote",
+    ]);
+    expect(result.githubOutput).toContain("available=true");
+  });
+
   it("fails visibly when D1 cannot create the index due to database capacity", () => {
     const result = runMigration("Exceeded maximum DB size [code: 7500]");
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("D1 storage capacity exceeded for abscissa-registry");
+    expect(result.stderr).toContain("D1 storage capacity exceeded for abscissa-scan-data");
     expect(result.stdout).not.toContain("deferring the scan cohort");
     expect(result.githubOutput).not.toContain("available=false");
   });
@@ -49,7 +58,7 @@ describe("D1 migration failure in publication recovery", () => {
   it("does not defer unclassified errors that share code 7500", () => {
     const result = runMigration("Unclassified request failure [code: 7500]", 75);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("D1 migration failed for abscissa-registry");
+    expect(result.stderr).toContain("D1 migration failed for abscissa-scan-data");
     expect(result.githubOutput).not.toContain("available=false");
   });
 });
