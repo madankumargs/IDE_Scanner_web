@@ -1,7 +1,7 @@
 .page {
   min-height:78vh;
   background:var(--ui-canvas);color:var(--ui-type);
-  padding:clamp(40px,5vw,80px) max(5.5vw,(100% - 1080px)/2) 80px;
+  padding:clamp(28px,min(5vw,7svh),80px) max(5.5vw,(100% - 1080px)/2) 80px;
   font-family:var(--sans);
 }
 .page p,.loading,.identity small,.identity code,.outcome span,.signal span,.metrics span {color:var(--ui-secondary);line-height:1.6}
@@ -14,7 +14,7 @@
 .metrics article {display:grid;gap:4px}
 .metrics strong {font-size:30px;font-weight:500;font-variant-numeric:tabular-nums}
 .metrics article:last-child strong {color:var(--ui-review)}
-.empty {display:grid;justify-items:center;text-align:center;gap:12px;padding:clamp(32px,5vw,64px) 20px;border-radius:14px;border:1px dashed #434959;background:var(--ui-panel)}
+.empty {display:grid;justify-items:center;text-align:center;gap:12px;padding:clamp(20px,calc(20svh - 100px),64px) 20px;border-radius:14px;border:1px dashed #434959;background:var(--ui-panel)}
 .empty>span svg {width:44px;height:44px;stroke-width:1.2;color:var(--ui-accent)}
 .empty h2 {font-size:24px;letter-spacing:-.025em;font-weight:500;margin:0}
 .empty p {margin:0}

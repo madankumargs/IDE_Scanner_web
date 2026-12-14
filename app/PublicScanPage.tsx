@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { reportSummary } from "@/app/registry/reportSummary";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import ExtensionSearch from "@/app/ExtensionSearch";
 import InventoryClient from "@/app/InventoryClient";
@@ -92,7 +93,7 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
           <em className={styles[`signal${spotlight.tone}`]}>{spotlight.label}</em>
         </header>
         <div className={styles.signalEvidence}>
-          <div><small>{spotlight.needsReview ? "Why it needs review" : "Analysis summary"}</small><strong>{spotlight.item.decision_reason.trim() || "Open the report to see what was checked."}</strong></div>
+          <div><small>{spotlight.needsReview ? "Why it needs review" : "Analysis summary"}</small><strong>{reportSummary(spotlight.item.decision_reason) || "Open the report to see what was checked."}</strong></div>
           <div><span><b>{spotlight.item.coverage_percent}%</b> scan coverage</span><span><b>{spotlight.item.severity}</b> highest severity</span></div>
         </div>
         <footer><ShieldCheck/><span>Version {spotlight.item.version}</span><Link href={spotlight.href}>Open report <ArrowRight/></Link></footer>

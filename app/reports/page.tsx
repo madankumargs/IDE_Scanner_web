@@ -87,7 +87,7 @@ export default function ReportsPage() {
           <article><strong>{summary.review}</strong><span>Need review</span></article>
         </section>
       ) : null}
-      <section className="gr:mt-10" aria-label="Report library">
+      <section className="gr:mt-6" aria-label="Report library">
         {reports.length > 0 ? <h2 className="gr:text-xl gr:font-medium gr:mb-5">Continue where you left off.</h2> : null}
         {!ready ? (
           <div className={styles.loading} role="status">

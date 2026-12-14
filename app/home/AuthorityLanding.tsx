@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { reportSummary } from "@/app/registry/reportSummary";
 import PackageScanner from "./PackageScanner";
 import ui from "./review.module.css";
 import { ArrowUpRight, ArrowDownRight, Check, CircleAlert, CircleX } from "lucide-react";
@@ -52,7 +53,7 @@ export default async function AuthorityLanding() {
         </div>
         <PackageScanner reviews={reports} />
       </section>
-      <TrustProof />
+      <TrustProof lastScan={inventory.totals.lastScannedAt} />
 
       <section className={ui.chapter} aria-labelledby="evidence-heading">
         <div className={ui.head}>
@@ -77,7 +78,7 @@ export default async function AuthorityLanding() {
             {review ? <>
               <div>Release report {scanDate && <time dateTime={scanDate.toISOString()}>{scanDate.toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" })}</time>}</div>
               <h2>{review.display_name}</h2>
-              <p>{review.decision_reason || decisionLabel(review.decision)}</p>
+              <p>{reportSummary(review.decision_reason) || decisionLabel(review.decision)}</p>
               <Link href={reviewHref}>Read the release report <ArrowUpRight/></Link>
             </> : <Link href="/registry">Find a public report</Link>}
           </aside>

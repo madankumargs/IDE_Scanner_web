@@ -89,3 +89,14 @@ test("registry and comparison inherit dark controls without white input fills", 
     expect(lightFields).toEqual([]);
   }
 });
+
+test("report import remains above consent on a short laptop", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 618 });
+  await page.goto("/reports");
+  const banner = page.getByLabel("Analytics cookie consent");
+  const action = page.getByRole("link", { name: "Import or analyze" });
+  await expect(banner).toBeVisible();
+  await expect(action).toBeVisible();
+  const box = await action.boundingBox();
+  expect(box!.y + box!.height).toBeLessThan((await banner.boundingBox())!.y);
+});
