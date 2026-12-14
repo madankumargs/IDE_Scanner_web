@@ -3,11 +3,12 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const binding = vi.hoisted(() => ({ privateDb: vi.fn() }));
+const binding = vi.hoisted(() => ({ privateDb: vi.fn(), legacyScanDb: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/cloudflarePrivate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/cloudflarePrivate")>()),
   privateDb: binding.privateDb,
+  legacyScanDb: binding.legacyScanDb,
 }));
 
 import { getCloudflareAuthorizedScanProduct, getCloudflareScanProduct } from "@/lib/cloudflareDeepScan";
@@ -124,7 +125,8 @@ beforeEach(() => {
   archive.prepare("INSERT INTO app_scan_publication_release_reports(release_id,scan_id,extension_id,version,artifact_sha256) VALUES('attested','public',?,?,?)").run(extensionId, version, digest);
   archive.exec("PRAGMA query_only=ON");
   active.exec("PRAGMA query_only=ON");
-  binding.privateDb.mockReset();
+  binding.privateDb.mockReset().mockImplementation(() => readOnlyD1(active));
+  binding.legacyScanDb.mockReset().mockReturnValue(null);
   accessArchive.mockReset().mockImplementation(() => readOnlyD1(archive));
 });
 
@@ -168,6 +170,31 @@ afterEach(() => {
 });
 
 describe("synthetic legacy exact report cutover rehearsal", () => {
+  it("restores the legacy member and guest through the application reader only when configured", async () => {
+    const read = (id: string, user?: string, token?: string) =>
+      getCloudflareAuthorizedScanProduct(extensionId, version, id, user, token);
+    expect(await read("private", "current-member")).toBeNull();
+    binding.legacyScanDb.mockImplementation(accessArchive);
+    expect(await read("private", "current-member")).toMatchObject({ scan: { id: "private", artifact_sha256: digest } });
+    expect(await read("private", "current-other")).toBeNull();
+    expect(await read("private", "legacy-member")).toBeNull();
+    expect(await read("guest", undefined, fixtureGuest)).toMatchObject({ scan: { id: "guest" } });
+    expect(await read("guest", undefined, "wrong-token")).toBeNull();
+    expect(await read("guest", "current-other", fixtureGuest)).toBeNull();
+    expect(await read("collision", undefined, fixtureGuest)).toBeNull();
+    expect(await read("corrupt", "current-member")).toBeNull();
+    expect(await read("public", "current-member")).toBeNull();
+    expect(await getCloudflareScanProduct(extensionId, version, "private", true)).toBeNull();
+    expect(await getCloudflareAuthorizedScanProduct(extensionId, newer, "private", "current-member")).toBeNull();
+  });
+
+  it("does not consult the legacy binding after a primary database error", async () => {
+    binding.legacyScanDb.mockImplementation(accessArchive);
+    active.close();
+    await expect(getCloudflareAuthorizedScanProduct(extensionId, version, "private", "current-member")).rejects.toThrow();
+    expect(accessArchive).not.toHaveBeenCalled();
+  });
+
   it("opens only the attested public artifact anonymously, with source previews withheld", async () => {
     const report = await readConfiguredArchive(select("public"));
     expect(report?.scan).toMatchObject({ id: "public", artifact_sha256: digest });

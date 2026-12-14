@@ -339,7 +339,7 @@ jobs:
           fi
           for part in "${parts[@]}"; do
             echo "Applying $part"
-            npx wrangler d1 execute abscissa-registry --remote --file "$part"
+            npx wrangler d1 execute ABSCISSA_REGISTRY --remote --file "$part"
           done
       - name: Verify the active registry publication is complete
         env:
@@ -363,7 +363,7 @@ jobs:
             scannerBuild: snapshot.inventory?.publication?.scanner_build || "",
           }));
           NODE
-          npx wrangler d1 execute abscissa-registry --remote --json \
+          npx wrangler d1 execute ABSCISSA_REGISTRY --remote --json \
             --command "SELECT s.publication_id, (SELECT COUNT(*) FROM registry_section_chunks_v2 WHERE publication_id=s.publication_id) AS section_chunks, (SELECT COUNT(DISTINCT section) FROM registry_section_chunks_v2 WHERE publication_id=s.publication_id) AS sections, (SELECT COUNT(*) FROM registry_product_chunks_v2 WHERE publication_id=s.publication_id) AS product_chunks, (SELECT COUNT(DISTINCT extension_id) FROM registry_product_chunks_v2 WHERE publication_id=s.publication_id) AS products FROM registry_publication_state s WHERE s.state_key='active' LIMIT 1;" \
             > .tmp/registry-state.json
           node - <<'NODE'

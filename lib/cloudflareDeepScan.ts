@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-import { parseCookies, privateDb, newId, nowIso, requestIsSecure, sessionHash, type AppAuthUser } from "@/lib/cloudflarePrivate";
+import { legacyScanDb, parseCookies, privateDb, newId, nowIso, requestIsSecure, sessionHash, type AppAuthUser, type PrivateDatabase } from "@/lib/cloudflarePrivate";
 import { runtimeEnv } from "@/lib/runtimeEnv";
 import { deepScanSupportError, resolveMarketplaceExtension } from "@/lib/marketplace";
 import { DeepScanUnsupportedError } from "@/lib/deepScanSupport";
@@ -364,6 +364,10 @@ export async function saveCloudflareScanResult(jobId: string, bundle: Bundle): P
 
 export async function getCloudflareScanProduct(extensionId: string, version: string, scanId: string, publishedOnly = false): Promise<Row | null> {
   if (!cloudflarePrivateAvailable()) return null;
+  return readCloudflareScanProduct(privateDb(), extensionId, version, scanId, publishedOnly);
+}
+
+async function readCloudflareScanProduct(db: PrivateDatabase, extensionId: string, version: string, scanId: string, publishedOnly = false): Promise<Row | null> {
   const query = publishedOnly
     ? `SELECT report.report_json,report.artifact_sha256,report.created_at
        FROM app_scan_reports report
@@ -377,10 +381,10 @@ export async function getCloudflareScanProduct(extensionId: string, version: str
          AND coalesce(release.accuracy_gate_sha256,'') NOT GLOB '*[^0-9a-f]*'
        LIMIT 1`
     : "SELECT report_json,artifact_sha256,created_at FROM app_scan_reports WHERE scan_id=? AND extension_id=? AND version=? LIMIT 1";
-  const row = await privateDb().prepare(query).bind(scanId, extensionId, version).first<Row>();
+  const row = await db.prepare(query).bind(scanId, extensionId, version).first<Row>();
   const reportRow = row;
   if (!reportRow?.report_json) return null;
-  const reportJson = await loadCloudflareReportJson(scanId, String(reportRow.report_json));
+  const reportJson = await loadCloudflareReportJson(scanId, String(reportRow.report_json), db);
   if (!reportJson) return null;
   let bundle: Bundle;
   try { bundle = JSON.parse(reportJson) as Bundle; } catch { return null; }
@@ -443,8 +447,33 @@ export async function getCloudflareAuthorizedScanProduct(
 ): Promise<Row | null> {
   if (!cloudflarePrivateAvailable() || (!userId && !guestToken)) return null;
   const db = privateDb();
-  const row = userId
-    ? await db.prepare(`
+  const row = await authorizedScanRow(db, extensionId, version, scanId, userId, guestToken);
+  if (row?.scan_id) return readCloudflareScanProduct(db, extensionId, version, String(row.scan_id));
+
+  const archive = legacyScanDb();
+  if (!archive || archive === db) return null;
+  // An existing primary ID is authoritative even if the caller cannot read it.
+  if (await db.prepare("SELECT 1 FROM app_scan_reports WHERE scan_id=?").bind(scanId).first()) return null;
+
+  let legacyUserId: string | undefined;
+  if (userId) {
+    const principal = await db.prepare("SELECT provider,provider_subject FROM app_users WHERE id=?").bind(userId).first<Row>();
+    if (!principal?.provider || !principal.provider_subject) return null;
+    const legacyUser = await archive.prepare("SELECT id FROM app_users WHERE provider=? AND provider_subject=?")
+      .bind(principal.provider, principal.provider_subject).first<Row>();
+    if (typeof legacyUser?.id !== "string" || !legacyUser.id) return null;
+    legacyUserId = legacyUser.id;
+  }
+  const archived = await authorizedScanRow(archive, extensionId, version, scanId, legacyUserId, guestToken);
+  if (!archived?.scan_id) return null;
+  const report = await readCloudflareScanProduct(archive, extensionId, version, String(archived.scan_id));
+  const identity = jsonObject(report?.scan);
+  return /^[a-f0-9]{64}$/i.test(String(identity.artifact_sha256 || "")) ? report : null;
+}
+
+function authorizedScanRow(db: PrivateDatabase, extensionId: string, version: string, scanId: string, userId?: string, guestToken?: string) {
+  return userId
+    ? db.prepare(`
         SELECT report.scan_id
         FROM app_scan_reports report
         JOIN app_scan_jobs job ON job.id=report.job_id
@@ -454,7 +483,7 @@ export async function getCloudflareAuthorizedScanProduct(
           AND job.scan_purpose IN ('user_request','guest_trial','team_badge')
         LIMIT 1
       `).bind(scanId, extensionId, version, userId).first<Row>()
-    : await db.prepare(`
+    : db.prepare(`
         SELECT report.scan_id
         FROM app_scan_reports report
         JOIN app_scan_jobs job ON job.id=report.job_id
@@ -464,7 +493,6 @@ export async function getCloudflareAuthorizedScanProduct(
           AND job.scan_purpose='guest_trial'
         LIMIT 1
       `).bind(scanId, extensionId, version, sessionHash(guestToken || "")).first<Row>();
-  return row?.scan_id ? getCloudflareScanProduct(extensionId, version, String(row.scan_id), false) : null;
 }
 
 export async function getCloudflareLatestScanProduct(extensionId: string, version: string): Promise<Row | null> {
@@ -776,14 +804,14 @@ function splitReportText(reportJson: string): string[] {
   return chunks;
 }
 
-export async function loadCloudflareReportJson(scanId: string, storedReportJson: string): Promise<string | null> {
+export async function loadCloudflareReportJson(scanId: string, storedReportJson: string, db = privateDb()): Promise<string | null> {
   const markerValue = parseJson(storedReportJson);
   if (!markerValue || typeof markerValue !== "object" || Array.isArray(markerValue)) return storedReportJson;
   const marker = markerValue as Row;
   if (!marker.chunked) return storedReportJson;
   const expectedCount = Number(marker.chunk_count || 0);
   if (!scanId || !Number.isInteger(expectedCount) || expectedCount < 1) return null;
-  const result = await privateDb().prepare("SELECT chunk_index,content FROM app_scan_report_chunks WHERE scan_id=? ORDER BY chunk_index").bind(scanId).all<Row>();
+  const result = await db.prepare("SELECT chunk_index,content FROM app_scan_report_chunks WHERE scan_id=? ORDER BY chunk_index").bind(scanId).all<Row>();
   if (result.results.length !== expectedCount) return null;
   const reportJson = result.results.map((row) => String(row.content || "")).join("");
   const expectedSha = String(marker.sha256 || "");

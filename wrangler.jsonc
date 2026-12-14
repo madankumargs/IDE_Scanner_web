@@ -43,15 +43,21 @@
   "d1_databases": [
     {
       "binding": "ABSCISSA_REGISTRY",
-      "database_name": "abscissa-registry",
-      "database_id": "00dc29ae-0815-4393-a915-d0cc07b36556",
-      "migrations_dir": "d1/migrations-registry"
+      "database_name": "abscissa-public-catalog-staging",
+      "database_id": "e2b2d9a3-d359-43bd-92e9-6b882a1f3c37",
+      "migrations_dir": "d1/migrations-catalog"
     },
     {
       "binding": "ABSCISSA_SCAN_DATA",
       "database_name": "abscissa-scan-data",
       "database_id": "42467eb8-8beb-4fd8-8e5e-332458cac5f3",
       "migrations_dir": "d1/migrations"
+    },
+    {
+      "binding": "ABSCISSA_LEGACY_SCAN_DATA",
+      "database_name": "abscissa-registry",
+      "database_id": "00dc29ae-0815-4393-a915-d0cc07b36556",
+      "migrations_dir": "d1/migrations-registry"
     }
   ],
   "send_email": [

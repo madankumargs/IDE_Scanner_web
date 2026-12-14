@@ -106,22 +106,21 @@ jobs:
             return 1
           }
           echo "available=true" >> "$GITHUB_OUTPUT"
-          for database in abscissa-registry abscissa-scan-data; do
-            if apply_migrations "$database"; then
-              status=0
-            else
-              status=$?
-            fi
-            if [ "$status" -eq 75 ]; then
-              echo "D1 row-read quota is still exhausted; deferring the scan cohort to the next recovery window."
-              echo "available=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if [ "$status" -ne 0 ]; then
-              echo "D1 migration failed for $database with status $status." >&2
-              exit "$status"
-            fi
-          done
+          database=abscissa-scan-data
+          if apply_migrations "$database"; then
+            status=0
+          else
+            status=$?
+          fi
+          if [ "$status" -eq 75 ]; then
+            echo "D1 row-read quota is still exhausted; deferring the scan cohort to the next recovery window."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$status" -ne 0 ]; then
+            echo "D1 migration failed for $database with status $status." >&2
+            exit "$status"
+          fi
       - name: Queue the exact active cohort through the validation workflow
         if: steps.d1_gate.outputs.available == 'true'
         env:
