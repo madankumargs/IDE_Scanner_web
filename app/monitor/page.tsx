@@ -20,7 +20,7 @@ import styles from "./monitor.module.css";
 
 export default function MonitorPage() {
   return (
-    <Suspense fallback={<MonitorLoading />}>
+    <Suspense fallback={<p role="status">Opening release monitoring…</p>}>
       <MonitorPageContent />
     </Suspense>
   );
@@ -104,9 +104,8 @@ function MonitorGate({ extension }: { extension: string }) {
             <em>Return only when it changes.</em>
           </h1>
           <p>
-            GuardRails watches the exact extension release your team reviewed.
-            When a new package appears, it creates a new evidence record and
-            shows the permission difference before anyone approves the update.
+            Watch the version your team approved. When an update arrives,
+            compare permissions before you decide whether to allow it.
           </p>
           {extension ? (
             <div className={styles.resume}>

@@ -56,3 +56,18 @@ test("the sign-in menu and dark shell work on a content page", async ({ page }) 
   await expect(page.getByRole("menu", { name:"More" })).toBeHidden();
   await expect(page.getByRole("banner").getByRole("link", { name:"Sign in" })).toBeVisible();
 });
+
+test("registry layout fits small screens and desktop without scrolling sideways", async ({ page }) => {
+  await page.goto("/registry");
+  const metrics = page.getByLabel("Registry snapshot");
+  await expect(metrics).toBeVisible();
+  for (const width of [360, 768, 1366]) {
+    await page.setViewportSize({width, height: 820});
+    await expect(page.getByRole("button", {name:"Find extension"})).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const first = await metrics.locator("strong").first().boundingBox();
+    const last = await metrics.locator("strong").last().boundingBox();
+    if (width === 1366) expect(last!.y).toBeCloseTo(first!.y, 0);
+    if (width === 360) expect(last!.y).toBeGreaterThan(first!.y);
+  }
+});

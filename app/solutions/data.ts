@@ -15,10 +15,10 @@ export const solutions = {
       {
         title: "Permission changes",
         detail:
-          "See newly observed file, terminal, network, secret, editor, and agent capabilities.",
+          "See whether an update adds access to files, the terminal or the network.",
       },
       {
-        title: "Local-first inventory",
+        title: "Installed extensions",
         detail:
           "Use the CLI to create a portable report without uploading local extension files by default.",
       },
@@ -31,12 +31,12 @@ export const solutions = {
       {
         title: "Inspect",
         detail:
-          "Read capability, freshness, coverage, and immutable findings together.",
+          "Check which files, commands and network connections the extension can use.",
       },
       {
         title: "Monitor",
         detail:
-          "Keep the approved baseline visible when a new version arrives.",
+          "Compare the next update with the version you approved.",
       },
     ],
     cta: "Find an extension",
@@ -55,14 +55,14 @@ export const solutions = {
           "Send a teammate the version, changes and review deadline.",
       },
       {
-        title: "Useful notifications",
+        title: "Update alerts",
         detail:
-          "Deliver release changes through tested channels and weekly digests.",
+          "Get an alert when a version changes or review the weekly summary.",
       },
       {
         title: "Approval history",
         detail:
-          "Export role-aware audit events and decision receipts as CSV or JSON.",
+          "Export the review history as CSV or JSON.",
       },
     ],
     steps: [
@@ -76,7 +76,7 @@ export const solutions = {
       },
       {
         title: "Record",
-        detail: "Allow, block, or grant an exception with required rationale.",
+        detail: "Allow the update, block it or explain why it needs an exception.",
       },
     ],
     cta: "Open workspace",
@@ -115,11 +115,11 @@ export const solutions = {
       {
         title: "Triage",
         detail:
-          "Separate privileged capability, correlated evidence, and incomplete coverage.",
+          "Check which permissions need review and which checks could not finish.",
       },
       {
-        title: "Prove",
-        detail: "Retain the exact report and the team decision that followed.",
+        title: "Record the decision",
+        detail: "Save the report with your team’s decision.",
       },
     ],
     cta: "Check installed extensions",
@@ -162,7 +162,7 @@ export const solutions = {
       {
         title: "Audit the result",
         detail:
-          "Record allow, deny, or prompt with a stable reason and policy version.",
+          "See which rule allowed the request, blocked it or asked for approval.",
       },
     ],
     cta: "Explore the IDE preview",
