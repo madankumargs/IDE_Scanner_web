@@ -54,11 +54,12 @@ describe("reports product surface", () => {
     expect(page).toContain('role="alertdialog"');
   });
 
-  it("uses a light responsive surface with reduced-motion behavior", () => {
-    expect(css).toContain("#edf7f4");
-    expect(css).toContain("#f4faf8");
-    expect(css).toContain("#f4faf8");
-    expect(css).toContain("prefers-reduced-motion");
+  it("shows only real report counts and uses the shared responsive theme", () => {
+    expect(css).toContain("var(--ui-canvas)");
+    expect(css).toContain("var(--ui-type)");
+    expect(css).toContain("@media(max-width:800px)");
+    expect(page).not.toContain("EXAMPLE REPORT");
+    expect(page).toContain("ready && reports.length > 0");
   });
 
   it("pairs the new control foreground with its dark background", () => {

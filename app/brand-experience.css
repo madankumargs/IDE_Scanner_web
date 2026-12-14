@@ -8,17 +8,6 @@
   --brand-stage-amber: #ffc682;
 }
 .comparisonNext { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.productComparePage .compareHeroNote {
-  background: var(--brand-stage);
-  color: var(--brand-stage-text);
-  border: 1px solid var(--brand-stage-line) !important;
-  border-left: 3px solid var(--brand-stage-amber) !important;
-  border-radius: 7px;
-  padding: 16px 20px !important;
-}
-.productComparePage .compareHeroNote > span { color: var(--brand-stage-accent); }
-.productComparePage .compareHeroNote strong { color: var(--brand-stage-text); }
-.productComparePage .compareHeroNote p { color: var(--brand-stage-muted) !important; }
 .productReportPage .dossierMast {
   border-top: 3px solid var(--brand-stage) !important;
   border-radius: 8px !important;

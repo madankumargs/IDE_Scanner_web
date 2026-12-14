@@ -1,7 +1,8 @@
 body:has([data-registry]) .pageContent { background:var(--ui-canvas) !important; }
 
 /* Search is mounted in both dark page headers. Cover asynchronous states too. */
-:is([data-release-home], [data-registry]) .extensionSearch {
+[data-release-home] .extensionSearch,
+[data-registry] .themedSearch {
   & .discoveryResults {
     --ink:#f2f4fa;
     --muted:#bdc6db;

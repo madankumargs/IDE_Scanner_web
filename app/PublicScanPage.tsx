@@ -44,7 +44,7 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
     if (nextPage > 1) params.set("page", String(nextPage)); else params.delete("page");
     return `/registry${params.toString() ? `?${params.toString()}` : ""}`;
   };
-  return <main className={styles.page} data-registry>
+  return <main className={styles.page} data-registry data-ui-controls>
     <section className="gr:grid gr:lg:grid-cols-[4fr_5fr] gr:gap-8 gr:lg:gap-16 gr:items-center">
       <div className={styles.heroCopy}>
         <span className={styles.eyebrow}>Extension registry</span>
@@ -52,7 +52,7 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
       </div>
       <div className={styles.searchPanel}>
         <div className={styles.discoverySearch}>
-          <ExtensionSearch placeholder="Extension name or ID" initialQuery={q || ""} submitLabel="Find extension" />
+          <ExtensionSearch themed placeholder="Extension name or ID" initialQuery={q || ""} submitLabel="Find extension" />
         </div>
         <div className={styles.popular}>
           <span>Popular</span>

@@ -2,10 +2,10 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import styles from "./compare.module.css";
 import {
   AlertTriangle,
   ArrowRight,
-  Check,
   GitCompareArrows,
   LoaderCircle,
   Search,
@@ -55,31 +55,27 @@ type CompletedComparison = {
 
 export default function ComparePage() {
   return (
-    <main className="comparePage productComparePage">
-      <header className="compareHero productCompareHero">
-        <div>
-          <span className="productEyebrow"><GitCompareArrows /> Release comparison</span>
-          <h1>What changed in this extension update?</h1>
-          <p>Compare the package you have with the version you are considering. Inspect changed files, dependencies, findings, and capabilities before recording a team decision.</p>
-        </div>
-        <aside className="compareHeroNote">
-          <span>Comparison evidence</span>
-          <strong>Match the scanner baseline</strong>
-          <p>Findings and capabilities are only attributed when both releases have completed evidence from the same scanner baseline.</p>
-        </aside>
-      </header>
-      <Suspense fallback={<CompareLoadingState />}>
-        <CompareWorkspace />
-      </Suspense>
+    <main className="gr:bg-canvas gr:text-ink gr:font-sans gr:px-[5.5%] gr:py-12 gr:md:py-16">
+      <div className="gr:max-w-5xl gr:mx-auto">
+        <header className="gr:mb-8">
+          <span className="gr:inline-flex gr:items-center gr:gap-2 gr:text-accent gr:font-mono gr:text-xs gr:uppercase gr:tracking-wider">
+            <GitCompareArrows size={16}/> Release comparison
+          </span>
+          <h1 className="gr:max-w-3xl gr:mt-4 gr:text-4xl gr:md:text-6xl gr:tracking-tight gr:font-medium gr:text-balance">What changed in this extension update?</h1>
+        </header>
+        <Suspense fallback={<CompareLoadingState />}>
+          <CompareWorkspace />
+        </Suspense>
+      </div>
     </main>
   );
 }
 
 function CompareLoadingState() {
   return (
-    <section className="compareWorkspace compareLoadingState" aria-busy="true">
+    <section className="gr:flex gr:gap-3 gr:items-center gr:py-8" aria-busy="true">
       <LoaderCircle className="spin" aria-label="Loading release comparison" />
-      <strong>Loading the release comparison workspace…</strong>
+      <strong>Loading versions…</strong>
     </section>
   );
 }
@@ -204,26 +200,18 @@ function CompareWorkspace() {
 
   return (
     <>
-      <section className="compareWorkspace" aria-labelledby="compare-workspace-title">
-        <div className="compareWorkspaceHeader">
-          <div>
-            <span className="compareStep">Extension identity</span>
-            <h2 id="compare-workspace-title">Start with the extension you are reviewing.</h2>
-          </div>
-          {product?.extension ? <span className="compareLoaded"><Check /> Package loaded</span> : null}
-        </div>
-        <form className="compareLookup" onSubmit={loadExtension}>
+      <section data-ui-controls className={styles.workspace} aria-label="Choose extension versions">
+        <form className={styles.lookup} onSubmit={loadExtension}>
           <label>
             <span>Publisher.extension ID</span>
             <div><Search /><input name="extension" autoComplete="off" spellCheck={false} value={extensionId} onChange={(event) => { invalidateResult(); setExtensionId(event.target.value); setProduct(null); setBaseline(""); setCurrent(""); }} placeholder="e.g. ms-python.python" /></div>
           </label>
-          <button className="button buttonDark" disabled={loading}>{loading ? <LoaderCircle className="spin" /> : "Load releases"}</button>
+          <button disabled={loading}>{loading ? <LoaderCircle className="spin" /> : "Load releases"}</button>
         </form>
 
         {product ? (
-          <form className="releaseSelectors" onSubmit={compareReleases}>
-            <div className="releaseSelectorIntro">
-              <span className="compareStep">Version selection</span>
+          <form className={styles.selectors} onSubmit={compareReleases}>
+            <div className={styles.identity} role="group" aria-label="Selected extension">
               <strong>{name}</strong>
               <small>{product.extension?.publisher || "Publisher not reported"} · {product.extension?.registry === "openvsx" ? "Open VSX" : "VS Marketplace"}</small>
             </div>
@@ -234,7 +222,7 @@ function CompareWorkspace() {
                 {versions.map((item) => <option key={`from-${item.version}`} value={String(item.version)}>{item.version} {item.is_latest ? "· latest" : ""}</option>)}
               </select>
             </label>
-            <ArrowRight className="releaseArrow" aria-hidden="true" />
+            <ArrowRight className={styles.arrow} aria-hidden="true" />
             <label>
               <span>Release to inspect</span>
               <select value={current} onChange={(event) => { invalidateResult(); setCurrent(event.target.value); }}>
@@ -242,14 +230,17 @@ function CompareWorkspace() {
                 {versions.map((item) => <option key={`to-${item.version}`} value={String(item.version)}>{item.version} {item.is_latest ? "· latest" : ""}</option>)}
               </select>
             </label>
-            <button className="button buttonAccent" disabled={comparing || !baseline || !current || baseline === current}>{comparing ? <LoaderCircle className="spin" /> : "Compare releases"}</button>
+            <button disabled={comparing || !baseline || !current || baseline === current}>{comparing ? <LoaderCircle className="spin" /> : "Compare releases"}</button>
           </form>
         ) : (
-          <div className="compareEmpty productCompareEmpty"><GitCompareArrows /><strong>Choose two releases to compare.</strong><p>Load an extension to select a baseline and target version. Both need completed scan evidence before changes can be shown.</p></div>
+          <div className={styles.hint}>
+            <span>Both versions need a completed scan to compare findings.</span>
+            <Link href="/registry">Find an extension ID <ArrowRight size={15}/></Link>
+          </div>
         )}
       </section>
 
-      {error ? <p className="compareError" role="alert"><AlertTriangle /> {error}</p> : null}
+      {error ? <p className="gr:flex gr:gap-3 gr:mt-6 gr:text-review gr:items-center" role="alert"><AlertTriangle /> {error}</p> : null}
       {result ? <ComparisonResult extensionId={result.extensionId} name={result.name} baseline={result.baseline} current={result.current} result={result.evidence} /> : null}
     </>
   );
@@ -270,7 +261,7 @@ function ComparisonResult({ extensionId, name, baseline, current, result }: { ex
     version: current,
     scanId: typeof to.scan_id === "string" ? to.scan_id : "",
   }).toString()) : null;
-  return <section className="comparisonResult productComparisonResult" aria-labelledby="comparison-result-title">
+  return <section className="comparisonResult productComparisonResult gr:bg-white gr:text-slate-900 gr:rounded-xl gr:p-5 gr:md:p-8" aria-labelledby="comparison-result-title">
     <div className="comparisonResultHeader">
       <div><span className="compareStep">Comparison result</span><h2 id="comparison-result-title">{name}<span> / release delta</span></h2><p>Comparing {baseline} with {current}. This comparison does not record an approval.</p></div>
       <div className="comparisonNext">

@@ -145,7 +145,7 @@ function CellValue({ value }: { value: Cell }) {
     );
   if (value === false)
     return (
-      <span className={styles.cellNo}>
+      <span className={styles.cellNo}><span className="visually-hidden">Not included</span>
         <Minus />
       </span>
     );
@@ -163,16 +163,16 @@ export default function PricingPage() {
           <h1>Extension checks are free.</h1>
           <p>Search the registry, read public reports or check installed extensions with the CLI. Teams can try monitoring and approvals during the pilot.</p>
         </div>
-        <aside className={styles.pricingAvailability}>
+        <aside aria-label="Proposed pricing">
           <ShieldCheck />
           <strong>No payment is possible yet.</strong>
           <p>
-            The prices below are proposed. We confirm pilot limits before setup. SSO and custom retention are still planned.
+            Monitoring and Teams show proposed prices. We confirm pilot limits before setup.
           </p>
         </aside>
       </section>
 
-      <section className={styles.plans}>
+      <section className="gr:grid gr:lg:grid-cols-3 gr:gap-4 gr:mt-10">
         {plans.map((plan) => (
           <article
             className={`${styles.plan} ${plan.featured ? styles.featured : ""}`}
@@ -220,7 +220,7 @@ export default function PricingPage() {
         <header className={styles.sectionHead}>
           <span>Public access and proposed team plans</span>
           <h2>What your team can use.</h2>
-          <p>Team workspaces are available through the pilot. Confirm limits during setup; planned services are labelled below.</p>
+          <p>Compare what’s available today with the features planned for teams.</p>
         </header>
         <div className={styles.compareScroll} role="region" aria-label="Plan comparison table" tabIndex={0}>
           <table className={styles.compare}>
@@ -257,9 +257,7 @@ export default function PricingPage() {
           </table>
         </div>
         <p className={styles.compareNote}>
-          Public reports stay free. Monitoring and Teams show proposed prices
-          for a future paid launch. No checkout is available; joining the pilot
-          does not start a subscription.
+          Public reports stay free. Joining the pilot does not start a subscription.
         </p>
       </section>
 
@@ -275,9 +273,7 @@ export default function PricingPage() {
             <Link href="/design-partners">design-partner program</Link>.
           </li>
           <li>
-            Organization SSO, custom retention, and private extension requirements
-            are discussed separately. Requesting them does not imply delivery
-            is already available.
+            Organization SSO and custom retention are planned. Contact us about private extensions.
           </li>
         </ul>
       </section>

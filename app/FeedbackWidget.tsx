@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { CheckCircle2, MessageSquarePlus, Send, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import {
@@ -23,7 +23,10 @@ const initialForm = {
   website: "",
 };
 
+const subscribe = () => () => {};
+
 export default function FeedbackWidget() {
+  const interactive = useSyncExternalStore(subscribe, () => true, () => false);
   const pathname = usePathname() || "/";
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(initialForm);
@@ -104,6 +107,8 @@ export default function FeedbackWidget() {
     }
   }
 
+  if (!interactive) return null;
+
   return (
     <>
       <button
@@ -136,7 +141,7 @@ export default function FeedbackWidget() {
             <header className={styles.feedbackHeader}>
               <div>
                 <span className={styles.feedbackEyebrow}>GuardRails feedback</span>
-                <h2 id="feedback-title">Help us make the next decision clearer.</h2>
+                <h2 id="feedback-title">Send feedback</h2>
               </div>
               <button type="button" className={styles.feedbackClose} aria-label="Close feedback" onClick={close}>
                 <X />

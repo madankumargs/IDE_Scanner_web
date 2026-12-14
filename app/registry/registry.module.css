@@ -1,4 +1,4 @@
-/* The registry owns its colors. Search results keep the shared discovery surface. */
+/* Results share the home search palette. */
 .page {
   background:var(--ui-canvas);
   color:var(--ui-type);
@@ -32,8 +32,8 @@
 .heroCopy .eyebrow {color:var(--ui-accent)}
 .heroCopy h1 {margin-top:18px;font:500 clamp(42px,4.4vw,68px)/1.05 var(--sans);letter-spacing:-.05em;text-wrap:balance}
 .searchPanel {min-width:0}
-.discoverySearch :global(.extensionSearch) {width:100%;max-width:none;margin:0}
-.discoverySearch :global(.extensionSearch) form {
+.discoverySearch :global(.themedSearch) {width:100%;max-width:none;margin:0}
+.discoverySearch :global(.themedSearch) form {
   display:grid;
   grid-template-columns:auto minmax(0,1fr) auto;
   align-items:center;
@@ -44,13 +44,11 @@
   color:var(--ui-secondary);
   padding:7px 7px 7px 16px;
 }
-.discoverySearch :global(.extensionSearch) form:focus-within {border-color:var(--ui-accent)}
-.discoverySearch :global(.extensionSearch) form input {min-width:0;width:100%;font-size:16px;background:transparent;color:var(--ui-type);border:0;padding:0}
-.discoverySearch :global(.extensionSearch) form button {border:0;border-radius:7px;padding:0 16px;min-height:44px;background:var(--ui-type);color:var(--ui-canvas)}
-.discoverySearch :global(.extensionSearch)>label,.popular {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:15px;font-size:13px;color:var(--ui-secondary)}
-.discoverySearch :global(.extensionSearch)>label select {min-height:34px;font-size:13px;padding:0 6px}
-.discoverySearch :global(.discoveryResults) {background:white;color:#17191f;color-scheme:light;max-height:390px;overflow:auto;margin-top:12px;padding:14px;border-radius:10px}
-.discoverySearch :global(.discoveryError) {color:#ffb1b1}
+.discoverySearch :global(.themedSearch) form:focus-within {border-color:var(--ui-accent)}
+.discoverySearch :global(.themedSearch) form input {min-width:0;width:100%;font-size:16px;background:transparent;color:var(--ui-type);border:0;padding:0}
+.discoverySearch :global(.themedSearch) form button {border:0;border-radius:7px;padding:0 16px;min-height:44px;background:var(--ui-type);color:var(--ui-canvas)}
+.discoverySearch :global(.themedSearch)>label,.popular {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:15px;font-size:13px;color:var(--ui-secondary)}
+.discoverySearch :global(.themedSearch)>label select {min-height:34px;font-size:13px;padding:0 6px}
 .popular a {font-size:13px}
 .snapshot {margin:48px 0 68px;border-block:1px solid var(--ui-line)}
 .snapshot>div {display:grid;align-content:start;gap:8px;padding:22px 8px 22px 0;min-width:0}
@@ -116,9 +114,9 @@
   .selects label {min-width:0}
   .selects label:last-child {grid-column:1/-1}
   .selects select {min-width:0;width:100%;padding:0 6px}
-  .discoverySearch :global(.extensionSearch) form {gap:7px;padding-left:10px}
-  .discoverySearch :global(.extensionSearch) form button {padding:0 9px;font-size:13px}
-  .discoverySearch :global(.extensionSearch) form input {font-size:14px}
+  .discoverySearch :global(.themedSearch) form {gap:7px;padding-left:10px}
+  .discoverySearch :global(.themedSearch) form button {padding:0 9px;font-size:13px}
+  .discoverySearch :global(.themedSearch) form input {font-size:14px}
   .viewTabs {gap:12px}
   .card,.signalCard {padding:16px}
 }

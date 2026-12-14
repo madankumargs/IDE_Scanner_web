@@ -135,16 +135,14 @@ body {
   background: var(--ledger-signal-soft) !important;
 }
 
-input,
-select,
-textarea {
+/* Migrated forms own their foreground and background as a pair. */
+:is(input,select,textarea):not(:where([data-ui-controls] *)) {
   border-color: var(--ledger-line-strong) !important;
   background: var(--ledger-white) !important;
   color: var(--ledger-ink) !important;
 }
 
-input::placeholder,
-textarea::placeholder {
+:is(input,textarea):not(:where([data-ui-controls] *))::placeholder {
   color: var(--ledger-muted) !important;
 }
 

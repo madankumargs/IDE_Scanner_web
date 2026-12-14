@@ -368,22 +368,6 @@
   border-top-color: var(--product-ink) !important;
 }
 
-/* Comparison: exact releases are the object, not two generic columns. */
-.productComparePage {
-  width: min(1240px, calc(100% - 48px)) !important;
-  padding: 62px 0 120px !important;
-}
-
-.productCompareHero {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) 270px !important;
-  gap: 70px !important;
-  align-items: end !important;
-  max-width: none !important;
-  border-bottom: 1px solid var(--product-ink) !important;
-  padding-bottom: 45px !important;
-}
-
 .productEyebrow,
 .compareStep {
   display: inline-flex;
@@ -393,213 +377,6 @@
   font: 800 11px var(--mono);
   letter-spacing: .08em;
   text-transform: uppercase;
-}
-
-.productCompareHero h1 {
-  max-width: 800px !important;
-  margin: 18px 0 17px !important;
-  color: var(--product-ink) !important;
-  font-size: clamp(48px, 6vw, 82px) !important;
-  letter-spacing: -.075em !important;
-}
-
-.productCompareHero p {
-  max-width: 650px !important;
-  color: var(--product-muted) !important;
-  line-height: 1.6 !important;
-}
-
-.compareHeroNote {
-  border-left: 2px solid var(--product-yellow) !important;
-  padding: 0 0 0 20px !important;
-}
-
-.compareHeroNote > span {
-  color: var(--product-faint);
-  font: 800 10px var(--mono);
-  letter-spacing: .09em;
-  text-transform: uppercase;
-}
-
-.compareHeroNote strong {
-  display: block;
-  margin-top: 10px;
-  color: var(--product-ink);
-  font-size: 19px;
-  letter-spacing: -.03em;
-}
-
-.compareHeroNote p {
-  margin-top: 9px;
-  color: var(--product-muted);
-  font-size: 12px;
-}
-
-.compareWorkspace {
-  margin-top: 42px;
-  border: 1px solid var(--product-line);
-  background: var(--product-paper);
-}
-
-.compareWorkspaceHeader {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 25px;
-  border-bottom: 1px solid var(--product-line);
-  padding: 25px 27px 22px;
-}
-
-.compareWorkspaceHeader h2 {
-  margin: 10px 0 0;
-  color: var(--product-ink);
-  font-size: 26px;
-  letter-spacing: -.045em;
-}
-
-.compareLoaded {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--product-green);
-  font: 700 11px var(--mono);
-  text-transform: uppercase;
-}
-
-.compareLookup {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 15px;
-  align-items: end;
-  padding: 24px 27px;
-  background: var(--product-blue-wash);
-}
-
-.compareLookup label,
-.releaseSelectors label {
-  display: grid;
-  gap: 7px;
-}
-
-.compareLookup label > span,
-.releaseSelectors label > span {
-  color: var(--product-faint);
-  font: 800 10px var(--mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-
-.compareLookup label > div {
-  display: grid;
-  grid-template-columns: 22px 1fr;
-  gap: 8px;
-  align-items: center;
-  border: 1px solid var(--product-line);
-  background: var(--product-paper);
-  padding: 0 12px;
-}
-
-.compareLookup svg {
-  width: 15px;
-  color: var(--product-blue);
-}
-
-.compareLookup input {
-  min-width: 0;
-  height: 46px;
-  border: 0;
-  outline: 0;
-  color: var(--product-ink);
-  font: 600 14px var(--mono);
-}
-
-.compareLookup .button,
-.releaseSelectors .button {
-  min-height: 46px;
-  border-color: var(--product-ink);
-  border-radius: 0;
-  background: var(--product-ink);
-}
-
-.releaseSelectors {
-  display: grid;
-  grid-template-columns: minmax(170px, 1fr) minmax(160px, .8fr) 24px minmax(160px, .8fr) auto;
-  gap: 15px;
-  align-items: end;
-  border-top: 1px solid var(--product-line);
-  padding: 24px 27px 28px;
-}
-
-.releaseSelectorIntro {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.releaseSelectorIntro strong {
-  overflow: hidden;
-  color: var(--product-ink);
-  font-size: 17px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.releaseSelectorIntro small {
-  color: var(--product-muted);
-  font-size: 11px;
-}
-
-.releaseSelectors select {
-  height: 46px;
-  border: 1px solid var(--product-line);
-  border-radius: 0;
-  background: var(--product-paper);
-  color: var(--product-ink);
-  padding: 0 10px;
-  font: 600 12px var(--mono);
-}
-
-.releaseArrow {
-  align-self: center;
-  color: var(--product-blue);
-}
-
-.productCompareEmpty {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: 10px;
-  margin: 0;
-  border: 0;
-  padding: 28px 27px 34px;
-  background: var(--product-paper);
-}
-
-.productCompareEmpty svg {
-  color: var(--product-blue);
-}
-
-.productCompareEmpty strong {
-  color: var(--product-ink);
-  font-size: 18px;
-}
-
-.productCompareEmpty p {
-  grid-column: 2;
-  max-width: 620px;
-  margin: 0;
-  color: var(--product-muted);
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.productComparePage > .compareError {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid #e6b0a9;
-  background: var(--product-coral-soft);
-  padding: 12px 14px;
-  color: #923d36;
 }
 
 .productComparisonResult {
@@ -1210,7 +987,6 @@
 
 @media (max-width: 1000px) {
   .productLandingHeroGrid,
-  .productCompareHero,
   .productProfileHeader {
     grid-template-columns: 1fr !important;
   }
@@ -1221,14 +997,6 @@
 
   .productLandingProof {
     width: 100% !important;
-  }
-
-  .releaseSelectors {
-    grid-template-columns: minmax(170px, 1fr) minmax(160px, .8fr) 24px minmax(160px, .8fr) !important;
-  }
-
-  .releaseSelectors .button {
-    grid-column: 2 / -1;
   }
 
   .productReportPage .dossierMast {
@@ -1259,7 +1027,6 @@
 @media (max-width: 760px) {
   .productLandingHero,
   .productExtensionProfile,
-  .productComparePage,
   .productReportPage {
     width: calc(100% - 28px) !important;
   }
@@ -1273,8 +1040,7 @@
     padding: 56px 0 42px !important;
   }
 
-  .productLandingHero h1,
-  .productCompareHero h1 {
+  .productLandingHero h1 {
     font-size: 54px !important;
   }
 
@@ -1335,29 +1101,9 @@
     grid-template-columns: 1fr !important;
   }
 
-  .productCompareHero {
-    gap: 32px !important;
-  }
-
-  .compareWorkspaceHeader,
   .comparisonResultHeader {
     align-items: start;
     flex-direction: column;
-  }
-
-  .compareLookup,
-  .releaseSelectors {
-    grid-template-columns: 1fr !important;
-  }
-
-  .compareLookup .button,
-  .releaseSelectors .button {
-    grid-column: auto;
-    width: 100%;
-  }
-
-  .releaseArrow {
-    display: none;
   }
 
   .releasePair,

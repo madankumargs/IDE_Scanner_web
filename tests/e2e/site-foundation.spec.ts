@@ -71,3 +71,21 @@ test("registry layout fits small screens and desktop without scrolling sideways"
     if (width === 360) expect(last!.y).toBeGreaterThan(first!.y);
   }
 });
+
+test("registry and comparison inherit dark controls without white input fills", async ({ page }) => {
+  for (const path of ["/registry", "/compare"]) {
+    await page.goto(path);
+    const fields = page.locator("[data-ui-controls] :is(input,select)");
+    await expect(fields.first()).toBeVisible();
+    const lightFields = await fields.evaluateAll(nodes => nodes.filter(el => {
+      for (let n: Element | null = el; n; n = n.parentElement) {
+        const color = getComputedStyle(n).backgroundColor;
+        if (color === "rgba(0, 0, 0, 0)") continue;
+        const channels = color.match(/\d+/g)?.slice(0, 3).map(Number);
+        return !channels || Math.max(...channels) > 100;
+      }
+      return true;
+    }).map(node => node.outerHTML.slice(0, 130)));
+    expect(lightFields).toEqual([]);
+  }
+});

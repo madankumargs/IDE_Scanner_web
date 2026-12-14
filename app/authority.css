@@ -259,7 +259,7 @@ h3 {
   color: var(--ledger-ink) !important;
 }
 
-:where(input, select, textarea) {
+:where(input, select, textarea):not(:where([data-ui-controls] *)) {
   border-color: var(--line-strong) !important;
 }
 :where(input, select, textarea):focus-visible {
