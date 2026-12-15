@@ -13,6 +13,9 @@ it("keeps overview previews distinct from dedicated sections and evidence", () =
   expect(reportTarget("evidence--1")).toBeNull();
 });
 it("highlights only the overview subsection that has reached the reading line", () => {
+  expect(visibleOverview(96, 370)).toBe("overview");
+  expect(visibleOverview(148, 520)).toBe("overview");
+  expect(visibleOverview(75, 350)).toBe("alerts");
   expect(visibleOverview(150, 520, 120)).toBe("overview");
   expect(visibleOverview(50, 370, 120)).toBe("alerts");
   expect(visibleOverview(-280, 112, 120)).toBe("capabilities");

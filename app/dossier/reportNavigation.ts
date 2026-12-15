@@ -19,7 +19,9 @@ export function reportTarget(hash: string): Target | null {
   return section ? { section } : null;
 }
 
-export function visibleOverview(findings: number, capabilities: number, line: number) {
+// The overview and its first preview share a top edge. Keep the reading
+// line above the panel's 96px scroll margin so landing there selects Overview.
+export function visibleOverview(findings: number, capabilities: number, line = 80) {
   if (capabilities <= line) return "capabilities";
   return findings <= line ? "alerts" : "overview";
 }

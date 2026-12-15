@@ -173,7 +173,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
     const track = () => {
       if (window.location.hash === "#report-workflow") return;
       const section = visibleOverview(findings.getBoundingClientRect().top,
-        capabilitiesPanel.getBoundingClientRect().top, 120);
+        capabilitiesPanel.getBoundingClientRect().top);
       setHighlight(section);
       const hash = section === "overview" ? "overview" : "overview-" + section;
       if (window.location.hash !== "#" + hash && (section !== "overview" || window.location.hash))
