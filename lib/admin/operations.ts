@@ -36,7 +36,11 @@ export async function readOperations(section:string,f:AdminFilters,id=''):Promis
   const result=await table('Reported AI usage',['provider','model','requests','usage_known','input_tokens','output_tokens','known_cost_usd'],`SELECT provider,model,count(*) AS requests,sum(CASE WHEN input_tokens IS NOT NULL AND output_tokens IS NOT NULL THEN 1 ELSE 0 END) AS usage_known,sum(input_tokens) AS input_tokens,sum(output_tokens) AS output_tokens,sum(CASE WHEN input_tokens IS NOT NULL AND output_tokens IS NOT NULL AND input_usd_per_million IS NOT NULL AND output_usd_per_million IS NOT NULL THEN (input_tokens*input_usd_per_million+output_tokens*output_usd_per_million)/1000000.0 ELSE NULL END) AS known_cost_usd FROM app_llm_usage WHERE occurred_at>=? AND occurred_at<? AND model LIKE ? GROUP BY provider,model ORDER BY requests DESC LIMIT 51 OFFSET ?`,[...dates,query,offset],'Cost includes only requests with provider-reported usage and a pricing snapshot. Unknown token usage or pricing is not zero. Pricing changes apply to future requests.');
   result.details=[{title:'Configured USD pricing per million tokens',columns:['provider','model','input_usd_per_million','output_usd_per_million','revision','updated_at'],rows:await rows('SELECT provider,model,input_usd_per_million,output_usd_per_million,revision,updated_at FROM app_llm_pricing ORDER BY provider,model LIMIT 100')}];return result;
  }
- if(section==='access') return table('Delegated admin roles',['user_id','role','active','updated_by','updated_at'],`SELECT user_id,role,active,updated_by,updated_at FROM app_admin_members WHERE user_id LIKE ? ORDER BY updated_at DESC LIMIT 51 OFFSET ?`,[query,offset],'Bootstrap owners are configured by immutable user ID in deployment settings and cannot be removed through this page. Only bootstrap owners can change delegated roles.');
+ if(section==='access') return table('Admin access',['email','role','active','updated_at','user_id'],
+  `SELECT u.email,m.role,m.active,m.updated_at,m.user_id
+   FROM app_admin_members m JOIN app_users u ON u.id=m.user_id
+   WHERE u.email LIKE ? OR m.user_id LIKE ? ORDER BY m.updated_at DESC LIMIT 51 OFFSET ?`,
+  [query,query,offset], 'Only the owner can grant or revoke roles. Use the email of an existing account. Owner access cannot be changed here.');
  if(section==='audit') return table('Administrative audit trail',['actor_id','action','subject','outcome','details_json','occurred_at'],`SELECT actor_id,action,subject,outcome,details_json,occurred_at FROM app_admin_audit WHERE occurred_at>=? AND occurred_at<? AND (action LIKE ? OR actor_id LIKE ? OR subject LIKE ?) ORDER BY occurred_at DESC,id LIMIT 51 OFFSET ?`,[...dates,query,query,query,offset]);
  if(section==='incidents') return table('Operational incidents',['fingerprint','severity','kind','subject','summary','state','last_seen_at','notification_state'],`SELECT fingerprint,severity,kind,subject,summary,state,last_seen_at,notification_state FROM app_admin_incidents WHERE summary LIKE ? OR kind LIKE ? ORDER BY CASE state WHEN 'open' THEN 0 WHEN 'acknowledged' THEN 1 ELSE 2 END,last_seen_at DESC LIMIT 51 OFFSET ?`,[query,query,offset],'Conditions are evaluated every five minutes. Acknowledgement records ownership; resolution follows the underlying condition. Optional outgoing webhook notifications require explicit deployment configuration.');
  if(section==='notices') return table('Report notices',['scan_id','extension_id','version','state','public_note','revision','updated_at'],`SELECT scan_id,extension_id,version,state,public_note,revision,updated_at FROM app_report_notices WHERE extension_id LIKE ? OR scan_id=? ORDER BY updated_at DESC LIMIT 51 OFFSET ?`,[query,f.q,offset],'Public notices are separate from immutable scan evidence. Corrections describe the issue; a new scan must be generated to replace an assessment.');
@@ -56,9 +60,24 @@ export async function operate(action:string,b:Record<string,unknown>,actor:strin
  if(action==='expire-key') {const id=requiredText(b,'id',200),expires=requiredText(b,'expires_at',40);if(!Number.isFinite(Date.parse(expires))||Date.parse(expires)<=Date.now())throw new OperationError('Choose a future expiry.');await auditedMutation(db.prepare('UPDATE app_workspace_api_keys SET expires_at=? WHERE id=? AND revoked_at IS NULL').bind(new Date(expires).toISOString(),id),actor,'key.expiry',id,{expires_at:expires,reason});return{ok:true};}
  if(action==='revoke-key') {const id=requiredText(b,'id',200);await auditedMutation(db.prepare('UPDATE app_workspace_api_keys SET revoked_at=? WHERE id=? AND revoked_at IS NULL').bind(now,id),actor,'key.revoke',id,{reason});return{ok:true};}
  if(action==='role') {
-  const id=requiredText(b,'user_id',200),role=requiredText(b,'role',40);if(!adminRoles.includes(role as typeof adminRoles[number]))throw new OperationError('Invalid role.');
-  if(isAdminUser(id))throw new OperationError('Bootstrap owner access is managed in deployment configuration.');
-  if(!await db.prepare('SELECT id FROM app_users WHERE id=?').bind(id).first())throw new OperationError('Choose an existing account.',404);
+  if(!isAdminUser(actor)) throw new OperationError('Only the owner can manage admin access.',403);
+  const role=requiredText(b,'role',40);
+  if(!adminRoles.includes(role as typeof adminRoles[number])) throw new OperationError('Invalid role.');
+  if(typeof b.active!=='boolean') throw new OperationError('Choose whether access is active.');
+  // Resolve once, then retain the existing account ID as the only role key.
+  // An email address alone never authorizes a request.
+  let id:string;
+  if ('email' in b) {
+   const email=requiredText(b,'email',254).toLowerCase();
+   if ('user_id' in b || !/^[^@\s]+@[^@\s]+$/.test(email)) throw new OperationError('Enter one account email.');
+   const matches=await db.prepare('SELECT id FROM app_users WHERE email=? COLLATE NOCASE LIMIT 2').bind(email).all<{id:string}>();
+   if(matches.results.length!==1) throw new OperationError('Use the email of one existing account.',404);
+   id=matches.results[0].id;
+  } else {
+   id=requiredText(b,'user_id',200);
+   if(!await db.prepare('SELECT id FROM app_users WHERE id=?').bind(id).first()) throw new OperationError('Choose an existing account.',404);
+  }
+  if(isAdminUser(id)) throw new OperationError('Owner access is managed in deployment configuration.');
   await auditedMutation(db.prepare('INSERT INTO app_admin_members(user_id,role,active,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET role=excluded.role,active=excluded.active,updated_by=excluded.updated_by,updated_at=excluded.updated_at').bind(id,role,b.active===false?0:1,actor,now),actor,'access.role',id,{role,active:b.active!==false,reason});return{ok:true};
  }
  if(action==='acknowledge') {const id=requiredText(b,'id',300);await auditedMutation(db.prepare("UPDATE app_admin_incidents SET state='acknowledged',acknowledged_by=?,acknowledged_at=? WHERE fingerprint=? AND state='open'").bind(actor,now,id),actor,'incident.acknowledge',id,{reason});return{ok:true};}

@@ -96,10 +96,10 @@ test("a slow extension lookup cannot overwrite a different loaded extension", as
   await expect.poll(() => oldStarted).toBe(true);
   await page.getByLabel("Publisher.extension ID").fill("example.second");
   await page.getByRole("button", { name: "Load releases", exact: true }).click();
-  await expect(page.locator(".releaseSelectorIntro")).toContainText("Second extension");
+  await expect(page.getByRole("group", { name: "Selected extension" })).toContainText("Second extension");
   releaseOld?.();
   await expect.poll(() => oldFinished).toBe(true);
-  await expect(page.locator(".releaseSelectorIntro")).toContainText("Second extension");
+  await expect(page.getByRole("group", { name: "Selected extension" })).toContainText("Second extension");
   await expect(page.getByLabel("Publisher.extension ID")).toHaveValue("example.second");
 });
 

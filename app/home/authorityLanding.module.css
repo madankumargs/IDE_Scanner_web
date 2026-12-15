@@ -481,3 +481,9 @@
   .heroSearch { grid-row: 4; margin-top: 0; }
   .heroLinks { grid-row: 5; margin-top: 3px; }
 }
+.page[data-release-home] .reportTop,.page[data-release-home] .reportMeta,.page[data-release-home] .positioningGrid { background:#14171e; color:#bfc8dc; }
+.page[data-release-home] .reportExample,.page[data-release-home] .positioningGrid { border:1px solid var(--home-line); }
+.page[data-release-home] :is(.reportIdentity code,.positioningGrid p,.positioningRead p,.positioningGrid article p) { color:#b2bbce; }
+.page[data-release-home] .close a:not(:hover) { color:#101321; background:#e3e9ff; }
+.page[data-release-home] .demoSection { --ledger-white:#ffffff; --ledger-ink:#182433; --ledger-muted:#495869; --ledger-signal:#295f59; --ledger-line:#dfe6ee; --ledger-signal-soft:#edf7f4; }
+.page[data-release-home] .demoSection :is(h3, h4) { color:#172033; }

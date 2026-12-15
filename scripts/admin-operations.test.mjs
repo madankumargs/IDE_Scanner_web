@@ -21,7 +21,7 @@ import {attachReportNotice,saveNotice} from '@/lib/admin/reportNotices';
 import {authenticateCloudflareApiKey} from '@/lib/cloudflareApiKeys';
 import {hashApiKey} from '@/lib/apiKeys';
 import {formatGateResult} from '@/lib/gateLookup';
-import {adminHostRedirect} from '@/lib/admin/domains';
+import {adminHostRedirect, adminPageRequest} from '@/lib/admin/domains';
 import {GET as sso} from '@/app/api/admin/sso/[action]/route';
 let sql;
 const now=()=>new Date().toISOString();
@@ -46,6 +46,27 @@ async function approvePost(post){post=await studioAction('review',{id:post.id,re
 async function scheduledPost(){let post=await approvePost(await makePost());post=await studioAction('schedule',{id:post.id,revision:post.revision,scheduled_at:new Date(Date.now()+120_000).toISOString(),reason:'Approved campaign'},'publisher');sql.prepare('UPDATE app_social_posts SET scheduled_at=? WHERE id=?').run(new Date(Date.now()-60000).toISOString(),post.id);return socialPost(post.id);}
 
 describe('operational access and real SQL',()=>{
+ it('only lets the owner grant, review and revoke a role by existing email',async()=>{
+  const grant={email:' Other@Example.test ',role:'viewer',active:true,reason:'Review usage'};
+  await expect(operate('role',grant,'operator')).rejects.toMatchObject({status:403});
+  await operate('role',grant,'owner');
+  const result=await readOperations('access',adminFilters(new URLSearchParams('q=other')));
+  expect(result.rows).toContainEqual(expect.objectContaining({email:'other@example.test',user_id:'other',role:'viewer',active:1}));
+  state.user={id:'other',email:'other@example.test'};
+  await expect(requireAdmin(new Request('https://abscissa.dev'))).resolves.toMatchObject({id:'other'});
+  await expect(requireAdmin(new Request('https://abscissa.dev'),'access:write')).rejects.toMatchObject({status:403});
+  await operate('role',{...grant,active:false},'owner');
+  await expect(requireAdmin(new Request('https://abscissa.dev'))).rejects.toMatchObject({status:403});
+ });
+ it('does not grant ownership or silently authorize an ambiguous or unknown email',async()=>{
+  const grant={email:'other@example.test',role:'editor',active:true,reason:'Content updates'};
+  for(const patch of [{role:'owner'},{email:'owner@example.test'},{email:'missing@example.test'},{user_id:'viewer'},{active:'false'}]){
+   await expect(operate('role',{...grant,...patch},'owner')).rejects.toThrow();
+  }
+  sql.prepare('UPDATE app_users SET email=? WHERE id=?').run('OTHER@example.test','viewer');
+  await expect(operate('role',grant,'owner')).rejects.toThrow();
+  expect(sql.prepare("SELECT COUNT(*) AS n FROM app_admin_members WHERE user_id='other'").get().n).toBe(0);
+ });
  it('separates content, publishing, operations and owner-only access',async()=>{
   expect(canAdmin('editor','publishing:review')).toBe(false);expect(canAdmin('publisher','operations:write')).toBe(false);expect(canAdmin('administrator','access:write')).toBe(false);
   state.user={id:'viewer'};await expect(requireAdmin(new Request('https://abscissa.dev'),'operations:read')).rejects.toMatchObject({status:403});
@@ -142,14 +163,50 @@ describe('reviewable company publishing',()=>{
 });
 
 describe('admin hostname and single-use sign-in',()=>{
+ it('gives signed-out and unauthorized visitors distinct recovery screens without exposing the challenge',async()=>{
+  const url='https://abscissa.dev/api/admin/sso/start?challenge='+'c'.repeat(64);
+  for(const [user,reason,status] of [[null,'expired',401],[{id:'other'},'denied',403]]) {
+   state.user=user;
+   const start=accept=>sso(new Request(url,{headers:{accept}}),{params:Promise.resolve({action:'start'})});
+   const result=await start('text/html');
+   expect(result.headers.get('location')).toBe('https://abscissa.dev/account?admin='+reason);
+   expect(result.headers.get('cache-control')).toContain('no-store');
+   expect((await start('application/json')).status).toBe(status);
+   expect(sql.prepare('SELECT count(*) AS n FROM app_admin_sso_tickets').get().n).toBe(0);
+  }
+ });
+ it('distinguishes storage failures from permission denials',async()=>{
+  sql.exec('DROP TABLE app_admin_sso_tickets');
+  const response=await sso(request('abscissa.dev','/api/admin/sso/start?challenge='+'c'.repeat(64)),{params:Promise.resolve({action:'start'})});
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({error:'Admin sign-in is temporarily unavailable.'});
+ });
+ it('recognizes two explicitly configured owners without granting access by email alone',async()=>{
+  state.env.ABSCISSA_ADMIN_USER_IDS='github:100, google:200';
+  for (const id of ['github:100','google:200','other']){
+   state.user={id,email:'same@example.test'};
+   const check=requireAdmin(request('abscissa.dev','/admin'),'access:write');
+   if(id==='other') await expect(check).rejects.toMatchObject({status:403});
+   else await expect(check).resolves.toMatchObject({id});
+  }
+ });
  it('routes only the admin host and does not expand cookie scope',()=>{
-  expect(adminHostRedirect(request('admin.abscissa.dev','/')).pathname).toBe('/admin');expect(adminHostRedirect(request('admin.abscissa.dev','/pricing')).hostname).toBe('abscissa.dev');expect(adminHostRedirect(request('admin.abscissa.dev','/api/admin/operations/jobs'))).toBeNull();expect(adminHostRedirect(request('abscissa.dev','/'))).toBeNull();
+  const root = request('admin.abscissa.dev','/');
+  expect(adminHostRedirect(root)).toBeNull();
+  expect(adminPageRequest(root).url).toBe('https://admin.abscissa.dev/admin');
+  expect(adminHostRedirect(request('abscissa.dev','/admin')).href).toBe('https://admin.abscissa.dev/');
+  expect(adminHostRedirect(request('admin.abscissa.dev','/admin/operations/access')).href).toBe('https://admin.abscissa.dev/operations/access');
+  expect(adminHostRedirect(request('testui.abscissa.dev','/admin'))).toBeNull();
+  const roles = request('admin.abscissa.dev','/operations/access?page=2');
+  expect(adminPageRequest(roles).url).toBe('https://admin.abscissa.dev/admin/operations/access?page=2');
+  expect(adminPageRequest(request('admin.abscissa.dev','/api/admin/operations/jobs')).url).toBe('https://admin.abscissa.dev/api/admin/operations/jobs');
+  expect(adminHostRedirect(request('admin.abscissa.dev','/pricing')).hostname).toBe('abscissa.dev');expect(adminHostRedirect(request('admin.abscissa.dev','/api/admin/operations/jobs'))).toBeNull();expect(adminHostRedirect(request('abscissa.dev','/'))).toBeNull();
  });
  it('binds a one-time ticket to the initiating browser and prevents replay',async()=>{
   const nonce='local-browser-nonce',challenge=createHash('sha256').update(nonce).digest('hex');
   const started=await sso(request('abscissa.dev','/api/admin/sso/start?challenge='+challenge),{params:Promise.resolve({action:'start'})});expect(started.status).toBe(307);const finishUrl=started.headers.get('location');
   const callback=()=>new Request(finishUrl,{headers:{host:'admin.abscissa.dev',cookie:'gr_admin_sso='+nonce}});
-  const finished=await sso(callback(),{params:Promise.resolve({action:'finish'})});expect(finished.status).toBe(307);expect(finished.headers.get('set-cookie')).toContain('HttpOnly');expect(finished.headers.get('set-cookie')).not.toContain('Domain=');
+  const finished=await sso(callback(),{params:Promise.resolve({action:'finish'})});expect(finished.status).toBe(307);expect(finished.headers.get('location')).toBe('https://admin.abscissa.dev/');expect(finished.headers.get('set-cookie')).toContain('HttpOnly');expect(finished.headers.get('set-cookie')).not.toContain('Domain=');
   expect((await sso(callback(),{params:Promise.resolve({action:'finish'})})).status).toBe(403);
  });
 });

@@ -15,8 +15,10 @@
   "triggers": {
     "crons": ["*/5 * * * *", "23 */6 * * *"]
   },
+  // The existing production Worker owns ABSCISSA_ADMIN_USER_IDS.
+  // Never replace its owner list with an account ID from the public repository.
+  "keep_vars": true,
   "vars": {
-    "ABSCISSA_ADMIN_USER_IDS": "github:167765989",
     "ABSCISSA_ANALYTICS_ENABLED": "true",
     "GITHUB_OAUTH_CLIENT_ID": "Ov23liWQ5kElxVniE4tx",
     "GOOGLE_OAUTH_CLIENT_ID": "539877495650-9nrcag73os1umpgdi03lc2j4f9qien4s.apps.googleusercontent.com",

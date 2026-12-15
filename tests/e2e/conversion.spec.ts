@@ -76,9 +76,11 @@ test("a guest Deep Scan follows the exact release through completion to its repo
   await page.goto("/extensions/e2e.guest-scan");
   await page.getByRole("button", { name: /Try 5 free scans/i }).click();
 
-  await expect(page).toHaveURL(new RegExp(`${reportPath.replaceAll("/", "\\/")}$`), { timeout: 30_000 });
-  // The client router requests RSC; reload to exercise the mocked document handoff.
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Guest Analysis Report" })).toBeVisible();
+  await expect(page).toHaveURL(
+    url => url.pathname === "/account" && url.searchParams.get("next") === reportPath,
+    { timeout: 30_000 },
+  );
+  await expect(page.getByRole("heading", { name: "Sign in to GuardRails" })).toBeVisible();
+  await expect(page.locator("#report-evidence")).toHaveCount(0);
   expect(submittedPayload).toEqual({ extension_id: "e2e.guest-scan", version: "1.0.0", force: false });
 });

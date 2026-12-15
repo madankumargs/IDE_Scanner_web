@@ -3,9 +3,8 @@ import SolutionPage from "../SolutionPage";
 import { solutions } from "../data";
 
 export const metadata: Metadata = {
-  title: "For security teams",
-  description:
-    "Prioritize review with capabilities and findings while preserving coverage gaps, exact artifact identities, and the limits of each conclusion.",
+  title: "Extension review for security teams",
+  description: solutions.security.intro,
   alternates: { canonical: "/solutions/security-teams" },
 };
 

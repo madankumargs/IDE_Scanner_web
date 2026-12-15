@@ -35,14 +35,8 @@ export default async function StatusPage() {
             <Radio />
             Live product status
           </span>
-          <h1>
-            Operational truth,<em> without the green-wash.</em>
-          </h1>
-          <p>
-            Current service checks come from registry refreshes, Deep Scan
-            runner health, canonical scan outcomes, notification delivery, and
-            database reachability.
-          </p>
+          <h1>GuardRails service status</h1>
+          <p>Check registry refreshes, extension scans, notifications and database availability.</p>
         </div>
         <aside className={styles[status.overall]}>
           <StateIcon state={status.overall} />

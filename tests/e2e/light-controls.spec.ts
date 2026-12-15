@@ -116,7 +116,7 @@ test("shared feedback and consent controls expose readable focused states", asyn
   await feedback.focus();
   await expect(feedback).toBeFocused();
   await feedback.click();
-  await expect(page.getByRole("dialog", { name: /make the next decision clearer/i })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /send feedback/i })).toBeVisible();
   await page.getByRole("button", { name: "Close feedback" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 

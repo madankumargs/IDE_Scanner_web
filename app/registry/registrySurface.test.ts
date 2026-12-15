@@ -9,13 +9,13 @@ const css = fs.readFileSync(path.join(root,"app/registry/registry.module.css"),"
 
 describe("Extension Registry product surface",()=>{
   it("frames registry search around identity and exact releases",()=>{
-    expect(page).toContain("Know what runs");
-    expect(page).toContain("Results separate exact matches from similar names.");
-    expect(page).toContain("Version-specific");
-    expect(page).toContain("A decision never silently follows an extension update.");
+    expect(page).toContain("Find an extension");
+    expect(page).toContain("Check the publisher when names are similar.");
+    expect(page).not.toContain("artifact_sha256.slice");
+    expect(page).toContain("Each report covers one version. Check again after an update.");
   });
   it("separates the age of published reports from service status",()=>{
-    for(const label of ["Public intelligence","Exact artifacts","Needs attention","Last published analysis"]) expect(page).toContain(label);
+    for(const label of ["Extensions","Versions checked","Needs attention","Last published analysis"]) expect(page).toContain(label);
     expect(page).toContain("Age of the newest report shown here.");
     expect(page).toContain("Check service status");
   });
@@ -32,7 +32,7 @@ describe("Extension Registry product surface",()=>{
     expect(page).toContain("initialSeverity");
   });
   it("keeps exact release, scan date, coverage, and action on every card",()=>{
-    for(const copy of ["Exact release","Analyzed ","evidence coverage","Open security profile"]) expect(inventory).toContain(copy);
+    for(const copy of ["Version","Analyzed ","scan coverage","View extension"]) expect(inventory).toContain(copy);
   });
   it("uses scoped responsive styles",()=>{
     expect(page).toContain("registry.module.css");

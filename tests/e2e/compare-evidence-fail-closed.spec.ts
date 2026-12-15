@@ -57,9 +57,9 @@ test("an unavailable pinned scan links to the version summary, not another exact
   const result = page.locator(".comparisonResult");
   await expect(result.getByText("Not comparable yet")).toBeVisible();
   const baseline = result.locator(".releaseCard").filter({ hasText: "Baseline" });
-  await expect(baseline.getByRole("link", { name: "Open exact evidence" })).toHaveAttribute("href", "/extensions/example.verified/versions/2.0.0/scans/available-baseline");
+  await expect(baseline.getByRole("link", { name: "Open scan report" })).toHaveAttribute("href", "/extensions/example.verified/versions/2.0.0/scans/available-baseline");
   const target = result.locator(".releaseCard").filter({ hasText: "Decision release" });
   await expect(target.getByText("SCAN EVIDENCE UNAVAILABLE")).toBeVisible();
   await expect(target.getByRole("link", { name: "Open version summary" })).toHaveAttribute("href", "/extensions/example.verified/versions/3.0.0");
-  await expect(target.getByRole("link", { name: "Open exact evidence" })).toHaveCount(0);
+  await expect(target.getByRole("link", { name: "Open scan report" })).toHaveCount(0);
 });

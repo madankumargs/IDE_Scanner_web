@@ -1,3 +1,4 @@
+import { adminPageLink } from "@/lib/admin/domains";
 import Link from "next/link";
 import { getPublicInventory } from "@/lib/productData";
 import sitemap from "@/app/sitemap";
@@ -19,7 +20,7 @@ export default async function SearchVisibility() {
         <li><a href="https://search.google.com/search-console?resource_id=sc-domain%3Aabscissa.dev">Open the Abscissa Search Console property</a></li>
         <li><a href="https://abscissa.dev/sitemap.xml">View the public sitemap</a></li>
         <li><a href="https://analytics.google.com/analytics/web/">Open Google Analytics</a></li>
-        <li><Link href="/admin/operations/funnel">Review the GuardRails conversion funnel</Link></li>
+        <li><Link href={adminPageLink("operations/funnel")}>Review the GuardRails conversion funnel</Link></li>
       </ul>
       <p>Google indexing, queries and clicks are available in Search Console. This dashboard reads the GuardRails publication and sitemap.</p>
     </section>

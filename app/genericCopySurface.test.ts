@@ -82,9 +82,10 @@ describe("site copy audit", () => {
 
   it("keeps the role pages tied to release evidence and a concrete workflow", () => {
     const solution = read("./solutions/SolutionPage.tsx");
-    expect(solution).toContain("Evidence for this role");
-    expect(solution).toContain("The release question stays visible.");
-    expect(solution).toContain("Open the workflow");
-    expect(read("./solutions/data.ts")).toContain("Model requests for files");
+    expect(solution).toContain("solution.steps.map");
+    expect(solution).toContain("solution.outcomes.map");
+    expect(solution).toContain("href={solution.href}");
+    expect(solution).toContain("{solution.cta}");
+    expect(read("./solutions/data.ts")).toContain("does not enforce permissions on your machine");
   });
 });

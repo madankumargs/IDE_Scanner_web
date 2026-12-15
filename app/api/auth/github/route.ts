@@ -1,3 +1,4 @@
+import { githubRequestUrl } from "@/lib/stagingAccess";
 import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { runtimeEnv } from "@/lib/runtimeEnv";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const clientId = runtimeEnv("GITHUB_OAUTH_CLIENT_ID");
   if (!clientId) return NextResponse.json({ error: "GitHub sign-in is not configured." }, { status: 503 });
-  const url = new URL(request.url);
+  const url = githubRequestUrl(request, runtimeEnv("STAGING_REVISION"));
   const state = randomBytes(24).toString("base64url");
   const callback = `${url.origin}/api/auth/callback/github`;
   const authorize = new URL("https://github.com/login/oauth/authorize");

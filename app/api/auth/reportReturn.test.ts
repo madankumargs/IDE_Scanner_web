@@ -9,6 +9,10 @@ import { GET as callback } from "@/app/auth/callback/route";
 
 const mocks = vi.hoisted(() => ({ send: vi.fn(), row: {} as Record<string, unknown> }));
 vi.mock("@/lib/runtimeEnv", () => ({ runtimeEnv: () => "test" }));
+vi.mock("@/lib/stagingAccess", () => ({
+  githubRequestUrl: (request: Request) => new URL(request.url),
+  allowedStagingUser: () => true,
+}));
 vi.mock("@/lib/cloudflareEmail", () => ({ sendAuthLink: mocks.send }));
 vi.mock("@/lib/supabaseServer", () => ({ serverDb: async () => ({
   auth: { exchangeCodeForSession: async () => ({ error: null }), verifyOtp: async () => ({ error: null }) },

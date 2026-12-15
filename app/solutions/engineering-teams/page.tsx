@@ -3,9 +3,8 @@ import SolutionPage from "../SolutionPage";
 import { solutions } from "../data";
 
 export const metadata: Metadata = {
-  title: "For engineering teams",
-  description:
-    "Give every meaningful release change an owner, due date, rationale, notification path, and exportable audit record.",
+  title: "Extension update reviews for engineering teams",
+  description: solutions.teams.intro,
   alternates: { canonical: "/solutions/engineering-teams" },
 };
 

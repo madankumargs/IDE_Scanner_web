@@ -9,10 +9,10 @@ const styles = readFileSync(
 
 describe("research index surface", () => {
   it("states the editorial evidence boundary", () => {
-    expect(page).toContain("decisions you can defend");
-    expect(page).toContain("Exact artifact before reputation");
-    expect(page).toContain("Evidence before interpretation");
-    expect(page).toContain("Limitations beside every conclusion");
+    expect(page).toContain("case studies.");
+    expect(page).toContain("We check the published version");
+    expect(page).toContain("We separate findings from assumptions");
+    expect(page).toContain("We explain gaps in coverage");
   });
 
   it("links research to reproducible benchmark evidence", () => {

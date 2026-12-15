@@ -1,3 +1,4 @@
+import { adminPageLink } from "@/lib/admin/domains";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowDownToLine, Database } from "lucide-react";
@@ -17,7 +18,7 @@ export default async function AdminPage({ params, searchParams }: Props) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(await searchParams)) if (typeof value === "string") query.set(key, value);
   const filters = adminFilters(query); query.set("from", filters.from); query.set("to", filters.to); query.set("q", filters.q); query.set("page", String(filters.page));
-  const url = `/admin/${key}`;
+  const url = adminPageLink(key);
   const pageLink = (page: number) => { const next = new URLSearchParams(query); next.set("page", String(page)); return `${url}?${next}`; };
   let data: AdminData | null = null; let error = "";
   try { data = await readAdminData(key, filters); } catch (failure) { error = key === "engagements/newsletter" && failure instanceof Error ? failure.message : "Data is unavailable. Check that the admin migration has been applied to ABSCISSA_SCAN_DATA and the service bindings are configured."; }

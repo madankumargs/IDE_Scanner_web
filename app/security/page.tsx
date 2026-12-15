@@ -16,7 +16,7 @@ import styles from "../trust.module.css";
 export const metadata: Metadata = {
   title: "Security",
   description:
-    "Managed Deep Scan combines exact-artifact static analysis with bounded Bubblewrap runtime evidence, and workspace delivery targets stay encrypted.",
+    "Learn how GuardRails isolates extension scans, handles reports and protects team notifications.",
   alternates: { canonical: "/security" },
 };
 
@@ -30,8 +30,8 @@ const controls = [
   {
     icon: Fingerprint,
     label: "Evidence",
-    title: "Every result keeps its identity",
-    text: "Reports preserve extension ID, version, artifact SHA-256, scanner build, ruleset, coverage, and limitations so a newer result cannot silently replace the reviewed evidence.",
+    title: "Reports are tied to a version",
+    text: "Each report records the package, version and checks performed. You can reopen the result you reviewed after a new version ships.",
   },
   {
     icon: KeyRound,
@@ -67,16 +67,8 @@ export default function SecurityPage() {
           <span className={styles.eyebrow}>
             <ShieldCheck /> GuardRails security
           </span>
-          <h1>
-            Security claims need
-            <br />
-            <em>visible boundaries.</em>
-          </h1>
-          <p>
-            GuardRails analyzes privileged developer tooling. This page records
-            the boundaries a reviewer needs to check: what runs, what is
-            retained, and where an analysis result stops being a guarantee.
-          </p>
+          <h1>How GuardRails <em>handles extensions.</em></h1>
+          <p>See where scans run, how we protect workspace data and what a report can tell you.</p>
           <div className={styles.actions}>
             <Link href="/settings">
               Read analysis boundaries <ArrowRight />

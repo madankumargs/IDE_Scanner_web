@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import AuthorityLanding from "@/app/home/AuthorityLanding";
 
 const title = "VS Code Extension Security | GuardRails by Abscissa";
-const description = "Check what a VS Code extension release can access. Inspect package evidence, compare versions, and record team approvals with GuardRails.";
+const description = "Check what a VS Code extension release can access before you install it. Search Marketplace and Open VSX reports, compare versions and track updates.";
 const canonicalUrl = "https://abscissa.dev/";
 
 export const metadata: Metadata = {

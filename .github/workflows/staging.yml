@@ -1,0 +1,66 @@
+name: Deploy and verify staging
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: abscissa-staging
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment:
+      name: staging
+      url: https://testui.abscissa.dev
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Run CI before touching Cloudflare
+        run: |
+          npm run lint
+          npx tsc --noEmit
+          npm test
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Prepare isolated Worker
+        env:
+          STAGING_REGISTRY_ID: ${{ vars.STAGING_REGISTRY_ID }}
+          STAGING_SCAN_DATA_ID: ${{ vars.STAGING_SCAN_DATA_ID }}
+          STAGING_ADMIN_USER_IDS: ${{ vars.STAGING_ADMIN_USER_IDS }}
+          STAGING_GITHUB_CLIENT_ID: ${{ vars.STAGING_GITHUB_CLIENT_ID }}
+        run: node scripts/staging-config.mjs
+      - name: Build the test site and admin dashboard
+        env:
+          NEXT_PUBLIC_SITE_URL: https://testui.abscissa.dev
+          CLOUDFLARE_BUILD: "1"
+        run: |
+          npx opennextjs-cloudflare build --config wrangler.staging.json
+          printf '%s\n' 'registry-snapshot.json' > .open-next/assets/.assetsignore
+          npx wrangler deploy --dry-run --config wrangler.staging.json
+      - name: Deploy only the existing staging Worker
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          STAGING_OAUTH_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
+        run: |
+          test -n "$STAGING_OAUTH_SECRET" && test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$CLOUDFLARE_API_TOKEN" || exit 1
+          umask 077
+          secret_file=$(mktemp --suffix=.json)
+          trap 'rm -f "$secret_file"' EXIT
+          node -e 'process.stdout.write(JSON.stringify({GITHUB_OAUTH_CLIENT_SECRET:process.env.STAGING_OAUTH_SECRET}))' > "$secret_file"
+          unset STAGING_OAUTH_SECRET
+          npx wrangler deploy --config wrangler.staging.json --secrets-file "$secret_file"
+      - name: Check private staging, GitHub redirect and indexing
+        env:
+          STAGING_GITHUB_CLIENT_ID: ${{ vars.STAGING_GITHUB_CLIENT_ID }}
+        run: node scripts/verify-staging.mjs

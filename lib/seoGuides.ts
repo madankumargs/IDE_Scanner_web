@@ -4,12 +4,12 @@ export const seoGuides: SeoGuide[] = [
   {
     "slug": "check-vscode-extension-safety",
     "title": "How to check if a VS Code extension is safe",
-    "description": "Check publisher identity, exact versions, package evidence, and update changes before installing a VS Code extension. Use this practical review checklist.",
+    "description": "Check who published a VS Code extension, what it can access and what changed in the version you want to install.",
     "action": "/registry",
     "actionLabel": "Check an extension in the registry",
     "sections": [
       [
-        "Start with the exact extension and release",
+        "Confirm the publisher and version",
         [
           "Record the publisher.extension identifier, version, source marketplace, and download location. Display names and icons are easy to imitate. Follow the publisher link from the original project website and compare identifiers before installing.",
           "A review of version 1.2.0 does not approve 1.3.0. Keep the version and, when available, the package SHA-256 with the review so another person can reproduce the decision."
@@ -30,9 +30,9 @@ export const seoGuides: SeoGuide[] = [
         ]
       ],
       [
-        "Read evidence rather than only a score",
+        "Check what the scanner found and missed",
         [
-          "In GuardRails, look up the exact release in the Extension Registry and inspect artifact identity, analysis coverage, capabilities, and the evidence behind the result. If the release has not been analyzed, do not substitute another version as approval.",
+          "Find your version in the Extension Registry. Check which parts of the extension were scanned and what the report says it can access. If the release has not been analyzed, do not substitute another version as approval.",
           "An instructive case is the Red Hat Fabric8 Analytics false positive documented in our research library: a dependency advisory matched an npm security placeholder. Verification changed the conclusion. A severe label needs package and version context before it becomes an accusation."
         ]
       ],
@@ -64,7 +64,7 @@ export const seoGuides: SeoGuide[] = [
   {
     "slug": "scan-vsix-file",
     "title": "How to scan a VSIX file before installation",
-    "description": "Review a downloaded VSIX file before installing it: preserve its hash, inspect package contents, assess scanner evidence, and record the exact release.",
+    "description": "Check where a VSIX file came from, inspect its contents and decide whether to install it.",
     "action": "/vsix-audit",
     "actionLabel": "Compare local VSIX inspection options",
     "sections": [
@@ -83,7 +83,7 @@ export const seoGuides: SeoGuide[] = [
         ]
       ],
       [
-        "Choose the scanner for the artifact you have",
+        "Choose a check for your file or marketplace listing",
         [
           "For independent local inspection of a downloaded VSIX, evaluate vsix-audit and its documented installation and usage. Follow the tool maintainer\u2019s current instructions rather than guessing command flags.",
           "For a published extension, GuardRails provides exact-release evidence in the registry. Confirm that the analyzed artifact and source match your file. The GuardRails CLI is a separate path for inspecting installed extensions locally; its coverage should not be assumed identical to a downloaded-file scanner."
@@ -118,7 +118,7 @@ export const seoGuides: SeoGuide[] = [
   {
     "slug": "vscode-extension-allowlist",
     "title": "VS Code extension allowlist: a team review workflow",
-    "description": "Build a VS Code extension allowlist with an inventory, exact-release reviews, approval records, update checks, and centrally managed extension policies.",
+    "description": "List the extensions your team uses, review each version and roll out an allowlist in stages.",
     "action": "/solutions/security-teams",
     "actionLabel": "Explore extension review for security teams",
     "sections": [

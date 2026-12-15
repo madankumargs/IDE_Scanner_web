@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 
 const surfaces = [
-  ["/", /See what changed before it runs/i],
-  ["/registry", /Know what runs\s+in your editor/i],
-  ["/analyze", /Start with what\s+you actually have/i],
+  ["/", /Check extensions before you install/i],
+  ["/registry", /Find an extension\s+security report/i],
+  ["/analyze", /What do you want to check/i],
   ["/cli", /Audit every VS Code-based editor on your machine/i],
-  ["/workspace", /Keep every release decision beside its evidence/i],
+  ["/workspace", /Review updates with your team/i],
   ["/monitor", /Approve once\.\s*Return only when it changes/i],
-  ["/account", /Know what changed\.\s*Keep the decision/i],
-  ["/benchmark", /A benchmark that shows what it cannot prove/i],
+  ["/account", /Sign in to GuardRails/i],
+  ["/benchmark", /Extension scanner benchmark/i],
 ] as const;
 
 for (const [path, heading] of surfaces) {
@@ -46,7 +46,7 @@ test("Registry search is the primary public route", async ({ page }) => {
 
 test("Workspace explains the team decision outcome before sign-in", async ({ page }) => {
   await page.goto("/workspace");
-  await expect(page.locator("h1")).toHaveText(/Keep every release decision beside its evidence/);
+  await expect(page.locator("h1")).toHaveText(/Review updates with your team/);
   await expect(page.getByText("Cline", { exact: false }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: /Create your workspace/i })).toHaveAttribute("href", "/account?next=/workspace");
   await expect(page.getByRole("link", { name: "Browse public reports" })).toHaveAttribute("href", "/registry");
