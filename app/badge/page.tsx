@@ -20,15 +20,8 @@ export default function BadgePage() {
         <span className={styles.eyebrow}>
           <BadgeCheck /> Publisher trust badge
         </span>
-        <h1>
-          Show what your release <em>actually is.</em>
-        </h1>
-        <p>
-          The badge is pinned to an exact analyzed release — version and SHA-256
-          — not to your extension in general. When a new release has not been
-          analyzed yet, the badge says so instead of quietly inheriting the old
-          verdict.
-        </p>
+        <h1>Add a scan badge <em>to your extension.</em></h1>
+          <p>Show the result for one version in your README. An update gets its own result after we scan it.</p>
       </section>
 
       <section className={styles.builder}>

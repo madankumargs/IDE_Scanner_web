@@ -22,12 +22,8 @@ export default function AboutPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(aboutJsonLd) }} />
       <header>
         <span>About GuardRails by Abscissa</span>
-        <h1>VS Code extension security built around exact evidence.</h1>
-        <p>
-          GuardRails is Abscissa&apos;s independent security product for evaluating
-          published VS Code extension packages before installation and following
-          their published releases afterward.
-        </p>
+        <h1>About GuardRails</h1>
+          <p>Abscissa builds GuardRails to help developers check VS Code extensions and spot changes in new versions.</p>
       </header>
       <section className="trustInfoGrid">
         <article>

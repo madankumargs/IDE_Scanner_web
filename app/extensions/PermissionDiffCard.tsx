@@ -122,13 +122,13 @@ function PermissionDiffContent({
   const added = summarize(capabilities?.added || []);
   const removed = summarize(capabilities?.removed || []);
   return (
-    <section className={`${styles.diff} ${compact ? styles.compact : ""}`}>
+    <section data-ui-controls className={`${styles.diff} ${compact ? styles.compact : ""}`}>
       <header>
         <div>
           <span>
-            <GitCompareArrows /> Permission Diff
+            <GitCompareArrows /> Version comparison
           </span>
-          <h3>Compare analyzed release capabilities.</h3>
+          <h3>Permission changes</h3>
         </div>
         {candidates.length ? (
           <label>
@@ -151,7 +151,7 @@ function PermissionDiffContent({
         ) : null}
       </header>
       {state === "loading" ? (
-        <p className={styles.state}>Comparing exact analyzed releases…</p>
+        <p className={styles.state}>Comparing versions…</p>
       ) : null}
       {state === "error" ? (
         <p className={styles.state}>
@@ -160,7 +160,7 @@ function PermissionDiffContent({
       ) : null}
       {state === "ready" && !baseline ? (
         <p className={styles.state}>
-          A Permission Diff appears after two releases complete analysis.
+          Check two versions to see which permissions changed.
         </p>
       ) : null}
       {state === "ready" && result?.comparable === false ? (
@@ -171,7 +171,7 @@ function PermissionDiffContent({
       ) : null}
       {state === "ready" && result?.comparable ? (
         <>
-        {!result.attribution?.evidence_changes ? <p className={styles.state}>Scanner provenance is missing or differs. Treat capability differences as review context; release attribution is unavailable.</p> : null}
+        {!result.attribution?.evidence_changes ? <p className={styles.state}>The scans may use different methods. We can’t confirm which changes came from this update.</p> : null}
         <div className={styles.changeGrid}>
           <article className={added.length ? styles.changed : ""}>
             <span>
@@ -185,15 +185,15 @@ function PermissionDiffContent({
             <p>
               {added.length
                 ? added.join(" · ")
-                : "The current analysis did not add a normalized access category."}
+                : "The scan found no new types of access."}
             </p>
           </article>
           <article>
-            <span>Categories absent from the target analysis</span>
+            <span>Previously observed</span>
             <strong>
               {removed.length
                 ? `${removed.length} categories not observed`
-                : "No observed category missing"}
+                : "All categories still observed"}
             </strong>
             <p>
               {removed.length
@@ -214,7 +214,7 @@ function PermissionDiffContent({
             </strong>
             <p>
               {result.attribution?.note ||
-                "Artifact changes remain exact-version bound."}
+                "These results cover the two versions shown."}
             </p>
           </article>
         </div>

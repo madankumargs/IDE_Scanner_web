@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 const publicRoutes = [
-  ["/", /See what changed before it runs/i],
-  ["/registry", /Know what runs\s+in your editor/i],
-  ["/benchmark", /A benchmark that shows what it cannot prove/i],
+  ["/", /Check extensions before you install/i],
+  ["/registry", /Find an extension\s+security report/i],
+  ["/benchmark", /Extension scanner benchmark/i],
 ] as const;
 
 for (const [path, heading] of publicRoutes) {
@@ -63,8 +63,12 @@ test("homepage search metadata and public evidence are available without JavaScr
     await expect(page.getByRole("link", { name: "How the extension scanner works" })).toHaveAttribute("href", "/vscode-extension-security");
     const report = page.getByRole("complementary", { name: "Public extension report" });
     await expect(report.getByRole("link", { name: "Read the release report" })).toHaveAttribute("href", /^\/extensions\/[^/]+\/versions\/[^/]+\/scans\/[^/]+$/);
-    await report.getByText("Artifact details", { exact: true }).click();
-    await expect(report.getByText("Package SHA-256", { exact: true })).toBeVisible();
+    await expect(report.getByText("Package SHA-256")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Registry statistics" })).toBeVisible();
+    const search = page.getByRole("textbox", { name: "Find an extension" });
+    await search.fill("GitHub.copilot");
+    await page.getByRole("button", { name: "Find extension" }).click();
+    await expect(page).toHaveURL(/\/registry\?q=GitHub\.copilot/);
     const robots = await page.request.get("/robots.txt");
     expect(robots.ok()).toBe(true);
     expect(await robots.text()).toMatch(/User-Agent: \*\nAllow: \//i);
@@ -79,13 +83,13 @@ test("homepage search metadata and public evidence are available without JavaScr
 });
 
 for (const [width, height] of [[360, 800], [390, 844], [1440, 900]]) {
-  test(`homepage historical proof and exact protected report are distinct at ${width}px`, async ({ page }) => {
+  test(`homepage historical proof and exact public report are distinct at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/");
     await expect(page.getByRole("textbox", { name: "Find an extension" })).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("button", { name: "Find extension" })).toBeInViewport({ ratio: 1 });
     const art = page.locator("figure").filter({ has: page.getByText("Historical case study", { exact: false }) });
-    await expect(art.getByRole("img", { name: "Illustration of two layered extension packages" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /animation/ })).toBeVisible();
     await expect(art.getByText("18.94.0", { exact: true })).toBeVisible();
     await expect(art.getByText("Separate control", { exact: true })).toBeVisible();
     await expect(art.getByText("18.95.0", { exact: true })).toBeVisible();
@@ -103,11 +107,8 @@ for (const [width, height] of [[360, 800], [390, 844], [1440, 900]]) {
     const reportHref = await report.getAttribute("href");
     await expect(reportPanel.getByRole("heading")).toBeVisible();
     await report.click();
-    await expect(page).toHaveURL(url =>
-      url.pathname === "/account" && url.searchParams.get("next") === reportHref
-    );
-    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
-    await expect(page.locator("#report-evidence")).toHaveCount(0);
+    await expect(page).toHaveURL(new URL(reportHref!, page.url()).href);
+    await expect(page.getByRole("region", { name: "Security outcome" })).toBeVisible();
     await page.goto("/");
     await caseLink.click();
     await expect(page).toHaveURL(/\/research\/nx-console-18-95-0$/);

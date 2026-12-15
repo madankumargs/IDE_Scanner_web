@@ -1,5 +1,5 @@
 import { publishScheduledPosts } from "./lib/admin/publishingWorker";
-import { adminHostRedirect, ADMIN_HOST } from "./lib/admin/domains";
+import { adminHostRedirect, adminPageRequest, ADMIN_HOST } from "./lib/admin/domains";
 import { evaluateAdminHealth } from "./lib/admin/healthWorker";
 // OpenNext generates this module during `cf:build`; it is intentionally not
 // checked into source control. Keep the wrapper typed below without making
@@ -119,7 +119,7 @@ const worker = {
   ): Promise<Response> {
     const adminRedirect = adminHostRedirect(request);
     if (adminRedirect) return Response.redirect(adminRedirect, 302);
-    if (new URL(request.url).hostname === ADMIN_HOST) return nextWorker.fetch(request, env, ctx);
+    if (new URL(request.url).hostname === ADMIN_HOST) return nextWorker.fetch(adminPageRequest(request), env, ctx);
     if (isRscPrefetch(request)) {
       return new Response(null, {
         status: 204,

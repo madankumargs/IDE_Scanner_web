@@ -50,7 +50,7 @@ export default function AnalyzePage() {
       saveImportedReport(bundle);
       setMessage({
         tone: "success",
-        text: "Report verified. Opening its exact evidence…",
+        text: "Opening your report…",
       });
       router.push(`/reports/${encodeURIComponent(bundle.id)}`);
     } catch (cause) {
@@ -69,18 +69,10 @@ export default function AnalyzePage() {
     <main className={styles.page}>
       <section className={styles.hero}>
         <span className={styles.eyebrow}>
-          <ShieldCheck /> Choose the evidence boundary
+          <ShieldCheck /> Extension checks
         </span>
-        <h1>
-          Start with what{" "}
-          <br />
-          <em>you actually have.</em>
-        </h1>
-        <p>
-          A published extension, an installed editor, and a portable report need
-          different workflows. GuardRails keeps those boundaries explicit
-          instead of pretending a browser can inspect everything.
-        </p>
+        <h1>What do you want to check?</h1>
+          <p>Find an extension in the registry, check the ones installed in your editor or open a saved report.</p>
       </section>
 
       <section className={styles.paths} aria-label="Analysis options">

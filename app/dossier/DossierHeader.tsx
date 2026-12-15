@@ -1,14 +1,23 @@
-import ExtensionIdentity from "@/app/ExtensionIdentity";
+import { reportAction } from "./reportAction";
+import ReleaseIdentity from "@/app/extensions/ReleaseIdentity";
+import ui from "@/app/extensions/release.module.css";
+import { reportSummary } from "@/app/registry/reportSummary";
 import ReportActions from "@/app/ReportActions";
 import Link from "next/link";
-import { ArrowDown, CircleHelp, Info, ShieldCheck, ShieldX, TriangleAlert } from "lucide-react";
+import { ArrowDown, Info } from "lucide-react";
 import { useId, useState } from "react";
 import type { ReportVerdict } from "@/lib/reportVerdict";
 import type { ExtensionDossierData } from "@/lib/reportContract";
 import { marketplaceLabel } from "./marketplaceLabel";
 import styles from "./dossierHeader.module.css";
 
-type Props = { highlight?: string; onInspect?: () => void; fileCount: number } & Pick<ExtensionDossierData, "id" | "version" | "extension" | "scan"> & { verdict: ReportVerdict };
+type Props = Pick<ExtensionDossierData, "id" | "version" | "extension" | "scan"> & {
+  actionableCount?: number;
+  capabilityCount?: number;
+  fileCount: number;
+  verdict: ReportVerdict;
+  onInspect?: () => void;
+};
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -37,9 +46,7 @@ function CoverageHint({ fileCount, scan, verdict }: Pick<Props, "fileCount" | "s
     }
   }
   const providers = [...completed].filter(name => !excluded.has(name)).map(name => name.replaceAll("_", " "));
-  return <div className={styles.coverage} onMouseEnter={() => setOpen(true)}
-    onMouseLeave={() => setOpen(false)} onBlur={() => setOpen(false)}
-    onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}>
+  return <div className={styles.coverage} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} onBlur={() => setOpen(false)} onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}>
     <button type="button" aria-describedby={id} onFocus={() => setOpen(true)} onClick={() => setOpen(true)}>
       Executable files · {verdict.coverageText} <Info size={13} aria-hidden="true" /><br />
       Required analyzers · {verdict.analyzerStatus}
@@ -51,33 +58,46 @@ function CoverageHint({ fileCount, scan, verdict }: Pick<Props, "fileCount" | "s
   </div>;
 }
 
-export default function DossierHeader({ highlight, onInspect, id, version, extension, scan, verdict, fileCount }: Props) {
-  const { decision, reason } = verdict;
-  const VerdictIcon = { allow: ShieldCheck, review: TriangleAlert, block: ShieldX, incomplete: CircleHelp }[decision];
-  const registry = marketplaceLabel(verdict.registry) || "Registry not reported";
-  const nextTask = {
-    allow: "Monitor this release", review: onInspect ? "Review strongest finding" : "Review findings",
-    block: "Inspect blocking evidence", incomplete: "View analysis gaps",
-  }[decision];
-  const target = decision === "allow" ? "#report-workflow" : decision === "incomplete" ? "#coverage" : "#alerts";
-  const explanation = highlight && verdict.complete && (decision === "review" || decision === "block")
-    ? (decision === "block" ? "Block this release. " : "Review before installing. ") + highlight
-    : reason;
-  return <header className={`dossierMast ${styles.header}`}>
-    <section className="dossierIdentityPanel">
-      <ExtensionIdentity size="lg" eyebrow="Extension release report" id={id} version={version} name={extension.display_name} iconUrl={extension.icon_url} publisher={extension.publisher} verified={extension.publisher_verified} />
-      <h1 className="reportTitle">{extension.display_name || id} <span>{version}</span></h1>
-      <p className="dossierIdentityContext">{registry} · {extension.publisher || "Publisher not reported"}</p>
-    </section>
-    <section className={`dossierDecision ${decision} ${styles.outcome}`} aria-label="Security outcome" data-verdict={decision}>
-      <CoverageHint scan={scan} fileCount={fileCount} verdict={verdict} />
-      <strong><VerdictIcon size={21} aria-hidden="true" />{decision[0].toUpperCase() + decision.slice(1)}</strong>
-      <p>{explanation}</p>
-      <a className="button buttonDark" href={target} onClick={target === "#alerts" && onInspect ? event => { event.preventDefault(); onInspect(); } : undefined}>{nextTask} <ArrowDown size={15} aria-hidden="true" /></a>
-    </section>
-    <div className="reportHeaderActions">
-      <Link className="button buttonQuiet" href={`/compare?extension=${encodeURIComponent(id)}&to=${encodeURIComponent(version)}&toScanId=${encodeURIComponent(String(scan.id || ""))}`}>Compare releases</Link>
-      <ReportActions extensionId={id} version={version} scanId={scan.id} mode="utilities" />
-    </div>
-  </header>;
+export default function DossierHeader({
+  id,
+  version,
+  extension,
+  scan,
+  actionableCount = 0,
+  capabilityCount = 0,
+  fileCount,
+  verdict,
+  onInspect,
+}: Props) {
+  const decision = verdict.decision;
+  const action = reportAction({ decision, actionableCount, capabilityCount });
+  const label = decision[0].toUpperCase() + decision.slice(1);
+  return (
+    <header className={`${ui.cover} ${styles.header}`}>
+      <div className="gr:min-w-0">
+        <ReleaseIdentity extension={extension} id={id} version={version} label="Extension release report" />
+        <p className={ui.context}>{marketplaceLabel(verdict.registry) || "Registry not reported"} · {extension.publisher || "Publisher not reported"}</p>
+        <div className={ui.tools}>
+          <Link
+            href={`/compare?extension=${encodeURIComponent(id)}&to=${encodeURIComponent(version)}&toScanId=${encodeURIComponent(String(scan.id || ""))}`}
+          >
+            Compare releases
+          </Link>
+          <ReportActions extensionId={id} version={version} scanId={scan.id} mode="utilities" />
+        </div>
+      </div>
+      <section className={ui.decision} data-state={decision} aria-label="Security outcome">
+        <CoverageHint fileCount={fileCount} scan={scan} verdict={verdict} />
+        <div className={ui.eyebrow}>Scan result · {label}</div>
+        <strong>
+          {label}
+        </strong>
+        <p>{reportSummary(verdict.reason)}</p>
+        <p className={ui.context}>Coverage · {verdict.coverageText} · Required analyzers · {verdict.analyzerStatus}</p>
+        <a className={ui.primary} href={action.href} onClick={action.href === "#alerts" && onInspect ? (event) => { event.preventDefault(); onInspect(); } : undefined}>
+          {action.label} <ArrowDown size={15} aria-hidden="true" />
+        </a>
+      </section>
+    </header>
+  );
 }

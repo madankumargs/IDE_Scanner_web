@@ -1,0 +1,29 @@
+/* Keep the utility namespace separate from older route modules. No global reset. */
+@import "tailwindcss/theme.css" layer(theme) prefix(gr);
+@import "tailwindcss/utilities.css" prefix(gr) source(none);
+@source "./**/*.tsx";
+
+:root {
+  --ui-canvas: #090a0d;
+  --ui-panel: #111318;
+  --ui-raised: #1a1d24;
+  --ui-line: #30343f;
+  --ui-type: #f4f6fc;
+  --ui-secondary: #b4bdce;
+  --ui-accent: #a5cbff;
+  --ui-pass: #83dfbf;
+  --ui-review: #ffd191;
+}
+@theme inline {
+  --color-canvas: var(--ui-canvas);
+  --color-panel: var(--ui-panel);
+  --color-raised: var(--ui-raised);
+  --color-stroke: var(--ui-line);
+  --color-ink: var(--ui-type);
+  --color-subtle: var(--ui-secondary);
+  --color-accent: var(--ui-accent);
+  --color-pass: var(--ui-pass);
+  --color-review: var(--ui-review);
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+}

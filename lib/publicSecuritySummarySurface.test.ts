@@ -26,10 +26,10 @@ describe("public security summary auth boundary", () => {
     );
     expect(callout).toContain("publicAnalysisAction");
     expect(callout).toContain(
-      '<Link className="button buttonDark" href={action.href}>',
+      '<Link className={ui.primary} href={action.href}>',
     );
     expect(callout).toContain(
-      '<a className="button buttonDark" href={action.href}>',
+      '<a className={ui.primary} href={action.href}>',
     );
   });
 

@@ -12,7 +12,7 @@
   border-radius: 30px;
   padding: 7px 10px;
   background: #f4faf8;
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   font: 800 12px var(--mono);
   text-transform: uppercase;
 }
@@ -27,7 +27,7 @@
   letter-spacing: -0.06em;
 }
 .hero h1 em {
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   font-style: normal;
 }
 .hero p {
@@ -117,7 +117,7 @@
   margin-top: 26px;
   font-weight: 800;
   font-size: 14px;
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   text-decoration: none;
 }
 .rules svg {

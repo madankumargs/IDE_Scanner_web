@@ -54,7 +54,7 @@
   border-radius: 30px;
   padding: 7px 10px;
   background: #f4faf8;
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   font: 800 12px var(--mono);
   text-transform: uppercase;
 }
@@ -69,7 +69,7 @@
   letter-spacing: -0.068em;
 }
 .hero h1 em {
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   font-style: normal;
 }
 .hero > div:first-child > p {
@@ -125,14 +125,14 @@
 }
 .diagram header > svg {
   width: 21px;
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
 }
 .diagram header span {
   display: grid;
   gap: 2px;
 }
 .diagram header small {
-  color: #6d7984;
+  color: var(--ledger-muted);
   font-size: 12px;
 }
 .diagram header strong {
@@ -153,7 +153,7 @@
   place-content: center;
   border-radius: 9px;
   background: #f4faf8;
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   font: 800 12px var(--mono);
   font-style: normal;
 }
@@ -187,7 +187,7 @@
   padding-top: 34px;
 }
 .sectionHead > span {
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   font: 800 12px var(--mono);
   text-transform: uppercase;
 }
@@ -230,7 +230,7 @@
   place-content: center;
   border-radius: 11px;
   background: #edf7f4;
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
 }
 .pathGrid header svg {
   width: 20px;
@@ -240,7 +240,7 @@
   gap: 3px;
 }
 .pathGrid small {
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   font: 800 12px var(--mono);
   text-transform: uppercase;
 }
@@ -303,7 +303,7 @@
   gap: 8px;
 }
 .guarantees > div:first-child span {
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   font: 800 12px var(--mono);
   text-transform: uppercase;
 }
@@ -331,7 +331,7 @@
   border-top: 1px solid #e0e5e9;
 }
 .guarantees article i {
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   font: 800 12px var(--mono);
   font-style: normal;
 }
@@ -366,7 +366,7 @@
   place-content: center;
   border-radius: 14px;
   background: #edf7f4;
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
 }
 .next > span svg {
   width: 23px;
@@ -376,7 +376,7 @@
   gap: 4px;
 }
 .next small {
-  color: #2f7f76;
+  color: var(--ledger-signal-ink);
   font: 800 12px var(--mono);
   text-transform: uppercase;
 }

@@ -102,30 +102,27 @@ export default function IntegrationsPage() {
             <Plug /> Integrations
           </span>
           <h1>
-            Delivered to
-            <em> the tools you already use.</em>
+            Send extension updates to your team.
           </h1>
           <p>
-            Analysis results reach your inbox, chat, issue tracker, terminal,
-            and AI assistant, while the evidence remains portable and verifiable.
+            Choose where alerts go and open reports from the tools you use.
           </p>
         </div>
         <aside>
           <BellRing />
-          <strong>Focused notifications.</strong>
+          <strong>Test an alert</strong>
           <p>
-            Delivery targets are encrypted, can be tested from workspace
-            settings, and are limited to meaningful release changes.
+            Send a test from workspace settings before you turn on release alerts.
           </p>
         </aside>
       </section>
-      <section className={styles.plans}>
+      <section className="gr:grid gr:gap-6 gr:mt-12">
         {groups.map(({ icon: Icon, name, tagline, items }) => (
-          <article className={styles.plan} key={name}>
-            <span>
+          <article className="gr:grid gr:md:grid-cols-[1fr_1.5fr_2fr] gr:gap-5 gr:p-6 gr:rounded-xl gr:bg-panel" key={name}>
+            <span className="gr:flex gr:items-start gr:gap-2 gr:text-accent">
               <Icon /> {name}
             </span>
-            <div className={styles.price}>
+            <div className="gr:text-xl gr:tracking-tight">
               <strong>{tagline}</strong>
             </div>
             <ul>
@@ -138,8 +135,8 @@ export default function IntegrationsPage() {
       </section>
       <section className={styles.honesty}>
         <div>
-          <span>Scope boundaries</span>
-          <h2>Integrations remain narrowly scoped.</h2>
+          <span>Access</span>
+          <h2>What gets shared?</h2>
         </div>
         <ul>
           <li>
@@ -158,8 +155,8 @@ export default function IntegrationsPage() {
       </section>
       <section className={styles.cta}>
         <div>
-          <small>Connect a delivery path</small>
-          <h2>Inspect an extension today.</h2>
+          <small>Release alerts</small>
+          <h2>Choose an extension to follow.</h2>
           <p>
             Open a public per-version report, then connect notifications to
             the channel your team reads.

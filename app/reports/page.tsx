@@ -3,7 +3,6 @@
 import Link from "next/link";
 import {
   ArrowRight,
-  CheckCircle2,
   FileArchive,
   FolderOpen,
   Import,
@@ -20,7 +19,7 @@ const bundleFiles = [
   ["metadata.json", "Scan identity and analyzer versions"],
   ["summary.json", "Decisions and review priorities"],
   ["leaderboard.json", "Compact extension results"],
-  ["extensions/*.json", "Exact findings and artifact evidence"],
+  ["extensions/*.json", "Findings for each extension"],
   ["rules.json", "Rules used for the analysis"],
   ["posture.json", "Separate editor configuration posture"],
 ] as const;
@@ -65,97 +64,33 @@ export default function ReportsPage() {
   }
 
   return (
-    <main className={styles.page}>
-      <section className={styles.hero}>
+    <main className={styles.page} data-reports>
+      <header className="gr:flex gr:flex-wrap gr:items-center gr:justify-between gr:gap-6">
         <div>
-          <span className={styles.eyebrow}>
-            <LockKeyhole /> Private report library
+          <span className="gr:inline-flex gr:gap-2 gr:items-center gr:text-accent gr:text-sm">
+            <LockKeyhole size={15}/> Stored in this browser
           </span>
-          <h1>
-            Bring the evidence.
-            <br />
-            <em>Keep the decision portable.</em>
-          </h1>
-          <p>
-            Open GuardRails report bundles without uploading them. Every result
-            stays attached to the exact extension version, artifact hash, and
-            rules that produced it.
-          </p>
-          <div className={styles.heroActions}>
-            <Link href="/scan">
-              <Import /> Import a report <ArrowRight />
-            </Link>
-            <Link href="/registry">Browse the public registry</Link>
-          </div>
+          <h1 className="gr:text-4xl gr:md:text-5xl gr:font-medium gr:tracking-tight gr:my-4">Your saved reports</h1>
+          <p>Your files stay in your browser until you remove them.</p>
         </div>
-        <div
-          className={styles.reportPreview}
-          aria-label="Portable report preview"
-        >
-          <header>
-            <span>
-              <ShieldCheck /> GuardRails evidence
-            </span>
-            <b>Browser only</b>
-          </header>
-          <div>
-            <small>EXACT RELEASE</small>
-            <strong>GitHub.copilot@1.250.0</strong>
-            <code>sha256 · 9a83…71c2</code>
-          </div>
-          <article>
-            <span>Decision</span>
-            <strong>Review</strong>
-          </article>
-          <article>
-            <span>Permission change</span>
-            <strong>Network +1</strong>
-          </article>
-          <footer>
-            <CheckCircle2 /> Evidence identity verified
-          </footer>
-        </div>
-      </section>
-
-      <section className={styles.metrics} aria-label="Saved report summary">
-        <article>
-          <span>Saved reports</span>
-          <strong>{summary.reports}</strong>
-          <small>Stored in this browser</small>
-        </article>
-        <article>
-          <span>Extensions</span>
-          <strong>{summary.extensions}</strong>
-          <small>Across imported bundles</small>
-        </article>
-        <article>
-          <span>Need review</span>
-          <strong>{summary.review}</strong>
-          <small>Decisions requiring attention</small>
-        </article>
-      </section>
-
-      <section className={styles.library}>
-        <header>
-          <div>
-            <span>Report library</span>
-            <h2>
-              {reports.length
-                ? "Continue where you left off."
-                : "Your evidence library is ready."}
-            </h2>
-            <p>Imported reports remain on this device until you remove them.</p>
-          </div>
-          <Link href="/scan">
-            <Import /> Import report
+        {ready && reports.length > 0 ? (
+          <Link className={styles.action} href="/scan" aria-label="Import report">
+            <Import /> Import a report
           </Link>
-        </header>
+        ) : null}
+      </header>
 
+      {ready && reports.length > 0 ? (
+        <section className={styles.metrics} aria-label="Saved report summary">
+          <article><strong>{summary.reports}</strong><span>Reports</span></article>
+          <article><strong>{summary.extensions}</strong><span>Extensions</span></article>
+          <article><strong>{summary.review}</strong><span>Need review</span></article>
+        </section>
+      ) : null}
+      <section className="gr:mt-6" aria-label="Report library">
+        {reports.length > 0 ? <h2 className="gr:text-xl gr:font-medium gr:mb-5">Continue where you left off.</h2> : null}
         {!ready ? (
           <div className={styles.loading} role="status">
-            <i />
-            <i />
-            <i />
             <span>Opening your local report library…</span>
           </div>
         ) : reports.length ? (
@@ -176,7 +111,7 @@ export default function ReportsPage() {
                     <code>
                       {primary
                         ? `Version ${primary.version}`
-                        : report.metadata.scan_id}
+                        : "Version unavailable"}
                     </code>
                   </div>
                   <div className={styles.outcome}>
@@ -238,13 +173,12 @@ export default function ReportsPage() {
             <span>
               <FolderOpen />
             </span>
-            <h3>No reports saved on this device.</h3>
+            <h2>No reports saved on this device.</h2>
             <p>
-              Import a GuardRails bundle to review it privately, or analyze a
-              published extension to create new exact-version evidence.
+              Import a report from the CLI or choose an extension to check.
             </p>
             <div>
-              <Link href="/scan">
+              <Link className={styles.action} href="/scan">
                 Import or analyze <ArrowRight />
               </Link>
               <Link href="/registry">Browse public reports</Link>
@@ -256,18 +190,17 @@ export default function ReportsPage() {
       <details className={styles.contract}>
         <summary>
           <span>
-            <FileArchive /> Portable report contents
+            <FileArchive /> What’s in a report?
           </span>
           <strong>
-            See what stays attached to a report <ArrowRight />
+            View files <ArrowRight />
           </strong>
         </summary>
         <div>
           <header>
-            <h2>A report carries its own evidence boundary.</h2>
+            <h2>Files in a GuardRails report</h2>
             <p>
-              GuardRails displays the scanner result as recorded. The browser
-              does not recreate findings or silently recalculate a decision.
+              Importing a report keeps the original scan results and decision.
             </p>
           </header>
           <div className={styles.files}>

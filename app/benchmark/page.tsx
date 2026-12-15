@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Validation and limits",
   description:
-    "A frozen corpus of thirty version-pinned and hash-pinned Marketplace artifacts with published results, corrections, and explicit claim limits.",
+    "See how GuardRails checks 30 fixed VS Code extension versions, including published results, incomplete checks and corrections.",
   alternates: { canonical: "/benchmark" },
 };
 
@@ -45,20 +45,13 @@ export default async function BenchmarkPage() {
       <section className={styles.hero}>
         <div>
           <span className={styles.eyebrow}>
-            <FlaskConical /> Frozen benchmark · live publication gate
+            <FlaskConical /> Scanner validation
           </span>
-          <h1>
-            A benchmark that shows
-            <em> what it cannot prove.</em>
-          </h1>
-          <p>
-            Thirty exact Marketplace artifacts are version-pinned and
-            hash-pinned. Results appear only when the matching canonical Deep
-            Scan can be reopened with complete analyzer coverage.
-          </p>
+          <h1>Extension scanner <em>benchmark.</em></h1>
+          <p>We test 30 fixed extension versions. Results appear only when all required checks finish and the matching report is available.</p>
           <div className={styles.heroActions}>
             <a href="#artifact-evidence">
-              Inspect the corpus <ArrowRight />
+              See test results <ArrowRight />
             </a>
             <Link href="/settings">Read analysis boundaries</Link>
           </div>

@@ -3,9 +3,8 @@ import SolutionPage from "../SolutionPage";
 import { solutions } from "../data";
 
 export const metadata: Metadata = {
-  title: "For developers",
-  description:
-    "Check an extension before installation, compare the next release, and keep useful capabilities separate from unsupported security conclusions.",
+  title: "VS Code extension checks for developers",
+  description: solutions.developers.intro,
   alternates: { canonical: "/solutions/developers" },
 };
 

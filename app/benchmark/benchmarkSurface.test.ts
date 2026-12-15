@@ -9,7 +9,7 @@ const styles = readFileSync(
 
 describe("public benchmark surface", () => {
   it("keeps publication tied to exact reproducible evidence", () => {
-    expect(page).toContain("what it cannot prove");
+    expect(page).toContain("all required checks finish");
     expect(page).toContain("No latest-version substitution");
     expect(page).toContain("No artifact-hash mismatch");
     expect(page).toContain("No incomplete analyzer coverage");

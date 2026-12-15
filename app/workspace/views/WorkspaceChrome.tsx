@@ -76,7 +76,7 @@ export function WorkspaceLoading() {
         <span />
         <span />
       </div>
-      <p>Preparing your security workspace…</p>
+      <p role="status">Opening workspace…</p>
     </main>
   );
 }

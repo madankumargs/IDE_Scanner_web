@@ -32,7 +32,7 @@ test("first workspace setup can resume after the profile service fails", async (
     }
     if (path === "/api/teams" && request.method() === "GET") {
       loadedWorkspace = true;
-      return respond({ teams: [team] });
+      return respond({ teams: onboardingComplete ? [team] : [] });
     }
     if (path === `/api/teams/${team.id}/watchlist` && request.method() === "GET") {
       return respond({ items: [] });
@@ -49,12 +49,13 @@ test("first workspace setup can resume after the profile service fails", async (
   await create.click();
 
   await expect(setup.getByText("Profile service temporarily unavailable.", { exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\/account\?next=\/workspace$/);
+  await expect(page).toHaveURL(/\/workspace$/);
   await expect(name).toHaveValue(team.name);
   await expect(create).toBeEnabled();
 
   await create.click();
-  await expect(page).toHaveURL(/\/workspace\?setup=pilot-team$/);
+  await expect(setup).toHaveCount(0);
+  await expect(page).toHaveURL(/\/workspace$/);
   await expect.poll(() => loadedWorkspace).toBe(true);
   expect(profileWrites).toBe(2);
   expect(teamWrites).toEqual([

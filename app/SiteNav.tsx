@@ -19,23 +19,23 @@ const topLinks: readonly (readonly [string, string])[] = [
 
 const moreGroups: readonly { label: string; items: readonly NavItem[] }[] = [
   { label: "Product", items: [
-    ["/docs/mcp", "MCP for AI", "Connect an AI assistant to extension intelligence", Bot],
+    ["/docs/mcp", "MCP for AI", "Look up reports from your AI assistant", Bot],
     ["/cli", "Local CLI", "Inspect extensions installed on your machine", TerminalSquare],
-    ["/ide", "GuardRails IDE", "Preview explicit authority for agents and tools", ShieldCheck],
+    ["/ide", "GuardRails IDE", "Choose which tools an agent can run", ShieldCheck],
     ["/registry/mcp", "MCP Registry", "Inspect servers before an agent connects", Boxes],
     ["/monitor", "Release Monitoring", "Review only meaningful permission changes", BellRing],
   ] },
   { label: "Solutions", items: [
     ["/solutions/developers", "Developers", "Know what runs inside your editor", Code2],
-    ["/solutions/engineering-teams", "Engineering teams", "Keep release review attached to ownership", Users],
-    ["/solutions/security-teams", "Security teams", "Turn changes into defensible decisions", Building2],
-    ["/solutions/ai-agent-security", "AI-agent security", "Contain tools without ambient authority", Bot],
+    ["/solutions/engineering-teams", "Engineering teams", "Assign reviews and track approvals", Users],
+    ["/solutions/security-teams", "Security teams", "Review new permissions and block risky updates", Building2],
+    ["/solutions/ai-agent-security", "AI-agent security", "Limit the tools available to agents", Bot],
   ] },
   { label: "Trust", items: [
-    ["/research", "How analysis works", "Evidence boundaries and practical guidance", BookOpen],
+    ["/research", "How analysis works", "How we check extension updates", BookOpen],
     ["/benchmark", "Validation", "Published tests, coverage, and limitations", FlaskConical],
-    ["/faq", "FAQ", "Direct answers with methodology links", CircleHelp],
-    ["/changelog", "Changelog", "What shipped, dated honestly", History],
+    ["/faq", "FAQ", "Scanning, privacy and accounts", CircleHelp],
+    ["/changelog", "Changelog", "Recent product updates", History],
     ["/status", "Status", "Live service health and incident history", Activity],
   ] },
 ];
@@ -56,7 +56,7 @@ export default function SiteNav() {
   return <nav className="primaryNav guardrailsNav" aria-label="Primary navigation" ref={root}>
     <button className="mobileNavToggle" aria-expanded={open === "mobile"} aria-label={open === "mobile" ? "Close navigation" : "Open navigation"} onClick={() => setOpen(open === "mobile" ? null : "mobile")}>{open === "mobile" ? <X/> : <Menu/>}</button>
     <div className="desktopNav">
-      {topLinks.map(([href, label]) => <Link key={href} className={active(href) ? "active" : ""} href={href}>{label}</Link>)}
+      {topLinks.map(([href, label]) => <Link key={href} aria-current={active(href) ? "page" : undefined} className={active(href) ? "active" : ""} href={href}>{label}</Link>)}
       <div className="navMenu">
         <button className={moreActive ? "active" : ""} aria-expanded={open === "more"} aria-controls="more-menu" onClick={() => setOpen(open === "more" ? null : "more")}>More<ChevronDown/></button>
         <div id="more-menu" role="menu" aria-label="More" className={`navPopover groupedNavPopover ${open === "more" ? "isOpen" : ""}`}>
@@ -66,10 +66,10 @@ export default function SiteNav() {
     </div>
     <div className={`mobileNavPanel ${open === "mobile" ? "isOpen" : ""}`}>
       <div className="mobileNavGroup"><span>Explore</span>
-        {menuLink(["/registry", "Extension Registry", "Inspect exact releases before installation", Boxes])}
-        {menuLink(["/compare", "Compare releases", "Inspect changes between exact extension releases", Boxes])}
-        {menuLink(["/workspace", "Team Workspace", "Review releases and keep the decision with its evidence", Users])}
-        {menuLink(["/docs", "Docs and API", "Gate releases in CI and from AI agents", BookOpen])}
+        {menuLink(["/registry", "Extension Registry", "Search by extension or publisher", Boxes])}
+        {menuLink(["/compare", "Compare releases", "Compare permissions across versions", Boxes])}
+        {menuLink(["/workspace", "Team Workspace", "Track updates and assign reviewers", Users])}
+        {menuLink(["/docs", "Docs and API", "Connect your CI pipeline or assistant", BookOpen])}
         {menuLink(["/pricing", "Pricing", "Plans and product availability", History])}
       </div>
       <div className="mobileNavGroup"><span>Account</span><HeaderAccount /></div>

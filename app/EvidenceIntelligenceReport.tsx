@@ -5,13 +5,11 @@ import Link from "next/link";
 import {
   ArrowRight,
   BadgeCheck,
-  BrainCircuit,
   Download,
   FileSearch,
   LoaderCircle,
   LockKeyhole,
   Printer,
-  ShieldAlert,
 } from "lucide-react";
 import type { EvidenceIntelligenceReport, IntelligenceReviewGoal } from "@/lib/evidenceIntelligence";
 import { BlastRadiusVisual, EvidenceRefs, ReviewerEventChainVisual } from "./EvidenceIntelligenceVisuals";
@@ -20,7 +18,7 @@ import styles from "./evidenceIntelligence.module.css";
 type GenerationState = "idle" | "loading" | "error";
 
 const REVIEW_GOALS: Array<{ value: IntelligenceReviewGoal; label: string; description: string }> = [
-  { value: "install_decision", label: "Decide whether to install", description: "Should this exact release enter your environment?" },
+  { value: "install_decision", label: "Decide whether to install", description: "Check whether this version is a good fit for your team." },
   { value: "flag_investigation", label: "Investigate a flagged release", description: "What evidence should explain or resolve the flag?" },
   { value: "publisher_response", label: "Respond as a publisher", description: "What needs to be addressed before resubmitting?" },
 ];
@@ -75,18 +73,16 @@ export default function EvidenceIntelligenceReport({
   return (
     <section className={styles.card} aria-labelledby="evidence-intelligence-heading">
       <div className={styles.header}>
-        <div className={styles.icon} aria-hidden="true"><BrainCircuit /></div>
         <div>
           <span className={styles.eyebrow}>Reviewer guide</span>
-          <h2 id="evidence-intelligence-heading">Know what this exact release means for your next decision.</h2>
-          <p>Reads the structured report for this artifact and returns a short, cited guide: the one thing to know, what could happen if the behavior runs, and what to verify next.</p>
+          <h2 id="evidence-intelligence-heading">What should I check before installing?</h2>
+          <p>Get a checklist with links to the scan results. Generating it sends selected, redacted report data to Sarvam. Usage limits apply.</p>
         </div>
       </div>
       {!signedIn ? (
         <div className={styles.signIn}>
-          <ShieldAlert aria-hidden="true" />
-          <p><strong>Sign in to generate the reviewer guide.</strong> Generation is authenticated and quota-controlled because a bounded copy of the structured report is sent to Sarvam.</p>
-          <Link href="/account">Sign in <ArrowRight aria-hidden="true" /></Link>
+          <p><strong>Sign in to generate the reviewer guide.</strong></p>
+          <Link href={`/account?next=${encodeURIComponent("/extensions/" + encodeURIComponent(extensionId) + "/versions/" + encodeURIComponent(version) + "/scans/" + encodeURIComponent(scanId) + "#evidence-intelligence-heading")}`}>Sign in <ArrowRight aria-hidden="true" /></Link>
         </div>
       ) : (
         <div className={styles.controls}>
@@ -98,8 +94,8 @@ export default function EvidenceIntelligenceReport({
           </label>
           <p className={styles.goalHint}>{REVIEW_GOALS.find((goal) => goal.value === reviewGoal)?.description}</p>
           <button type="button" onClick={() => void generate()} disabled={state === "loading"}>
-            {state === "loading" ? <LoaderCircle className={styles.spin} aria-hidden="true" /> : <BrainCircuit aria-hidden="true" />}
-            {state === "loading" ? "Reading exact evidence…" : report ? "Regenerate from exact report" : "Generate reviewer guide"}
+            {state === "loading" ? <LoaderCircle className={styles.spin} aria-hidden="true" /> : <FileSearch aria-hidden="true" />}
+            {state === "loading" ? "Reading scan results…" : report ? "Regenerate guide" : "Generate reviewer guide"}
           </button>
           <details className={styles.dataDisclosure}><summary>What leaves Abscissa?</summary><p>Only bounded, redacted report facts: identity, decision metadata, capabilities, finding summaries, file references, dependency names and advisory counts, coverage, and normalized impact inputs. Raw source, README text, credentials, advisory payloads, and hidden reasoning are excluded.</p></details>
         </div>

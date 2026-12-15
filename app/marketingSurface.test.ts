@@ -23,12 +23,10 @@ describe("pricing and solution surfaces", () => {
     ])
       expect(data).toContain(phrase);
   });
-  it("renders marketing and trust surfaces in one accent hue", () => {
+  it("uses shared color tokens on marketing and trust pages", () => {
     const css = read("./marketing.module.css");
     const trust = read("./trust.module.css");
-    // The accent is the brand green, referenced through the token so the
-    // cascade cannot fork it back into a second hue.
-    expect(css).toContain("var(--ledger-signal)");
+    expect(css).toContain("var(--ui-accent)");
     expect(trust).toContain("var(--ledger-signal)");
     // Retired palettes: dominant blue, plum, and the earlier violet accent pass.
     for (const hex of ["#2f6fdd", "#9a496d", "#7658d8", "#f17e69", "#e4d8ff"]) {

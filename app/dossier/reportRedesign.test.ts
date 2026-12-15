@@ -7,7 +7,7 @@ import type { ReportScan } from "@/lib/reportContract";
 import type { EvidenceGroupData } from "./AlertsSection";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const scan: ReportScan = { id: "scan-1", extension_id: "publisher.extension", version: "1.2.3", artifact_sha256: "a".repeat(64), analysis_status: "complete", decision: "review", coverage_percent: 100 };
+const scan: ReportScan = { id: "scan-1", extension_id: "publisher.extension", version: "1.2.3", artifact_sha256: "a".repeat(64), artifact_identity: { registry: "vs-marketplace" }, analysis_status: "complete", decision: "review", coverage_percent: 100, analysis_coverage: { required_providers_complete: true } };
 const group: EvidenceGroupData = { rule: "process-chain", summary: "A startup command executes a process", severity: "HIGH", count: 2, occurrences: 3, locations: ["dist/main.js:14", "dist/main.js:25"], actionability: "review", evidenceClasses: ["strong"] };
 const render = (overrides = {}) => renderToStaticMarkup(createElement(OverviewSection, { decision: "review", scan, actionableGroups: [group], noteGroups: [], capabilities: { network_access: { evidence: ["dist/main.js:42"] } }, onOpenAlerts() {}, onOpenCapabilities() {}, ...overrides }));
 

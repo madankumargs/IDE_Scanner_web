@@ -48,10 +48,10 @@ describe("extension product profile", () => {
 
   it("distinguishes observed, not observed, and unknown without claiming safety", () => {
     expect(passport).toContain(
-      "Not observed in this scan—not a guarantee of absence.",
+      "An extension may use other types of access that the scan missed.",
     );
-    expect(passport).toContain("Capability describes power—not");
-    expect(passport).toContain("malicious intent.");
+    expect(passport).toContain("Not observed");
+    expect(passport).toContain("Unknown");
     expect(passport).toContain("No completed analysis for this release.");
   });
 
@@ -59,7 +59,7 @@ describe("extension product profile", () => {
     expect(passport).toContain("Newer release available");
     expect(passport).toContain("Copy link");
     expect(passport).toContain("Export JSON");
-    expect(passport).toContain("never carries forward to another version");
+    expect(passport).toContain("Access can change with each update.");
   });
 
   it("reuses an evidence-backed Permission Diff on extension and workspace review", () => {
@@ -69,7 +69,7 @@ describe("extension product profile", () => {
     expect(permissionDiff).toContain('new URLSearchParams({ from: baseline, to: currentVersion })');
     expect(permissionDiff).toContain('query.set("toScanId", currentScanId)');
     expect(permissionDiff).toContain(
-      "Compare analyzed release capabilities.",
+      "Permission changes",
     );
     expect(permissionDiff).toContain("Same scanner baseline");
     expect(permissionDiff).toContain("Both releases need completed analysis");
@@ -87,9 +87,9 @@ describe("extension product profile", () => {
       "utf8",
     );
     expect(timeline).toContain(
-      "A newer release never inherits an older result.",
+      "Each scan covers one version.",
     );
-    expect(timeline).toContain("Result applies only to this version");
+    expect(timeline).toContain("Open version");
   });
 
   it("carries package capability limits into the profile action", () => {

@@ -48,8 +48,8 @@ describe("GuardRails landing surface", () => {
   });
 
   it("removes closed navigation popovers from layout", () => {
-    expect(read("../authority.css")).toContain(".navPopover:not(.isOpen)");
-    expect(read("../authority.css")).toContain("display: none");
+    expect(read("../site-shell.css")).toContain(".navPopover:not(.isOpen)");
+    expect(read("../site-shell.css")).toContain("display:none");
   });
   it("keeps generic AI marketing panels off the homepage", () => {
     expect(landing()).not.toContain("DecisionMemoryFilm");

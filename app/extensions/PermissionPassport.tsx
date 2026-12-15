@@ -15,10 +15,7 @@ import {
   TerminalSquare,
   Waypoints,
 } from "lucide-react";
-import type {
-  PermissionCategoryId,
-  PermissionPassportModel,
-} from "@/lib/permissionPassport";
+import type { PermissionCategoryId, PermissionPassportModel } from "@/lib/permissionPassport";
 import styles from "./permissionPassport.module.css";
 
 const icons = {
@@ -41,9 +38,7 @@ export default function PermissionPassport({
 }) {
   const [copied, setCopied] = useState(false);
   const freshness = freshnessCopy(passport);
-  const observed = passport.categories.filter(
-    (category) => category.state === "observed",
-  ).length;
+  const observed = passport.categories.filter((category) => category.state === "observed").length;
   function download() {
     const blob = new Blob([JSON.stringify(passport, null, 2)], {
       type: "application/json",
@@ -57,7 +52,8 @@ export default function PermissionPassport({
   }
   async function copyLink() {
     try {
-      await navigator.clipboard?.writeText(window.location.href);
+      if (!navigator.clipboard) return;
+      await navigator.clipboard.writeText(window.location.href);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -71,14 +67,12 @@ export default function PermissionPassport({
     >
       <header>
         <div>
-          <span>Permission Passport · exact release</span>
-          <h2 id={`permission-passport-${passport.analyzed_version}`}>
-            What this extension can reach.
-          </h2>
+          <span>Version {passport.analyzed_version}</span>
+          <h2 id={`permission-passport-${passport.analyzed_version}`}>What can this extension access?</h2>
           <p>
-            Six consistent access categories, tied to version{" "}
-            {passport.analyzed_version}. Capability describes power—not
-            malicious intent.
+            {passport.categories.every((c) => c.state === "unknown")
+              ? "No completed analysis for this release."
+              : "An extension may use other types of access that the scan missed."}
           </p>
         </div>
         <div className={`${styles.freshness} ${styles[passport.freshness]}`}>
@@ -88,15 +82,15 @@ export default function PermissionPassport({
       </header>
       <div className={styles.summary}>
         <span>
-          <b>{observed}</b> categories observed
+          {passport.categories.every((c) => c.state === "unknown")
+            ? "Access unknown"
+            : observed + " of " + passport.categories.length + " categories observed"}
         </span>
-        <span>
-          <b>@{passport.analyzed_version}</b> analyzed release
-        </span>
-        <span>
-          <b>{passport.artifact_sha256 ? "Bound" : "Pending"}</b> artifact
-          identity
-        </span>
+        <div aria-hidden="true">
+          {passport.categories.map((c) => (
+            <i key={c.id} data-state={c.state} />
+          ))}
+        </div>
       </div>
       <div className={styles.categories}>
         {passport.categories.map((category) => {
@@ -105,15 +99,9 @@ export default function PermissionPassport({
             <article key={category.id} data-state={category.state}>
               <Icon />
               <div>
-                <span>{category.summary}</span>
                 <strong>{category.label}</strong>
-                <p>
-                  {category.signals.length
-                    ? category.signals.join(" · ")
-                    : category.state === "unknown"
-                      ? "No completed analysis for this release."
-                      : "Not observed in this scan—not a guarantee of absence."}
-                </p>
+                <span>{category.summary}</span>
+                {category.signals.length > 0 && <p>{category.signals.join(" · ")}</p>}
               </div>
               <em>
                 {category.state === "observed" ? <Check /> : null}
@@ -136,7 +124,8 @@ export default function PermissionPassport({
           <div>
             <strong>Declared extension relationships</strong>
             <p>
-              {passport.relationship_summary.scanned} of {passport.relationship_summary.declared} related release{passport.relationship_summary.declared === 1 ? "" : "s"} have exact scan evidence.
+              {passport.relationship_summary.scanned} of {passport.relationship_summary.declared} related
+              release{passport.relationship_summary.declared === 1 ? "" : "s"} have scan results.
             </p>
           </div>
           <em>
@@ -147,7 +136,7 @@ export default function PermissionPassport({
         </aside>
       ) : null}
       <footer>
-        <span>This passport never carries forward to another version.</span>
+        <span>Access can change with each update.</span>
         <div>
           <button type="button" onClick={() => void copyLink()}>
             {copied ? <Check /> : <Share2 />} {copied ? "Copied" : "Copy link"}
@@ -157,7 +146,7 @@ export default function PermissionPassport({
           </button>
           {reportHref ? (
             <Link href={reportHref}>
-              Review evidence <ChevronRight />
+              View report <ChevronRight />
             </Link>
           ) : null}
         </div>
@@ -169,18 +158,18 @@ export default function PermissionPassport({
 function freshnessCopy(passport: PermissionPassportModel) {
   if (passport.freshness === "current")
     return {
-      title: "Current analysis",
-      detail: `Latest release @${passport.latest_version}`,
+      title: "Latest version",
+      detail: `Version ${passport.latest_version}`,
     };
   if (passport.freshness === "newer_release")
     return {
       title: "Newer release available",
-      detail: `Latest is @${passport.latest_version}`,
+      detail: `Latest version ${passport.latest_version}`,
     };
   if (passport.freshness === "pending")
     return {
       title: "Analysis incomplete",
       detail: "Do not treat this as approval",
     };
-  return { title: "Not analyzed", detail: "Request a Deep Scan for evidence" };
+  return { title: "Not analyzed", detail: "No scan results available" };
 }

@@ -2,19 +2,19 @@
 html { font-size: 16px; }
 body { color: var(--text); font-size: var(--font-base); font-weight: 500; line-height: 1.55; text-rendering: optimizeLegibility; }
 
-.siteFrame :where(button, input, select, textarea) { font-family: var(--sans); font-size: var(--font-sm); }
-.siteFrame :where(button, a) { font-weight: 700; }
-.siteFrame :where(p) { color: var(--muted); font-size: var(--font-base); line-height: 1.65; }
-.siteFrame :where(small) { font-size: var(--font-xs); line-height: 1.45; }
-.siteFrame :where(code, kbd) { font-size: var(--font-xs); }
+@layer base {
+  .siteFrame :where(button, input, select, textarea) { font-family: var(--sans); font-size: var(--font-sm); }
+  .siteFrame :where(button, a) { font-weight: 700; }
+  .siteFrame :where(p) { color: var(--muted); font-size: var(--font-base); line-height: 1.65; }
+  .siteFrame :where(small) { font-size: var(--font-xs); line-height: 1.45; }
+  .siteFrame :where(code, kbd) { font-size: var(--font-xs); }
+}
 .siteFrame :where(.kicker, .eyebrow, .sectionKicker, .systemLabel, .panelNumber) {
   font-size: var(--font-xs) !important;
   font-weight: 800 !important;
   letter-spacing: .06em !important;
 }
 .siteFrame :where(.button, [class*="Button"], [class*="Action"]) { min-height: 42px; font-size: 13px; font-weight: 750; }
-.siteFrame :where(.primaryNav a, .primaryNav button, .siteFooter a) { font-size: 14px; }
-.siteFrame :where(.navPopover small, .headerAccountMenu span, .headerAccountMenu strong) { font-size: 12px; }
 
 /* Dense product illustrations are still readable, but remain visually compact. */
 .siteFrame :where([class*="appWindow"], [class*="ideWindow"], [class*="signalCard"]) :where(small, code, button) { font-size: 12px; }

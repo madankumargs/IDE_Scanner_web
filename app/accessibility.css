@@ -1,21 +1,8 @@
-.siteFooter .footerCta {
-  color: #182433 !important;
-}
-
-.extensionIcon > .extensionIconFallback {
-  color: #ffffff !important;
-}
-
-.inventoryCard .extensionIcon > .extensionIconFallback {
-  color: #182433 !important;
-}
-
 .studyStamp span,
 .recurringList article > span {
   color: #6b5a54 !important;
 }
 
-.dossierHead > span,
 .decisionSummary span {
   color: #6b5a54 !important;
 }
