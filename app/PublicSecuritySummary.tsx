@@ -1,6 +1,8 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import ExtensionIdentity from "@/app/ExtensionIdentity";
+import ReleaseIdentity from "./extensions/ReleaseIdentity";
+import ReleaseTimeline from "./extensions/ReleaseTimeline";
+import ui from "./extensions/release.module.css";
+import { reportSummary } from "./registry/reportSummary";
 import PublicAnalysisCallout from "@/app/PublicAnalysisCallout";
 import { decisionExplanation, decisionLabel } from "@/lib/dossierPresentation";
 import { scanDecision } from "@/lib/extensionPageModel";
@@ -29,92 +31,61 @@ export default function PublicSecuritySummary({
   const scanned = Boolean(scan?.id) && decision !== "not-scanned";
   const headline = scanned ? decisionLabel(decision) : "Not analyzed yet";
   const reason = scanned
-    ? String(scan?.decision_reason || decisionExplanation(decision))
-    : "No completed security analysis exists for this exact version. This is not a safety verdict.";
+    ? reportSummary(String(scan?.decision_reason || decisionExplanation(decision)))
+    : "The scan for this version hasn’t finished or hasn’t been requested.";
+  const checked = String(scan?.scanned_at || scan?.created_at || "");
   return (
-    <main className="securitySummary">
-      <Link
-        className="dossierBack"
-        href={`/extensions/${encodeURIComponent(extension.id)}`}
-      >
-        Back to extension profile
+    <main className={ui.page}>
+      <Link className={ui.back} href={`/extensions/${encodeURIComponent(extension.id)}`}>
+        ← Extension profile
       </Link>
-      <header className="summaryMast">
-        <ExtensionIdentity
-          size="lg"
-          eyebrow="Extension Security Summary"
-          id={extension.id}
-          version={version}
-          name={extension.display_name}
-          iconUrl={extension.icon_url}
-          publisher={extension.publisher}
-          verified={extension.publisher_verified}
-        />
-        <div className={`summaryOutcome ${decision}`}>
-          <span>Security outcome</span>
+      <header className={ui.cover}>
+        <div>
+          <ReleaseIdentity
+            label="Extension Security Summary"
+            extension={extension}
+            id={extension.id}
+            version={version}
+          />
+          {scanned && Number.isFinite(Date.parse(checked)) ? (
+            <p className={ui.context}>
+              Checked{" "}
+              <time dateTime={checked}>
+                {new Date(checked).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" })}
+              </time>
+            </p>
+          ) : null}
+        </div>
+        <section className={ui.decision} data-state={decision} aria-label="Security outcome">
+          <span className={ui.eyebrow}>Scan result</span>
           <strong>{headline}</strong>
           <p>{reason}</p>
-        </div>
+          <PublicAnalysisCallout
+            extensionId={extension.id}
+            version={version}
+            scanned={scanned}
+            fullAnalysisHref={fullAnalysisHref}
+            initialSignedIn={signedIn}
+            scanSupported={extension.scan_supported}
+            scanSupportReason={extension.scan_support_reason}
+          />
+        </section>
       </header>
-      <section className="summaryProof">
-        <article>
-          <span>Checked version</span>
-          <strong>{version}</strong>
-        </article>
-        <article>
-          <span>Analysis status</span>
-          <strong>{scanned ? "Completed" : "Not available"}</strong>
-        </article>
-        <article>
-          <span>Scan date</span>
-          <strong>
-            {scanned && (scan?.created_at || scan?.scanned_at)
-              ? new Date(String(scan.created_at || scan.scanned_at)).toLocaleDateString()
-              : "—"}
-          </strong>
-        </article>
-      </section>
-      <PublicAnalysisCallout
-        extensionId={extension.id}
-        version={version}
-        scanned={scanned}
-        fullAnalysisHref={fullAnalysisHref}
-        initialSignedIn={signedIn}
-        scanSupported={extension.scan_supported}
-        scanSupportReason={extension.scan_support_reason}
-      />
-      <PermissionPassport
-        compact
-        passport={buildPermissionPassport({
-          extensionId: extension.id,
-          version,
-          latestVersion: String(
-            versions.find((item) => item.is_latest)?.version ||
-              versions[0]?.version ||
-              version,
-          ),
-          scan,
-        })}
-        reportHref={fullAnalysisHref}
-      />
-      <section className="summaryVersions">
-        <span className="kicker">Release context</span>
-        <h2>Versions</h2>
-        {versions.slice(0, 6).map((item) => (
-          <Link
-            key={String(item.version)}
-            href={`/extensions/${encodeURIComponent(extension.id)}/versions/${encodeURIComponent(String(item.version))}`}
-          >
-            <strong>{String(item.version)}</strong>
-            <span>
-              {scanDecision(item.decision) === "not-scanned"
-                ? "Not analyzed"
-                : decisionLabel(scanDecision(item.decision))}
-            </span>
-            <ArrowRight size={15} />
-          </Link>
-        ))}
-      </section>
+      <div className="gr:grid gr:gap-8 gr:mt-10">
+        <PermissionPassport
+          compact
+          passport={buildPermissionPassport({
+            extensionId: extension.id,
+            version,
+            latestVersion: String(
+              versions.find((item) => item.is_latest)?.version || versions[0]?.version || version,
+            ),
+            scan,
+          })}
+          reportHref={fullAnalysisHref}
+        />
+        <ReleaseTimeline extensionId={extension.id} releases={versions} />
+      </div>
     </main>
   );
 }

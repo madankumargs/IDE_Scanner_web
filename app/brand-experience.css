@@ -8,8 +8,3 @@
   --brand-stage-amber: #ffc682;
 }
 .comparisonNext { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.productReportPage .dossierMast {
-  border-top: 3px solid var(--brand-stage) !important;
-  border-radius: 8px !important;
-  box-shadow: 0 14px 38px #101c2b12 !important;
-}

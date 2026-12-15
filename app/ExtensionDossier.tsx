@@ -47,7 +47,7 @@ import type {
   ReportFinding,
   ReportObject,
 } from "@/lib/reportContract";
-import immutableStyles from "@/app/dossier/immutableReport.module.css";
+import ui from "@/app/extensions/release.module.css";
 import reportStyles from "@/app/dossier/reportShell.module.css";
 
 type Section =
@@ -132,26 +132,30 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
     return () => window.removeEventListener("hashchange", selectHash);
   }, []);
   return (
-    <main className={`dossierPage productReportPage ${reportStyles.shell}`}>
+    <main>
+      <div className={ui.report}>
       <Link
-        className={`dossierBack ${reportStyles.back}`}
+        className={ui.back}
         href={`/extensions/${encodeURIComponent(id)}`}
       >
         Back to extension profile
       </Link>
-      <div className={`${reportStyles.mast} productReportMast`}><DossierHeader id={id} version={version} extension={extension} scan={scan} /></div>
-      <section className={`${reportStyles.pulse} productReportPulse`} aria-label="Scan summary">
+      <DossierHeader id={id} version={version} extension={extension} scan={scan}
+        actionableCount={actionableGroups.length} capabilityCount={Object.keys(capabilities).length} />
+      <section className={ui.figures} aria-label="Scan summary">
         <article><span>Actionable findings</span><strong>{actionableGroups.length}</strong></article>
         <article><span>Contextual notes</span><strong>{lowGroups.length + contextualGroups.length}</strong></article>
-        <article><span>Files analyzed</span><strong>{files.length}</strong></article>
-        <article><span>Dependencies</span><strong>{dependencies.length}</strong></article>
+        <article><span>Files listed</span><strong>{files.length}</strong></article>
+        <article><span>Dependencies listed</span><strong>{dependencies.length}</strong></article>
         <article><span>{coverage.label}</span><strong>{coverage.percent}%</strong></article>
       </section>
-      <details className={`${immutableStyles.immutableBar} productReportImmutableBar`}>
+      <details className={ui.limits}>
         <summary><LockKeyhole size={14} aria-hidden="true" /> Scan details & limits <span>Saved scan report</span></summary>
         <p>This report describes the package downloaded for this scan. Its results stay available here when later scans run. Static analysis cannot confirm how an extension behaves at runtime.</p>
         <dl><div><dt>Scan ID</dt><dd><code>{String(scan.id || "Not reported")}</code></dd></div><div><dt>Package SHA-256</dt><dd><code>{String(scan.artifact_sha256 || "Not reported")}</code></dd></div><div><dt>Analysis</dt><dd>{scan.analysis_status} · {coverage.providerDetail}</dd></div></dl>
       </details>
+      </div>
+      <div className={reportStyles.shell}>
       {validation ? (
         <Link className="dossierValidated" href="/benchmark">
           <span className="dossierValidatedMark">
@@ -170,7 +174,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
           <ChevronRight aria-hidden="true" />
         </Link>
       ) : null}
-      <div className={`dossierLayout ${reportStyles.layout}`}>
+      <div className={reportStyles.dossierLayout}>
         <DossierNavigation
           items={sections}
           active={active}
@@ -181,7 +185,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
             window.requestAnimationFrame(focusEvidencePanel);
           }}
         />
-        <section id="report-evidence" className="dossierContent" tabIndex={-1} aria-label={sections.find((section) => section.id === active)?.label}>
+        <section id="report-evidence" className={reportStyles.panel} tabIndex={-1} aria-label={sections.find((section) => section.id === active)?.label}>
           {active === "overview" ? (
             <OverviewSection
               decision={decision}
@@ -235,7 +239,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
             />
           ) : null}
           {active === "versions" ? (
-            <VersionsSection versions={versions} current={version} />
+            <VersionsSection id={id} versions={versions} current={version} />
           ) : null}
           {active === "publisher" ? (
             <PublisherSection extension={extension} files={files} />
@@ -248,10 +252,10 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
         </section>
       </div>
       <section id="report-workflow" className={reportStyles.workflow} aria-label="Continue this release review">
-        <div><span>Next step</span><h2>Manage this extension for your team</h2><p>Choose whether your team can use this version, then monitor it for updates.</p></div>
+        <div><span>Next step</span><h2>Manage this extension for your team</h2><p>Record a decision or watch for updates.</p></div>
         <ReportActions extensionId={id} version={version} scanId={scan.id} mode="workflow" />
       </section>
-      <section className="productReportAssistant" aria-label="Optional reviewer guide">
+      <section aria-label="Optional reviewer guide">
         <EvidenceIntelligenceReport
           extensionId={id}
           version={version}
@@ -259,6 +263,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
           signedIn={signedIn}
         />
       </section>
+      </div>
     </main>
   );
 }

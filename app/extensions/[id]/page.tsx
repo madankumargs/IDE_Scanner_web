@@ -1,13 +1,14 @@
+import ReleaseIdentity from "../ReleaseIdentity";
+import ui from "../release.module.css";
+import { reportSummary } from "@/app/registry/reportSummary";
 import type { ReportNotice } from "@/lib/admin/reportNotices";
 import ReportNoticeBanner from "@/app/ReportNoticeBanner";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { formatRating } from "../formatRating";
 import { notFound } from "next/navigation";
-import { BadgeCheck, ChevronRight, Download, GitCompareArrows } from "lucide-react";
-import {
-  getPublicVersionSummary,
-  getPublicInventory,
-} from "@/lib/productData";
+import { BadgeCheck, Download, GitCompareArrows } from "lucide-react";
+import { getPublicVersionSummary, getPublicInventory } from "@/lib/productData";
 import { rankRelatedExtensions } from "@/lib/relatedExtensions";
 import alternativesStyles from "@/app/extensions/alternatives.module.css";
 import DeepScanButton from "@/app/DeepScanButton";
@@ -25,28 +26,20 @@ import { extensionPageModel, scanDecision } from "@/lib/extensionPageModel";
 // actions and reports remain behind their own authenticated API/page routes.
 export const revalidate = 300;
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   const product = await getPublicVersionSummary(decodeURIComponent(id));
   if (!product) return { title: "Extension not found" };
   const name = product.extension.display_name || product.extension.id;
   const publisher = product.extension.publisher;
   return {
-    title: `${name} (${publisher}) — safety check`,
-    description: `See what the ${name} VS Code extension can access before you install it: permissions, capabilities, and changes between releases, analyzed by GuardRails.`,
+    title: `${name} by ${publisher} – VS Code extension permissions`,
+    description: `See what the ${name} VS Code extension can access and which versions GuardRails has checked. Compare releases and review permissions before installing.`,
     alternates: { canonical: `/extensions/${product.extension.id}` },
   };
 }
 
-export default async function ExtensionPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default async function ExtensionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const product = await getPublicVersionSummary(decodeURIComponent(id));
   if (!product) notFound();
@@ -81,30 +74,71 @@ export default async function ExtensionPage({
       ? `https://open-vsx.org/extension/${encodeURIComponent(product.extension.publisher)}/${encodeURIComponent(product.extension.name)}`
       : `https://marketplace.visualstudio.com/items?itemName=${encodeURIComponent(product.extension.id)}`;
   return (
-    <main className="extensionProfile productExtensionProfile">
-      {scan?.id ? <ReportNoticeBanner scanId={String(scan.id)} initial={(scan.report_notice||null) as ReportNotice|null}/> : null}
-      <header className="profileHeader productProfileHeader">
-        <div className="profileIdentity">
-          <ExtensionIcon
-            iconUrl={product.extension.icon_url}
-            publisher={product.extension.publisher}
-            name={product.extension.display_name}
-            size="lg"
+    <main className={ui.page} data-extension-profile>
+      {scan?.id ? (
+        <ReportNoticeBanner
+          scanId={String(scan.id)}
+          initial={(scan.report_notice || null) as ReportNotice | null}
+        />
+      ) : null}
+      <Link href="/registry" className={ui.back}>
+        ← Extension registry
+      </Link>
+      <header className={ui.cover}>
+        <div className="gr:min-w-0">
+          <ReleaseIdentity
+            extension={product.extension}
+            id={product.extension.id}
+            version={version}
+            label="Extension profile"
           />
-          <div>
+          <div className={ui.facts}>
             <span>
-              {product.extension.registry === "openvsx"
-                ? "Open VSX"
-                : "VS Marketplace"}
+              <strong>{formatCount(product.extension.installs)}</strong> installs
             </span>
-            <h1>{product.extension.display_name}</h1>
-            <code>{product.extension.id}</code>
-            <p>{product.extension.description}</p>
+            {formatRating(product.extension.rating) ? (
+              <span>
+                <strong>{formatRating(product.extension.rating)}</strong> rating
+              </span>
+            ) : null}
+            {product.extension.repository_url ? (
+              <a className="gr:text-accent" href={product.extension.repository_url}>
+                Repository ↗
+              </a>
+            ) : null}
+          </div>
+          <div className={ui.tools}>
+            <a href={`vscode:extension/${product.extension.id}`}>
+              Open in VS Code <Download size={16} />
+            </a>
+            <Link
+              href={`/compare?extension=${encodeURIComponent(product.extension.id)}&to=${encodeURIComponent(version)}`}
+            >
+              <GitCompareArrows size={15} />
+              Compare releases
+            </Link>
+            <WatchExtension extensionId={product.extension.id} />
           </div>
         </div>
-        <div className="profileActions">
+        <section id="overview" className={ui.decision} data-state={decision}>
+          <span className={ui.eyebrow}>Current release</span>
+          <h2>
+            {scan
+              ? decisionHeadline(decision)
+              : product.extension.scan_supported === false
+                ? "This package cannot be scanned here."
+                : "This version has not been scanned yet."}
+          </h2>
+          <p>
+            {scan
+              ? reportSummary(String(scan.decision_reason || "")) ||
+                "Open the report to see what the scan covered."
+              : product.extension.scan_supported === false
+                ? product.extension.scan_support_reason || "This package is incompatible with VS Code."
+                : "Check the publisher and release history before installing."}
+          </p>
           {scan ? (
-            <Link className="button buttonDark" href={reportHref}>
+            <Link className={ui.primary} href={reportHref}>
               Read Analysis Report
             </Link>
           ) : (
@@ -115,207 +149,75 @@ export default async function ExtensionPage({
               scanSupportReason={product.extension.scan_support_reason}
             />
           )}
-          <a
-            className="button buttonQuiet"
-            href={`vscode:extension/${product.extension.id}`}
-          >
-            Install <Download size={16} />
-          </a>
-          <Link
-            className="profileCompareAction"
-            href={`/compare?extension=${encodeURIComponent(product.extension.id)}&to=${encodeURIComponent(version)}`}
-          >
-            <GitCompareArrows size={15} />
-            Compare releases
-          </Link>
-        </div>
+        </section>
       </header>
-      <div className="profileFacts">
-        <span>
-          Publisher{" "}
-          <strong>
-            {product.extension.publisher}
-            {product.extension.publisher_verified ? (
-              <BadgeCheck size={15} aria-label={product.extension.registry === "openvsx" ? "Verified by Open VSX" : "Verified publisher domain on VS Marketplace"} />
-            ) : null}
-          </strong>
-        </span>
-        <span>
-          Installs <strong>{formatCount(product.extension.installs)}</strong>
-        </span>
-        <span>
-          Latest version <strong>{version}</strong>
-        </span>
-      </div>
-      <div className="profileLayout">
-        <div>
-          <section id="overview" className="profileSection">
+      <div className="gr:mt-10 gr:grid gr:gap-7 gr:min-w-0">
+        <PermissionPassport
+          passport={buildPermissionPassport({
+            extensionId: product.extension.id,
+            version,
+            latestVersion: version,
+            scan,
+          })}
+        />
+        <PermissionDiffCard
+          extensionId={product.extension.id}
+          currentVersion={version}
+          versions={product.versions}
+        />
+        <ReleaseTimeline extensionId={product.extension.id} releases={product.versions} />
+        <details className={ui.disclosure} id="documentation">
+          <summary>Publisher documentation</summary>
+          <div className={ui.paper}>
+            <ProfileReadme
+              extensionId={product.extension.id}
+              version={version}
+              registry={product.extension.registry === "openvsx" ? "openvsx" : "vs-marketplace"}
+              scanId={String(scan?.id || "")}
+              files={files}
+              documentationUrl={publisherReadmeHref}
+            />
+          </div>
+        </details>
+        {alternatives.length ? (
+          <section id="alternatives" className={`profileSection ${alternativesStyles.alternatives}`}>
             <header>
-              <span>Current release</span>
-              <h2>
-                {scan
-                  ? decisionHeadline(decision)
-                : product.extension.scan_supported === false
-                  ? "This package cannot be scanned here."
-                  : "This version has not been scanned yet."}
-              </h2>
+              <span>Related extensions</span>
+              <h2>Compare alternatives</h2>
             </header>
-            <p>
-              {scan
-                ? String(
-                    scan.decision_reason ||
-                      "Review the Analysis Report before installing.",
-                  )
-                : product.extension.scan_supported === false
-                  ? product.extension.scan_support_reason ||
-                    "This Marketplace package is not published as a VS Code-compatible extension."
-                  : "Read the README and version history, then request a security scan when you are ready."}
+            <p className={alternativesStyles.explainer}>
+              Review the published version and permissions of each alternative.
             </p>
-            {scan ? (
-              <Link className="profileReportLink" href={reportHref}>
-                Read Analysis Report <ChevronRight size={16} />
-              </Link>
-            ) : null}
-          </section>
-          <PermissionPassport
-            passport={buildPermissionPassport({
-              extensionId: product.extension.id,
-              version,
-              latestVersion: version,
-              scan,
-            })}
-            reportHref={scan ? reportHref : undefined}
-          />
-          <PermissionDiffCard
-            extensionId={product.extension.id}
-            currentVersion={version}
-            versions={product.versions}
-          />
-          <ReleaseTimeline
-            extensionId={product.extension.id}
-            releases={product.versions}
-          />
-          <ProfileReadme
-            extensionId={product.extension.id}
-            version={version}
-            registry={product.extension.registry === "openvsx" ? "openvsx" : "vs-marketplace"}
-            scanId={String(scan?.id || "")}
-            files={files}
-            documentationUrl={publisherReadmeHref}
-          />
-          <section id="versions" className="profileSection">
-            <header>
-              <span>Versions</span>
-              <h2>Release history</h2>
-            </header>
-            <div className="versionTable">
-              <div className="versionHead">
-                <span>Version</span>
-                <span>Scan status</span>
-                <span />
-              </div>
-              {product.versions.map((item) => {
-                const versionDecision = decisionState(item.decision);
-                const itemVersion = String(item.version);
+            <div className={alternativesStyles.grid}>
+              {alternatives.map((item) => {
+                const itemDecision = decisionState(item.decision);
                 return (
-                  <div className="versionRow" key={itemVersion}>
-                    <strong>{itemVersion}</strong>
-                    <span
-                      className={`scanState decisionState ${versionDecision}`}
-                    >
-                      {versionDecision === "not-scanned"
-                        ? "NOT SCANNED"
-                        : decisionLabel(versionDecision)}
+                  <Link
+                    className={alternativesStyles.card}
+                    href={`/extensions/${encodeURIComponent(item.extension_id)}`}
+                    key={item.extension_id}
+                  >
+                    <ExtensionIcon
+                      iconUrl={item.icon_url}
+                      publisher={item.publisher}
+                      name={item.display_name}
+                    />
+                    <span className={alternativesStyles.cardBody}>
+                      <strong>{item.display_name}</strong>
+                      <span className={alternativesStyles.publisher}>
+                        {item.publisher}
+                        {item.publisher_verified ? <BadgeCheck size={13} /> : null}
+                      </span>
+                      <span className={`scanState decisionState ${itemDecision}`}>
+                        {decisionLabel(itemDecision)}
+                      </span>
                     </span>
-                    <Link
-                      href={`/extensions/${encodeURIComponent(product.extension.id)}/versions/${encodeURIComponent(itemVersion)}`}
-                    >
-                      {versionDecision === "not-scanned"
-                        ? "View version"
-                        : "View report"}{" "}
-                      <ChevronRight size={15} />
-                    </Link>
-                  </div>
+                  </Link>
                 );
               })}
             </div>
           </section>
-          {alternatives.length ? (
-            <section
-              id="alternatives"
-              className={`profileSection ${alternativesStyles.alternatives}`}
-            >
-              <header>
-                <span>Reputable alternatives</span>
-                <h2>Safer picks for the same job</h2>
-              </header>
-              <p className={alternativesStyles.explainer}>
-                Similar extensions with a completed analysis and a cleaner
-                verdict, when they exist.
-              </p>
-              <div className={alternativesStyles.grid}>
-                {alternatives.map((item) => {
-                  const itemDecision = decisionState(item.decision);
-                  return (
-                    <Link
-                      className={alternativesStyles.card}
-                      href={`/extensions/${encodeURIComponent(item.extension_id)}`}
-                      key={item.extension_id}
-                    >
-                      <ExtensionIcon
-                        iconUrl={item.icon_url}
-                        publisher={item.publisher}
-                        name={item.display_name}
-                      />
-                      <span className={alternativesStyles.cardBody}>
-                        <strong>{item.display_name}</strong>
-                        <span className={alternativesStyles.publisher}>
-                          {item.publisher}
-                          {item.publisher_verified ? (
-                            <BadgeCheck size={13} />
-                          ) : null}
-                        </span>
-                        <span
-                          className={`scanState decisionState ${itemDecision}`}
-                        >
-                          {decisionLabel(itemDecision)}
-                        </span>
-                      </span>
-                    </Link>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
-        </div>
-        <aside className="profileAside">
-          <div>
-            <span>Package</span>
-            <dl>
-              <dt>Registry</dt>
-              <dd>
-                {product.extension.registry === "openvsx"
-                  ? "Open VSX"
-                  : "VS Marketplace"}
-              </dd>
-              <dt>Rating</dt>
-              <dd>{product.extension.rating || "Not reported"}</dd>
-              <dt>Repository</dt>
-              <dd>
-                {product.extension.repository_url ? (
-                  <a href={product.extension.repository_url}>Open source</a>
-                ) : (
-                  "Not declared"
-                )}
-              </dd>
-            </dl>
-          </div>
-          <div>
-            <span>Watch releases</span>
-            <p>Get a reminder when this extension publishes a new version.</p>
-            <WatchExtension extensionId={product.extension.id} />
-          </div>
-        </aside>
+        ) : null}
       </div>
     </main>
   );
@@ -337,11 +239,11 @@ function decisionLabel(value: ReturnType<typeof decisionState>): string {
 }
 function decisionHeadline(value: ReturnType<typeof decisionState>): string {
   return value === "allow"
-    ? "Analysis completed; capabilities are documented below."
+    ? "Analysis complete"
     : value === "review"
-      ? "Flagged behavior needs context before installing."
+      ? "Review before installing"
       : value === "block"
-        ? "Team policy must resolve the flagged evidence for this version."
+        ? "Flagged by policy"
         : value === "incomplete"
           ? "The scan needs to finish."
           : "This version has not been scanned yet.";

@@ -12,7 +12,7 @@ export default function CoverageSection({ scan }: { scan: ReportScan }) {
   const executable = arrayLength(coverage.executable_candidates);
   const files = Number(inventory.file_count || arrayLength(inventory.files));
   return <>
-    <DossierSectionHead eyebrow="Analysis boundary" title="What was actually assessed" detail="See which files and analyzers completed. Coverage does not establish that an extension is safe." />
+    <DossierSectionHead eyebrow="Analysis boundary" title="Scan coverage" detail="See which files and analyzers completed. Coverage does not establish that an extension is safe." />
     <div className="coverageGrid coverageExplained">
       <Fact label={presentation.label} value={`${presentation.percent}%`} detail={presentation.providerDetail} />
       <Fact label="Declared entrypoints" value={String(declared)} detail={declared ? "Declared by the extension manifest" : "No launch entrypoints were declared"} />

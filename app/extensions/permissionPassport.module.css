@@ -1,288 +1,202 @@
 .passport {
-  overflow: hidden;
-  margin: 0 0 46px;
-  border: 1px solid #d7dee5;
-  border-radius: 20px;
-  background: #fff;
-  box-shadow: 0 24px 70px #2c435712;
+  min-width: 0;
+  container-type: inline-size;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-panel);
+  color: var(--ui-type);
+  border-radius: 16px;
+  padding: clamp(18px, 3vw, 34px);
+  font-family: var(--sans);
+  overflow-wrap: anywhere;
 }
-.passport > header {
+.compact {
+  padding: 20px;
+}
+.passport header,
+.passport footer,
+.summary,
+.relationships {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 30px;
-  padding: 28px;
-  background:
-    radial-gradient(circle at 8% 0, #edf7f4 0, transparent 40%),
-    linear-gradient(120deg, #f5f8ff, #fff 68%);
+  gap: 16px;
+  flex-wrap: wrap;
 }
-.passport header > div:first-child {
-  max-width: 690px;
-}
-.passport header span {
-  color: #2f7f76;
-  font: 800 12px var(--mono);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+.passport header > div:first-child > span,
+.summary span {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  color: var(--ui-accent);
 }
 .passport h2 {
-  margin: 8px 0 !important;
-  font-size: 30px !important;
+  margin: 6px 0 10px;
+  font: 500 clamp(23px, 3vw, 31px) / 1.2 var(--sans);
+  letter-spacing: -0.035em;
+  color: var(--ui-type);
 }
-.passport header p {
-  max-width: 650px;
-  margin: 0;
-  color: #596674;
+.passport p {
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.5;
+  color: var(--ui-secondary);
+  margin: 0;
 }
 .freshness {
   display: grid;
   gap: 4px;
-  min-width: 190px;
-  border: 1px solid #bfd0ea;
-  border-radius: 12px;
-  padding: 12px 14px;
-  background: #fff;
-}
-.freshness strong {
-  font-size: 13px;
+  font-size: 14px;
 }
 .freshness small {
-  color: #65717d;
-  font-size: 12px;
+  color: var(--ui-secondary);
+  font-size: 13px;
 }
-.freshness.current {
-  border-color: #52b9a3;
-  background: #f6ffe9;
+.newer_release,
+.pending,
+.relationshipReview {
+  color: var(--ui-review);
 }
-.freshness.newer_release {
-  border-color: #f0c26c;
-  background: #fff8e8;
-}
-.freshness.pending,
-.freshness.unavailable {
-  border-color: #e4b3ab;
-  background: #fff4f1;
+.current {
+  color: var(--ui-type);
 }
 .summary {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  border-block: 1px solid #e1e6eb;
-  background: #f8fafb;
+  margin: 24px 0 14px;
 }
-.summary span {
+.summary > div {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 52px;
-  border-right: 1px solid #e1e6eb;
-  padding: 0 18px;
-  color: #68737e;
-  font-size: 12px;
+  flex: 1;
+  gap: 5px;
+  min-width: 100px;
 }
-.summary span:last-child {
-  border: 0;
+.summary i {
+  height: 4px;
+  flex: 1;
+  background: #414657;
+  border-radius: 2px;
 }
-.summary b {
-  color: #4b3f3a;
-  font-size: 13px;
+.summary [data-state="observed"] {
+  background: var(--ui-accent);
 }
 .categories {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  background: #e1e6eb;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 .categories article {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 13px;
-  min-height: 150px;
-  padding: 21px;
-  background: #fff;
+  align-content: start;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  background: var(--ui-canvas);
+  padding: 18px;
+  border-radius: 10px;
 }
-.categories article > svg {
-  width: 21px;
-  color: #2f7f76;
+.categories svg,
+.relationships svg {
+  width: 19px;
+  height: 19px;
+  color: var(--ui-secondary);
 }
 .categories article > div {
   display: grid;
-  gap: 4px;
-}
-.categories span {
-  color: #6b7681;
-  font-size: 12px;
+  gap: 6px;
 }
 .categories strong {
   font-size: 17px;
+  font-weight: 500;
+  color: var(--ui-type);
 }
-.categories p {
-  margin: 5px 0 0;
-  color: #5d6975;
-  font-size: 12px;
+.categories span,
+.categories p,
+.categories em,
+.passport footer {
+  font-size: 14px;
+  color: var(--ui-secondary);
   line-height: 1.5;
 }
 .categories em {
   display: flex;
   align-items: center;
   gap: 5px;
-  border-radius: 20px;
-  padding: 5px 8px;
-  background: #f0f2f4;
-  color: #606a74;
-  font: 800 12px var(--mono);
+  grid-column: 2;
+  grid-row: 1;
   font-style: normal;
-  white-space: nowrap;
-}
-.categories em svg {
-  width: 12px;
-}
-.categories article[data-state="observed"] {
-  box-shadow: inset 3px 0 #2f7f76;
-}
-.categories article[data-state="observed"] em {
-  background: var(--ledger-signal-soft, #edf7f4);
-  color: var(--ledger-signal-ink, #24645f);
-}
-.relationships {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  border-top: 1px solid #e1e6eb;
-  padding: 16px 22px;
-  background: #f8fafb;
-}
-.relationships > svg {
-  width: 20px;
-  color: #2f7f76;
-}
-.relationships > div {
-  display: grid;
-  gap: 3px;
-}
-.relationships strong {
   font-size: 13px;
 }
-.relationships p {
-  margin: 0;
-  color: #65717d;
-  font-size: 12px;
-  line-height: 1.45;
+.categories article > div {
+  grid-column: 1/-1;
+  grid-row: 2;
 }
-.relationships em {
-  border-radius: 20px;
-  padding: 5px 8px;
-  background: #edf7f4;
-  color: #24645f;
-  font: 800 12px var(--mono);
-  font-style: normal;
-  white-space: nowrap;
+.categories em svg {
+  width: 14px;
+  height: 14px;
 }
-.relationshipReview {
-  background: #fff8e8;
+.categories [data-state="observed"] :is(svg, em) {
+  color: var(--ui-accent);
 }
-.relationshipReview > svg,
-.relationshipReview em {
-  color: #8a5b00;
+.categories [data-state="unknown"] em {
+  color: var(--ui-review);
 }
-.relationshipReview em {
-  background: #fff0c9;
+.relationships {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
 }
-.passport > footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 16px 22px;
-  background: #f8fafb;
+.relationships div {
+  flex: 1;
+  min-width: min(230px, 100%);
 }
-.passport > footer > span {
-  color: #65717d;
-  font-size: 12px;
+.passport footer {
+  margin-top: 20px;
 }
 .passport footer > div {
   display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-.passport footer button,
-.passport footer a {
-  display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 38px;
-  border: 1px solid #ccd4dc;
-  border-radius: 8px;
-  padding: 0 11px;
-  background: #fff;
-  color: #4b3f3a;
-  font: 800 12px var(--sans);
+  gap: 10px;
+  flex-wrap: wrap;
 }
-.passport footer a {
-  border-color: #17191f;
-  background: #17191f;
-  color: #fff;
+.passport footer :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 7px;
+  background: var(--ui-raised);
+  color: var(--ui-type);
+  font: 500 14px var(--sans);
+  cursor: pointer;
+  text-decoration: none;
+}
+.passport footer :is(button, a):hover {
+  border-color: var(--ui-accent);
 }
 .passport footer svg {
-  width: 14px;
+  width: 15px;
+  height: 15px;
 }
-.compact {
-  margin: 20px 0;
-}
-.compact > header {
-  padding: 22px;
-}
-.compact h2 {
-  font-size: 24px !important;
-}
-.compact .categories article {
-  min-height: 125px;
-}
-.compact .summary {
-  display: none;
-}
-@media (max-width: 760px) {
-  .passport > header,
-  .passport > footer {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .freshness {
-    min-width: 0;
-  }
-  .summary {
-    grid-template-columns: 1fr;
-  }
-  .summary span {
-    border-right: 0;
-    border-bottom: 1px solid #e1e6eb;
-  }
+@container (max-width:800px) {
   .categories {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width:510px) {
+  .categories {
+    grid-template-columns: minmax(0, 1fr);
   }
   .categories article {
-    grid-template-columns: 38px minmax(0, 1fr);
+    padding: 14px;
+    gap: 6px 10px;
   }
-  .categories em {
-    grid-column: 2;
-    width: max-content;
-  }
-  .relationships {
-    grid-template-columns: 28px minmax(0, 1fr);
-  }
-  .relationships em {
-    grid-column: 2;
-    width: max-content;
-  }
-  .passport footer > div {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .passport footer a {
+  .categories article > div {
     grid-column: 1/-1;
-    justify-content: center;
+  }
+  .freshness {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }

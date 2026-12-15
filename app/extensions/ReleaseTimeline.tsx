@@ -1,13 +1,67 @@
 import Link from "next/link";
-import { CheckCircle2, ChevronRight, CircleAlert, Clock3, ScanSearch } from "lucide-react";
-import Badge from "@/app/ui/Badge";
-import styles from "./releaseTimeline.module.css";
+import { ArrowUpRight } from "lucide-react";
+import ui from "./releaseTimeline.module.css";
 
-type ReleaseRow={version?:unknown;decision?:unknown;scan_state?:unknown;published_at?:unknown;is_latest?:unknown};
-export default function ReleaseTimeline({extensionId,releases}:{extensionId:string;releases:ReleaseRow[]}){
-  const visible=releases.slice(0,6);
-  return <section className={styles.timeline} aria-labelledby="release-timeline-heading"><header><div><span>Release timeline</span><h2 id="release-timeline-heading">Know which updates were checked.</h2><p>Each decision stays with the version that produced it. A newer release never inherits an older result.</p></div><Badge tone="info" icon={<Clock3/>}>{releases.length} published versions</Badge></header><div>{visible.map((release)=>{const version=String(release.version||"unknown");const decision=String(release.decision||"");const state=decisionTone(decision);const Icon=decision?decision==="allow"?CheckCircle2:CircleAlert:ScanSearch;return <article key={version}><span className={styles.rail}><i/><b/></span><div className={styles.releaseIdentity}><small>{release.is_latest?"Latest release":"Earlier release"}</small><strong>{version}</strong><time>{formatDate(release.published_at)}</time></div><div className={styles.releaseStatus}><Icon/><span><strong>{decisionLabel(decision)}</strong><small>{decision?"Result applies only to this version":"No public decision is attached"}</small></span></div><Badge tone={state}>{decision?"Checked":"Not scanned"}</Badge><Link href={`/extensions/${encodeURIComponent(extensionId)}/versions/${encodeURIComponent(version)}`} aria-label={`Open version ${version}`}>Open <ChevronRight/></Link></article>})}</div>{releases.length>visible.length?<footer>{releases.length-visible.length} earlier versions remain available in the full release history.</footer>:null}</section>;
+type Release = { version?: unknown; decision?: unknown; published_at?: unknown; is_latest?: unknown };
+const labels = new Map([
+  ["allow", "Analyzed"],
+  ["review", "Needs review"],
+  ["block", "Flagged by policy"],
+  ["incomplete", "Analysis pending"],
+]);
+
+export default function ReleaseTimeline({
+  extensionId,
+  releases,
+}: {
+  extensionId: string;
+  releases: Release[];
+}) {
+  const versions = releases.filter((item) => item.version);
+  function row(item: Release) {
+    const version = String(item.version);
+    const decision = String(item.decision || "");
+    const date = new Date(String(item.published_at || ""));
+    return (
+      <li key={version}>
+        <Link
+          href={`/extensions/${encodeURIComponent(extensionId)}/versions/${encodeURIComponent(version)}`}
+          aria-label={`Open version ${version}`}
+        >
+          <strong>
+            {version}
+            {item.is_latest ? <small>Latest</small> : null}
+          </strong>
+          {Number.isFinite(date.getTime()) ? (
+            <time dateTime={date.toISOString()}>
+              {date.toLocaleDateString("en-US", { timeZone: "UTC", dateStyle: "medium" })}
+            </time>
+          ) : (
+            <span>Publish date unavailable</span>
+          )}
+          <span data-decision={decision}>{labels.get(decision) || "Not analyzed"}</span>
+          <ArrowUpRight size={16} aria-hidden />
+        </Link>
+      </li>
+    );
+  }
+  if (!versions.length) return null;
+  return (
+    <section className={ui.timeline} id="versions" aria-labelledby="release-timeline-heading">
+      <header>
+        <h2 id="release-timeline-heading">Release history</h2>
+        <span>
+          {versions.length} {versions.length === 1 ? "version" : "versions"}
+        </span>
+      </header>
+      <p>Each scan covers one version. Check the result again before updating.</p>
+      <ul>{versions.slice(0, 5).map(row)}</ul>
+      {versions.length > 5 && (
+        <details>
+          <summary>Earlier versions ({versions.length - 5})</summary>
+          <ul>{versions.slice(5).map(row)}</ul>
+        </details>
+      )}
+    </section>
+  );
 }
-function decisionLabel(value:string){return value==="allow"?"Analyzed":value==="review"?"Attention · see findings":value==="block"?"Flagged by policy":value==="incomplete"?"Analysis pending":"Not analyzed"}
-function decisionTone(value:string):"allow"|"review"|"block"|"neutral"{return value==="allow"?"allow":value==="block"?"block":value?"review":"neutral"}
-function formatDate(value:unknown){if(!value)return "Publish date unavailable";const date=new Date(String(value));return Number.isNaN(date.getTime())?"Publish date unavailable":new Intl.DateTimeFormat("en",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(date)}

@@ -2,9 +2,9 @@
 const summaries = new Map([
   ["Open the exact artifact evidence.", "Open the report to see what was checked."],
   ["Correlated static evidence matches a realistic abuse path and needs manual verification.",
-    "The scan flagged a combination of code patterns. Review the findings before installing this version."],
+    "The scan flagged a combination of code patterns. Check what this version can access before installing it."],
   ["Sandbox observation evidence matched a realistic abuse path and needs manual verification.",
-    "The extension showed potentially harmful behavior in a test environment. Review the findings before installing."],
+    "The extension showed potentially harmful behavior in a test environment. Review this version before installing it."],
   ["Analysis completed without actionable evidence or unapproved baseline changes.",
     "The scan found no issues requiring action or unapproved changes."],
 ]);
