@@ -22,7 +22,7 @@ test("launch conversion gates preserve public reports and expose the next action
   await page.route("**/api/deep-scans/health", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ accepting_requests: true, status: "ready" }) }));
   await page.goto("/extensions/GitHub.copilot/versions/1.388.0");
   await expect(page.getByRole("link", { name: /Sign in for Full Analysis/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Back to extension profile/i })).toHaveAttribute("href", "/extensions/GitHub.copilot");
+  await expect(page.getByRole("link", { name: /Read README and releases/i })).toHaveAttribute("href", "/extensions/GitHub.copilot");
 
   await page.goto("/workspace");
   await expect(page.getByRole("link", { name: /Create your workspace/i })).toBeVisible();

@@ -10,6 +10,13 @@ const guest = { ...catalog.find(item => item.id === "GitHub.copilot"), id: "e2e.
   display_name: "Guest Scan Test Fixture", publisher: "E2E", latest_version: "1.0.0", latest_scan: null };
 createServer((request, response) => {
   if (request.url === "/health") { response.writeHead(200); response.end("ready"); return; }
+  // Only the local Playwright provider recognizes the synthetic report reader.
+  if (request.method === "GET" && request.url === "/auth/v1/user" &&
+      request.headers.authorization === "Bearer fixture-report-reader") {
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ id: "fixture-reader", email: "reader@example.test" }));
+    return;
+  }
   if (request.url === "/summary.json") {
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify({ inventory, catalog: [...catalog, guest].map(item => ({ ...item, latest_scan: null })) }));

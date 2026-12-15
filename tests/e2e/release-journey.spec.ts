@@ -67,6 +67,16 @@ for (const width of [360, 1366]) {
     const path = new URL((await signIn.getAttribute("href"))!, page.url()).searchParams.get("next")!;
     expect(path.startsWith(profile + "/versions/1.388.0/scans/")).toBe(true);
     await page.goto(path);
+    await expect(page).toHaveURL(url => url.pathname === "/account" && url.searchParams.get("next") === path);
+    await expect(page.getByRole("heading", { name: "Sign in to GuardRails" })).toBeVisible();
+    await expect(page.locator("#report-evidence")).toHaveCount(0);
+
+    // Exercise the same report and all twelve sections with the local fixture provider.
+    await page.route(url => url.origin === "http://127.0.0.1:8765" && url.pathname === path, route =>
+      route.continue({ headers: { ...route.request().headers(), authorization: "Bearer fixture-report-reader" } })
+    );
+    await page.goto(path);
+    await expect(page).toHaveURL(url => url.pathname === path);
     const next = page.getByRole("region", { name: "Security outcome" }).getByRole("link");
     await readableAction(next);
     await fit();

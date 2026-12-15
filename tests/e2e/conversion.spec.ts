@@ -15,7 +15,7 @@ test("public report stays readable and provides the full-analysis next step", as
   await page.goto("/extensions/GitHub.copilot/versions/1.388.0");
   await expect(page.getByText("Extension Security Summary", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /Sign in for Full Analysis/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Back to extension profile/i })).toHaveAttribute("href", "/extensions/GitHub.copilot");
+  await expect(page.getByRole("link", { name: /Read README and releases/i })).toHaveAttribute("href", "/extensions/GitHub.copilot");
 });
 
 test("Registry search leads with the public profile", async ({ page }) => {
