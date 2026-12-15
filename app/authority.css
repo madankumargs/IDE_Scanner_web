@@ -75,7 +75,6 @@
 .architectureBands article,
 .message,
 .workspaceSection,
-.dossierContent,
 .packageAside > div,
 .whyCard,
 .identityCard,
@@ -140,8 +139,7 @@
 /* One eyebrow treatment site-wide. */
 .kicker,
 .eyebrow,
-.productSectionHead > span,
-.dossierHead > span {
+.productSectionHead > span {
   color: var(--ledger-signal) !important;
 }
 

@@ -1,26 +1,77 @@
-import { Boxes, Network, Package, Terminal } from "lucide-react";
+import styles from "./reportShell.module.css";
 import DossierSectionHead from "@/app/dossier/DossierSectionHead";
 
 export type CapabilityRecord = Record<string, unknown>;
 
-export function normalizeCapabilities(value: unknown): Record<string, CapabilityRecord> {
+export function normalizeCapabilities(
+  value: unknown,
+): Record<string, CapabilityRecord> {
   if (Array.isArray(value)) {
-    return Object.fromEntries(value.filter((item): item is CapabilityRecord => Boolean(item) && typeof item === "object" && !Array.isArray(item)).map((item, index) => [String(item.id || `capability-${index}`), item]));
+    return Object.fromEntries(
+      value
+        .filter(
+          (item): item is CapabilityRecord =>
+            Boolean(item) && typeof item === "object" && !Array.isArray(item),
+        )
+        .map((item, index) => [String(item.id || `capability-${index}`), item]),
+    );
   }
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, CapabilityRecord> : {};
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, CapabilityRecord>)
+    : {};
 }
 
-export default function CapabilitiesSection({ capabilities }: { capabilities: Record<string, CapabilityRecord> }) {
+export default function CapabilitiesSection({
+  capabilities,
+}: {
+  capabilities: Record<string, CapabilityRecord>;
+}) {
   const entries = Object.entries(capabilities);
-  return <>
-    <DossierSectionHead eyebrow="Capabilities" title="What this extension can access" detail="Check whether the access this package requests makes sense for what the extension does." />
-    {entries.length ? <div className="dossierCapabilityGrid">{entries.map(([key, value]) => <article key={key}>{capabilityIcon(key)}<div><strong>{key.replaceAll("_", " ")}</strong><p>{Array.isArray(value.evidence) ? `${value.evidence.length} recorded location(s)` : "Declared or detected capability"}</p></div></article>)}</div> : <div className="dossierEmpty"><p>This scan did not record any capabilities.</p></div>}
-  </>;
-}
-
-function capabilityIcon(key: string) {
-  if (key.includes("network")) return <Network />;
-  if (key.includes("shell") || key.includes("process")) return <Terminal />;
-  if (key.includes("dependency")) return <Package />;
-  return <Boxes />;
+  const counts = entries.map(([, value]) =>
+    Array.isArray(value?.evidence) ? value.evidence.length : null,
+  );
+  const maxCount = Math.max(1, ...counts.map((count) => count ?? 0));
+  return (
+    <>
+      <DossierSectionHead
+        eyebrow="Capabilities"
+        title="What this extension can access"
+        detail="Bars show the number of locations recorded for each capability. Counts alone do not indicate risk."
+      />
+      {entries.length ? (
+        <dl className={styles.distribution}>
+          {entries.map(([key], index) => {
+            const count = counts[index];
+            const label = key.replaceAll("_", " ");
+            return (
+              <div key={key}>
+                <dt>{label.slice(0, 1).toUpperCase() + label.slice(1)}</dt>
+                <dd>
+                  {count === null ? (
+                    "Detected"
+                  ) : (
+                    <>
+                      <meter
+                        aria-hidden="true"
+                        min="0"
+                        max={maxCount}
+                        value={count}
+                      />
+                      <span>
+                        {count} {count === 1 ? "location" : "locations"}
+                      </span>
+                    </>
+                  )}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      ) : (
+        <div className="dossierEmpty">
+          <p>This scan did not record any capabilities.</p>
+        </div>
+      )}
+    </>
+  );
 }

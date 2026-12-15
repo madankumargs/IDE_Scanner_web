@@ -155,7 +155,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
         <dl><div><dt>Scan ID</dt><dd><code>{String(scan.id || "Not reported")}</code></dd></div><div><dt>Package SHA-256</dt><dd><code>{String(scan.artifact_sha256 || "Not reported")}</code></dd></div><div><dt>Analysis</dt><dd>{scan.analysis_status} · {coverage.providerDetail}</dd></div></dl>
       </details>
       </div>
-      <div className={`dossierPage productReportPage ${reportStyles.shell}`}>
+      <div className={reportStyles.shell}>
       {validation ? (
         <Link className="dossierValidated" href="/benchmark">
           <span className="dossierValidatedMark">
@@ -174,7 +174,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
           <ChevronRight aria-hidden="true" />
         </Link>
       ) : null}
-      <div className={`dossierLayout ${reportStyles.layout}`}>
+      <div className={reportStyles.dossierLayout}>
         <DossierNavigation
           items={sections}
           active={active}
@@ -185,7 +185,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
             window.requestAnimationFrame(focusEvidencePanel);
           }}
         />
-        <section id="report-evidence" className="dossierContent" tabIndex={-1} aria-label={sections.find((section) => section.id === active)?.label}>
+        <section id="report-evidence" className={reportStyles.panel} tabIndex={-1} aria-label={sections.find((section) => section.id === active)?.label}>
           {active === "overview" ? (
             <OverviewSection
               decision={decision}
@@ -239,7 +239,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
             />
           ) : null}
           {active === "versions" ? (
-            <VersionsSection versions={versions} current={version} />
+            <VersionsSection id={id} versions={versions} current={version} />
           ) : null}
           {active === "publisher" ? (
             <PublisherSection extension={extension} files={files} />
@@ -252,10 +252,10 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
         </section>
       </div>
       <section id="report-workflow" className={reportStyles.workflow} aria-label="Continue this release review">
-        <div><span>Next step</span><h2>Manage this extension for your team</h2><p>Choose whether your team can use this version, then monitor it for updates.</p></div>
+        <div><span>Next step</span><h2>Manage this extension for your team</h2><p>Record a decision or watch for updates.</p></div>
         <ReportActions extensionId={id} version={version} scanId={scan.id} mode="workflow" />
       </section>
-      <section className="productReportAssistant" aria-label="Optional reviewer guide">
+      <section aria-label="Optional reviewer guide">
         <EvidenceIntelligenceReport
           extensionId={id}
           version={version}

@@ -5,6 +5,7 @@ import type { ReportNotice } from "@/lib/admin/reportNotices";
 import ReportNoticeBanner from "@/app/ReportNoticeBanner";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { formatRating } from "../formatRating";
 import { notFound } from "next/navigation";
 import { BadgeCheck, Download, GitCompareArrows } from "lucide-react";
 import { getExtensionProduct, getPublicInventory, getVersionProduct } from "@/lib/productData";
@@ -94,9 +95,9 @@ export default async function ExtensionPage({ params }: { params: Promise<{ id: 
             <span>
               <strong>{formatCount(product.extension.installs)}</strong> installs
             </span>
-            {product.extension.rating ? (
+            {formatRating(product.extension.rating) ? (
               <span>
-                <strong>{product.extension.rating}</strong> rating
+                <strong>{formatRating(product.extension.rating)}</strong> rating
               </span>
             ) : null}
             {product.extension.repository_url ? (

@@ -91,21 +91,11 @@
 .onboardingPage .onboardingForm fieldset button:focus-visible { outline: 3px solid rgba(201, 255, 69, .7); outline-offset: 2px; }
 .onboardingPage .onboardingForm > .button { width: 100%; justify-content: center; min-height: 46px; border-radius: 8px; font-size: 14px; }
 
-.dossierPage { padding-top: 34px !important; }
-.dossierPage .dossierHeaderFacts { display: block; margin: 22px 0 !important; padding-top: 18px; border-top: 1px solid var(--line); }
-.dossierPage .dossierHeaderFacts dt { color: var(--faint); font-size: 12px; }
-.dossierPage .dossierHeaderFacts dd { max-width: 30ch; font-size: 13px; }
-.dossierPage .reportActions { margin-top: 0; }
-.dossierPage .reportActions .button { border-radius: 7px; }
-
-.dossierPage .dossierLayout { gap: clamp(26px, 4vw, 52px) !important; padding-top: 42px !important; }
-
 @media (max-width: 760px) {
   .onboardingPage { grid-template-columns: 1fr !important; gap: 24px !important; }
   .onboardingPage .onboardingIntro { padding-block: 0; }
   .onboardingPage .onboardingIntro h1 { font-size: 42px !important; }
   .onboardingPage .onboardingForm { padding: 22px !important; }
-  .dossierPage .dossierLayout { padding-top: 26px !important; }
 }
 
 @media (max-width: 420px) {

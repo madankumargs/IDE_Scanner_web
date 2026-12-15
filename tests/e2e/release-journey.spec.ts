@@ -79,6 +79,27 @@ for (const width of [360, 1366]) {
     } else {
       await expect(page.locator("#report-workflow")).toBeInViewport();
     }
+    const tabs = page.locator(".dossierRail a");
+    const names = await tabs.evaluateAll((links) => links.map(link => (link as HTMLAnchorElement).hash.slice(1)));
+    expect(names).toHaveLength(12);
+    const issues: unknown[] = [];
+    for (const section of names) {
+      if (width < 820) {
+        await page.locator(".dossierRail select").selectOption(section);
+      } else {
+        await page.locator(`.dossierRail a[href="#${section}"]`).click();
+      }
+      await expect(page.locator(".dossierRail [aria-current=location]")).toHaveAttribute("href", "#" + section);
+      await fit();
+      const audit = await new AxeBuilder({ page })
+        .include(section === "overview" ? "main" : "#report-evidence")
+        .withRules(["color-contrast"])
+        .analyze();
+      for (const rule of audit.violations) {
+        for (const node of rule.nodes) issues.push([section, node.target, node.failureSummary]);
+      }
+    }
+    expect(issues).toEqual([]);
   });
 }
 
