@@ -16,6 +16,7 @@ type Props = Pick<ExtensionDossierData, "id" | "version" | "extension" | "scan">
   capabilityCount?: number;
   fileCount: number;
   verdict: ReportVerdict;
+  highlight?: string;
   onInspect?: () => void;
 };
 
@@ -67,16 +68,20 @@ export default function DossierHeader({
   capabilityCount = 0,
   fileCount,
   verdict,
+  highlight,
   onInspect,
 }: Props) {
   const decision = verdict.decision;
   const action = reportAction({ decision, actionableCount, capabilityCount });
   const label = decision[0].toUpperCase() + decision.slice(1);
+  const explanation = highlight && verdict.complete && (decision === "review" || decision === "block")
+    ? (decision === "block" ? "Block this release. " : "Review before installing. ") + highlight
+    : verdict.reason;
   return (
     <header className={`${ui.cover} ${styles.header}`}>
       <div className="gr:min-w-0">
-        <ReleaseIdentity extension={extension} id={id} version={version} label="Extension release report" />
-        <p className={ui.context}>{marketplaceLabel(verdict.registry) || "Registry not reported"} · {extension.publisher || "Publisher not reported"}</p>
+        <ReleaseIdentity extension={extension} id={id} version={version} label="Extension release report"
+          sourceLabel={marketplaceLabel(verdict.registry) || "Registry not reported"} />
         <div className={ui.tools}>
           <Link
             href={`/compare?extension=${encodeURIComponent(id)}&to=${encodeURIComponent(version)}&toScanId=${encodeURIComponent(String(scan.id || ""))}`}
@@ -87,13 +92,10 @@ export default function DossierHeader({
         </div>
       </div>
       <section className={ui.decision} data-state={decision} aria-label="Security outcome">
+        <div className={ui.eyebrow}>Scan result</div>
+        <strong>{label}</strong>
         <CoverageHint fileCount={fileCount} scan={scan} verdict={verdict} />
-        <div className={ui.eyebrow}>Scan result · {label}</div>
-        <strong>
-          {label}
-        </strong>
-        <p>{reportSummary(verdict.reason)}</p>
-        <p className={ui.context}>Coverage · {verdict.coverageText} · Required analyzers · {verdict.analyzerStatus}</p>
+        <p>{reportSummary(explanation)}</p>
         <a className={ui.primary} href={action.href} onClick={action.href === "#alerts" && onInspect ? (event) => { event.preventDefault(); onInspect(); } : undefined}>
           {action.label} <ArrowDown size={15} aria-hidden="true" />
         </a>

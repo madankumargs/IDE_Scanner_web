@@ -4,7 +4,6 @@ import ReleaseTimeline from "./extensions/ReleaseTimeline";
 import ui from "./extensions/release.module.css";
 import { reportSummary } from "./registry/reportSummary";
 import PublicAnalysisCallout from "@/app/PublicAnalysisCallout";
-import { scanDecision } from "@/lib/extensionPageModel";
 import { reportVerdict } from "@/lib/reportVerdict";
 import type { CatalogExtension } from "@/lib/productData";
 import PermissionPassport from "@/app/extensions/PermissionPassport";

@@ -105,10 +105,10 @@ for (const [width, height] of [[360, 800], [390, 844], [1440, 900]]) {
     await expect(reportPanel.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
     await expect(reportPanel.getByRole("link", { name: /compare/i })).toHaveCount(0);
     const reportHref = await report.getAttribute("href");
-    await expect(reportPanel.getByRole("heading")).toBeVisible();
+    const heading = await reportPanel.getByRole("heading").textContent();
     await report.click();
     await expect(page).toHaveURL(new URL(reportHref!, page.url()).href);
-    await expect(page.getByRole("region", { name: "Security outcome" })).toBeVisible();
+    await expect(page.locator("h1")).toContainText(heading!);
     await page.goto("/");
     await caseLink.click();
     await expect(page).toHaveURL(/\/research\/nx-console-18-95-0$/);

@@ -1,30 +1,5 @@
-.outcome[data-verdict="allow"] { --accent: var(--brand); }
-.outcome[data-verdict="review"] { --accent: var(--review); }
-.outcome[data-verdict="block"] { --accent: var(--block); }
-.outcome[data-verdict="incomplete"] { --accent: var(--info); }
-
-/* Outrank the legacy product and dossier rules without changing other surfaces. */
-.header > .outcome[data-verdict]:global(.dossierDecision) {
-  min-width: 0;
-  overflow: visible !important;
-  overflow-wrap: anywhere;
-  border-left: 3px solid var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 6%, var(--product-paper)) !important;
-  padding: 14px 18px !important;
-}
-.header > .outcome[data-verdict] > strong {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: color-mix(in srgb, var(--accent) 88%, var(--report-ink)) !important;
-}
-.header > .outcome[data-verdict] > p { color: var(--report-ink) !important; }
-.header :global(.button.buttonQuiet):is(:hover, :focus-visible) {
-  color: var(--ledger-signal-ink) !important;
-  background: var(--ledger-signal-hover) !important;
-}
 .header :is(button, a):focus-visible {
-  outline: 2px solid var(--ledger-focus) !important;
+  outline: 2px solid var(--ui-accent) !important;
   outline-offset: 3px;
 }
 .coverage {

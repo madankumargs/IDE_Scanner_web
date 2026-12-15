@@ -22,7 +22,10 @@ it.each([
   ["custom-platform", "custom-platform"],
   ["", "Registry not reported"],
 ])("renders the source label for %s", (registry, label) => {
-  expect(header(registry)).toContain(label + " · demo");
+  const html = header(registry);
+  expect(html.split(">" + label + "<")).toHaveLength(2);
+  expect(html).toContain(">demo<");
+  if (label !== "VS Marketplace") expect(html).not.toContain("VS Marketplace");
 });
 
 it("shows actual executable file counts and only completed analyzers in the coverage tooltip", () => {

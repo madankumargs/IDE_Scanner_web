@@ -50,7 +50,7 @@ export default function OverviewSection({
 
   return <div className={styles.evidenceOverview} id="overview">
     <div className={styles.decisionGrid}>
-      <section data-report-section="alerts" aria-labelledby="report-findings-heading">
+      <section data-report-section="alerts" tabIndex={-1} aria-labelledby="report-findings-heading">
         <div className={styles.sectionHeading}>
           <h2 id="report-findings-heading">Why this outcome</h2>
           {(actionableGroups.length > 0 || noteGroups.length > 0) && (
@@ -83,7 +83,7 @@ export default function OverviewSection({
       </section>
     </div>
 
-    <section data-report-section="capabilities" aria-labelledby="report-capabilities-heading">
+    <section data-report-section="capabilities" tabIndex={-1} aria-labelledby="report-capabilities-heading">
       <div className={styles.sectionHeading}>
         <div><span>Observed access</span><h2 id="report-capabilities-heading">Capabilities in this package</h2></div>
         <button type="button" onClick={onOpenCapabilities}>Inspect capabilities <ArrowRight size={15} /></button>

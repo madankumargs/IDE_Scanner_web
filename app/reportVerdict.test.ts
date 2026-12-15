@@ -21,6 +21,18 @@ it("keeps the public verdict and coverage together without leaking dossier field
   expect(html).not.toMatch(/Approved upstream|private-path|build-test|rules-test/);
 });
 
+it.each([
+  [undefined, "Incomplete", "Unconfirmed"],
+  [{ required_providers_complete: true }, "Allow", "Completed"],
+] as const)("requires analyzer confirmation for a public allow at full coverage (%j)", (analysis_coverage, label, status) => {
+  const html = renderToStaticMarkup(createElement(PublicSecuritySummary, {
+    extension: extension as CatalogExtension, version: "1", versions: [], signedIn: false,
+    scan: { ...scan, coverage_percent: 100, analysis_coverage },
+  }));
+  expect(html).toContain(`<strong>${label}</strong>`);
+  expect(html).toContain(`Coverage · 100% · Required analyzers · ${status}`);
+});
+
 it("shows exact provenance and no reassurance in an empty dossier", () => {
   const html = renderToStaticMarkup(createElement(AnalysisReport, { data: {
     extension, id: extension.id, version: "1", versions: [], scan: { ...scan, coverage_percent: 100 },
