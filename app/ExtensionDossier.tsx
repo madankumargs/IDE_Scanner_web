@@ -47,7 +47,7 @@ import type {
   ReportFinding,
   ReportObject,
 } from "@/lib/reportContract";
-import immutableStyles from "@/app/dossier/immutableReport.module.css";
+import ui from "@/app/extensions/release.module.css";
 import reportStyles from "@/app/dossier/reportShell.module.css";
 
 type Section =
@@ -132,26 +132,30 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
     return () => window.removeEventListener("hashchange", selectHash);
   }, []);
   return (
-    <main className={`dossierPage productReportPage ${reportStyles.shell}`}>
+    <main>
+      <div className={ui.report}>
       <Link
-        className={`dossierBack ${reportStyles.back}`}
+        className={ui.back}
         href={`/extensions/${encodeURIComponent(id)}`}
       >
         Back to extension profile
       </Link>
-      <div className={`${reportStyles.mast} productReportMast`}><DossierHeader id={id} version={version} extension={extension} scan={scan} /></div>
-      <section className={`${reportStyles.pulse} productReportPulse`} aria-label="Scan summary">
+      <DossierHeader id={id} version={version} extension={extension} scan={scan}
+        actionableCount={actionableGroups.length} capabilityCount={Object.keys(capabilities).length} />
+      <section className={ui.figures} aria-label="Scan summary">
         <article><span>Actionable findings</span><strong>{actionableGroups.length}</strong></article>
         <article><span>Contextual notes</span><strong>{lowGroups.length + contextualGroups.length}</strong></article>
-        <article><span>Files analyzed</span><strong>{files.length}</strong></article>
-        <article><span>Dependencies</span><strong>{dependencies.length}</strong></article>
+        <article><span>Files listed</span><strong>{files.length}</strong></article>
+        <article><span>Dependencies listed</span><strong>{dependencies.length}</strong></article>
         <article><span>{coverage.label}</span><strong>{coverage.percent}%</strong></article>
       </section>
-      <details className={`${immutableStyles.immutableBar} productReportImmutableBar`}>
+      <details className={ui.limits}>
         <summary><LockKeyhole size={14} aria-hidden="true" /> Scan details & limits <span>Saved scan report</span></summary>
         <p>This report describes the package downloaded for this scan. Its results stay available here when later scans run. Static analysis cannot confirm how an extension behaves at runtime.</p>
         <dl><div><dt>Scan ID</dt><dd><code>{String(scan.id || "Not reported")}</code></dd></div><div><dt>Package SHA-256</dt><dd><code>{String(scan.artifact_sha256 || "Not reported")}</code></dd></div><div><dt>Analysis</dt><dd>{scan.analysis_status} · {coverage.providerDetail}</dd></div></dl>
       </details>
+      </div>
+      <div className={`dossierPage productReportPage ${reportStyles.shell}`}>
       {validation ? (
         <Link className="dossierValidated" href="/benchmark">
           <span className="dossierValidatedMark">
@@ -259,6 +263,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
           signedIn={signedIn}
         />
       </section>
+      </div>
     </main>
   );
 }

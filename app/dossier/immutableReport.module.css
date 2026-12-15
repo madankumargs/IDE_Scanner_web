@@ -1,7 +1,0 @@
-.immutableBar{margin:0;border-bottom:1px solid var(--line,#d7dcd5);padding:12px 0;color:var(--ink,#182433)}
-.immutableBar summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;cursor:pointer;list-style:none}
-.immutableBar summary::after{content:"+";margin-left:auto;font-size:16px;color:var(--muted,#66716b)}
-.immutableBar[open] summary::after{content:"−"}.immutableBar summary>span{color:var(--muted,#66716b);font:400 10px var(--mono);margin-left:8px}
-.immutableBar p{max-width:850px;margin:14px 0;color:var(--muted,#66716b);font-size:13px;line-height:1.6}
-.immutableBar dl{display:grid;gap:10px;margin:14px 0}.immutableBar dl>div{display:grid;grid-template-columns:145px minmax(0,1fr);gap:16px}.immutableBar dt{font-size:12px;color:var(--muted,#66716b)}.immutableBar dd{margin:0;min-width:0;font-size:12px}.immutableBar code{overflow-wrap:anywhere;white-space:normal;font-size:11px}
-@media(max-width:620px){.immutableBar summary>span{display:none}.immutableBar dl>div{grid-template-columns:1fr;gap:4px}}

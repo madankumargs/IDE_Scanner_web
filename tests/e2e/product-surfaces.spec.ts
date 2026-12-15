@@ -130,6 +130,6 @@ test("phone navigation keeps sign-in accessible without horizontal overflow", as
 
 test("release comparison discloses when no analyzed baseline exists", async ({ page }) => {
   await page.goto("/extensions/GitHub.copilot");
-  await expect(page.getByText("A Permission Diff appears after two releases complete analysis.")).toBeVisible();
-  await expect(page.getByText("A newer release never inherits an older result.")).toBeVisible();
+  await expect(page.getByText("Check two versions to see which permissions changed.")).toBeVisible();
+  await expect(page.getByText("Each scan covers one version.")).toBeVisible();
 });

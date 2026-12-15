@@ -33,19 +33,26 @@ export default function WatchExtension({ extensionId }: { extensionId: string })
         router.push(`/account?next=${encodeURIComponent(`/extensions/${extensionId}`)}`);
         return;
       }
-      const response = await fetch(
-        `/api/teams/${encodeURIComponent(String(team.id))}/watchlist`,
-        {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({ extension_id: extensionId }),
-        },
-      );
+      const response = await fetch(`/api/teams/${encodeURIComponent(String(team.id))}/watchlist`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ extension_id: extensionId }),
+      });
       setState(response.ok ? "done" : "error");
     } catch {
       setState("error");
     }
   }
 
-  return <button className={`button watchButton ${state === "done" ? "watched" : ""}`} onClick={() => void watch()} disabled={state === "loading" || state === "done"}>{state === "loading" ? <LoaderCircle className="spin"/> : state === "done" ? <Check/> : <Bell/>}{state === "done" ? "Watching" : state === "error" ? "Try again" : "Watch releases"}</button>;
+  return (
+    <button
+      type="button"
+      onClick={() => void watch()}
+      aria-pressed={state === "done"}
+      disabled={state === "loading" || state === "done"}
+    >
+      {state === "loading" ? <LoaderCircle className="spin" /> : state === "done" ? <Check /> : <Bell />}
+      {state === "done" ? "Watching" : state === "error" ? "Try again" : "Watch releases"}
+    </button>
+  );
 }

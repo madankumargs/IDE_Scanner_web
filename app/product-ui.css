@@ -92,49 +92,6 @@
 .onboardingPage .onboardingForm > .button { width: 100%; justify-content: center; min-height: 46px; border-radius: 8px; font-size: 14px; }
 
 .dossierPage { padding-top: 34px !important; }
-.dossierPage .dossierMast {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1.25fr) minmax(330px, .75fr) !important;
-  gap: clamp(26px, 5vw, 72px) !important;
-  min-height: 0 !important;
-  align-items: stretch !important;
-  border: 1px solid var(--line-strong) !important;
-  border-radius: 14px !important;
-  background: #fff !important;
-  padding: clamp(24px, 3vw, 38px) !important;
-  box-shadow: 0 20px 48px rgba(20, 32, 43, .07);
-}
-
-.dossierIdentityPanel {
-  display: grid;
-  align-content: center;
-  min-width: 0;
-  padding-block: 6px;
-}
-
-.dossierPage .dossierIdentityPanel .xid { align-items: flex-start; }
-.dossierPage .dossierIdentityPanel .xid-icon { width: 68px; height: 68px; border-radius: 12px; }
-.dossierPage .dossierIdentityPanel .xid-name { font-size: clamp(28px, 3vw, 42px); line-height: 1.05; }
-.dossierIdentityContext { max-width: 630px; margin: 22px 0 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
-
-.dossierPage .dossierDecision {
-  width: auto !important;
-  min-width: 0;
-  align-self: stretch !important;
-  border: 1px solid var(--line) !important;
-  border-left: 4px solid var(--amber) !important;
-  border-radius: 10px !important;
-  background: var(--surface-2) !important;
-  padding: 24px !important;
-  box-shadow: none !important;
-}
-
-.dossierPage .dossierDecision.allow { border-left-color: var(--green) !important; }
-.dossierPage .dossierDecision.block { border-left-color: var(--red) !important; }
-.dossierPage .dossierDecision.incomplete { border-left-color: var(--violet) !important; }
-.dossierPage .dossierDecision > span { color: #24645f !important; font-size: 12px !important; }
-.dossierPage .dossierDecision strong { margin-block: 10px !important; font-size: 28px !important; line-height: 1.1; }
-.dossierPage .dossierDecision p { font-size: 14px !important; line-height: 1.55 !important; }
 .dossierPage .dossierHeaderFacts { display: block; margin: 22px 0 !important; padding-top: 18px; border-top: 1px solid var(--line); }
 .dossierPage .dossierHeaderFacts dt { color: var(--faint); font-size: 12px; }
 .dossierPage .dossierHeaderFacts dd { max-width: 30ch; font-size: 13px; }
@@ -148,17 +105,11 @@
   .onboardingPage .onboardingIntro { padding-block: 0; }
   .onboardingPage .onboardingIntro h1 { font-size: 42px !important; }
   .onboardingPage .onboardingForm { padding: 22px !important; }
-  .dossierPage .dossierMast { grid-template-columns: 1fr !important; gap: 24px !important; padding: 22px !important; }
-  .dossierPage .dossierIdentityPanel .xid-name { font-size: 31px; }
-  .dossierPage .dossierDecision { padding: 20px !important; }
   .dossierPage .dossierLayout { padding-top: 26px !important; }
 }
 
 @media (max-width: 420px) {
   .onboardingPage .onboardingForm fieldset button { width: 100%; justify-content: flex-start; }
-  .dossierPage .dossierIdentityPanel .xid { gap: 12px; }
-  .dossierPage .dossierIdentityPanel .xid-icon { width: 56px; height: 56px; }
-  .dossierPage .dossierIdentityPanel .xid-name { font-size: 27px; }
 }
 
 .reportNotice{margin:20px auto;padding:20px 24px;max-width:1200px;border:1px solid #b08845;background:#fff8e9;color:#503e22;border-radius:4px}.reportNotice p{margin:10px 0}.reportNotice small{display:block;line-height:1.6}

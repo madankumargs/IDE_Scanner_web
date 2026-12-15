@@ -1,127 +1,81 @@
 .diff {
-  overflow: hidden;
-  margin: 0 0 32px;
-  border: 1px solid #d8dfe6;
-  border-radius: 17px;
-  background: #fff;
-}
-.diff > header {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 22px;
-  border-bottom: 1px solid #e1e6eb;
-  padding: 20px 22px;
-  background: #f8fafc;
-}
-.diff header > div {
   display: grid;
-  gap: 5px;
-}
-.diff header span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #2f7f76;
-  font: 800 12px var(--mono);
-  text-transform: uppercase;
-}
-.diff header span svg {
-  width: 15px;
-}
-.diff h3 {
-  margin: 0;
-  font-size: 21px;
-}
-.diff label {
-  display: grid;
-  gap: 5px;
-  color: #606b76;
-  font-size: 12px;
-  font-weight: 800;
-}
-.diff select {
-  min-height: 38px;
-  border: 1px solid #c9d2da;
-  border-radius: 8px;
-  padding: 0 10px;
-  background: #fff;
-  color: #4b3f3a;
-  font: 700 13px var(--sans);
-}
-.state {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
+  gap: 16px;
+  min-width: 0;
+  background: var(--ui-panel);
+  color: var(--ui-type);
+  border-radius: 14px;
   padding: 24px;
-  color: #616d78;
-  font-size: 13px;
+  overflow-wrap: anywhere;
 }
-.state svg {
-  width: 17px;
-  color: #b06923;
+.compact {
+  padding: 18px;
 }
-.changeGrid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1px;
-  background: #e1e6eb;
+.diff header {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: end;
+  flex-wrap: wrap;
 }
-.changeGrid article {
-  display: grid;
-  align-content: start;
-  gap: 7px;
-  min-height: 155px;
-  padding: 20px;
-  background: #fff;
-}
-.changeGrid article.changed {
-  box-shadow: inset 3px 0 #2f7f76;
-  background: #f7f9fc;
-}
-.changeGrid span {
-  color: #66727d;
-  font-size: 12px;
-}
+.diff header span,
+.state,
+.changeGrid span,
 .changeGrid strong {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 16px;
+  gap: 8px;
 }
-.changeGrid strong svg {
+.diff header span {
+  font: 500 12px var(--mono);
+  color: var(--ui-accent);
+}
+.diff h3 {
+  font: 500 22px/1.2 var(--sans);
+  letter-spacing: -0.02em;
+  margin: 9px 0 0;
+  color: var(--ui-type);
+}
+.diff svg {
   width: 16px;
-  color: #177d69;
+  height: 16px;
+  flex-shrink: 0;
 }
-.changeGrid p {
+.diff label {
+  display: grid;
+  gap: 6px;
+  color: var(--ui-secondary);
+  font-size: 14px;
+  max-width: 100%;
+}
+.diff select {
+  min-width: 0;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-raised);
+  color: var(--ui-type);
+  padding: 10px;
+}
+.diff p,
+.changeGrid span {
   margin: 0;
-  color: #5e6a75;
-  font-size: 12px;
-  line-height: 1.55;
+  color: var(--ui-secondary);
+  font-size: 14px;
+  line-height: 1.6;
 }
-.compact {
-  margin: 18px 0;
+.changeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 16px;
 }
-.compact > header {
-  padding: 16px 18px;
+.changeGrid article {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  background: var(--ui-canvas);
+  border-radius: 10px;
+  padding: 18px;
 }
-.compact h3 {
-  font-size: 18px;
-}
-.compact .changeGrid article {
-  min-height: 130px;
-  padding: 16px;
-}
-@media (max-width: 760px) {
-  .diff > header {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .changeGrid {
-    grid-template-columns: 1fr;
-  }
-  .changeGrid article {
-    min-height: 0;
-  }
+.changed strong {
+  color: var(--ui-review);
 }
