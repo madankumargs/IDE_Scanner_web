@@ -1,3 +1,4 @@
+import { isD1ReadLimit, nextReadReset } from "@/lib/d1ReadLimit";
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { getPublicationHealth } from "@/lib/publicationHealth";
@@ -12,7 +13,16 @@ export async function GET(request: Request) {
   try {
     const health = await getPublicationHealth();
     return NextResponse.json(health, { status: health.healthy ? 200 : 503, headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    if (isD1ReadLimit(error)) {
+      const reset = nextReadReset(Date.now());
+      return NextResponse.json({
+        healthy: false,
+        code: "d1_read_limit",
+        reasons: ["Cloudflare D1 daily read quota exhausted. Publication health could not be verified."],
+        retry_at: reset.toISOString(),
+      }, { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": reset.toUTCString() } });
+    }
     return NextResponse.json({ error: "Launch health unavailable." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 }

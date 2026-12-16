@@ -46,7 +46,7 @@ export default async function ExtensionPage({ params }: { params: Promise<{ id: 
   const latest = product.versions.find((item) => item.is_latest) || product.versions[0];
   const version = String(latest?.version || product.extension.latest_version || "unknown");
   const versionProduct =
-    version === "unknown" ? null : await getVersionProduct(product.extension.id, version);
+    version === "unknown" ? null : await getVersionProduct(product.extension.id, version, undefined, true);
   const currentScan = (versionProduct?.scan as Record<string, unknown> | null | undefined) || product.scan;
   const registry = currentScan ? scannedMarketplace(currentScan) : undefined;
   const scan = !registry || registry === product.extension.registry ? currentScan : null;

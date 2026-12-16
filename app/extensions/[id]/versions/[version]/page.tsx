@@ -16,7 +16,7 @@ type Props = { params: Promise<{ id: string; version: string }> };
 const loadRelease = cache(async (id: string, version: string) => {
   const [extensionProduct, versionProduct] = await Promise.all([
     getExtensionProduct(id),
-    getVersionProduct(id, version),
+    getVersionProduct(id, version, undefined, true),
   ]);
   if (!extensionProduct || (!versionProduct && !extensionProduct.versions.some((item) => item.version === version))) return null;
   const result = versionProduct?.scan as Record<string, unknown> | null | undefined;
