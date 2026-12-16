@@ -1,6 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { NextResponse } from "next/server";
 import { buildDiscoveryResponse } from "@/lib/discovery";
+import { withMarketplaceRemoval } from "@/lib/marketplaceRemovals";
 import { discoverMarketplace, type MarketplaceRegistry } from "@/lib/marketplace";
 
 export const runtime = "nodejs";
@@ -29,13 +30,13 @@ export async function GET(request: Request) {
   if (!query) return NextResponse.json(buildDiscoveryResponse("", []));
   try {
     const { items } = await cachedSearch(query, registry);
-    return NextResponse.json(buildDiscoveryResponse(query, items, "registry-cache"), {
+    return NextResponse.json(withMarketplaceRemoval(buildDiscoveryResponse(query, items, "registry-cache"), registry), {
       headers: { "Cache-Control": "public, max-age=60, s-maxage=900, stale-while-revalidate=900" },
     });
   } catch (error) {
     if (error instanceof PartialDiscovery) {
       return NextResponse.json({
-        ...buildDiscoveryResponse(query, error.result.items),
+        ...withMarketplaceRemoval(buildDiscoveryResponse(query, error.result.items), registry),
         unavailable_registries: error.result.unavailable,
       }, { headers: { "Cache-Control": "no-store" } });
     }
