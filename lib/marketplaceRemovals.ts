@@ -1,20 +1,20 @@
 import snapshot from "./marketplaceRemovals.snapshot.json";
-import { marketplaceUrlRegistry } from "@/lib/marketplace";
-import type { DiscoveryResponse, MarketplaceSearchResult } from "@/lib/types";
 
-const source = "https://github.com/microsoft/vsmarketplace/blob/main/RemovedPackages.md";
-const removals = new Map(snapshot.entries.map(([id, removedOn, reason]) => [id, { removedOn, reason }] as const));
+export const removalSource = "https://github.com/microsoft/vsmarketplace/blob/main/RemovedPackages.md";
+const entries = snapshot.entries
+  .map(([id, date, reason]) => ({ id, date, reason }))
+  .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
 
-export function withMarketplaceRemoval(
-  result: DiscoveryResponse,
-  registry?: MarketplaceSearchResult["registry"],
-): DiscoveryResponse {
-  const id = result.normalized_query?.toLowerCase();
-  if (!id || registry === "openvsx" || marketplaceUrlRegistry(result.query) === "openvsx") return result;
-  const removal = removals.get(id);
-  if (!removal) return result;
-  // The history has no version scope. Never apply it as a verdict to an available release.
-  const current = result.exact_matches ?? (result.exact_match ? [result.exact_match] : []);
-  if (current.some((item) => item.registry !== "openvsx" && item.extension_id.toLowerCase() === id)) return result;
-  return { ...result, marketplace_removal: { extension_id: id, removed_on: removal.removedOn, reason: removal.reason, source_url: source } };
+export const removalReasons = [...new Set(entries.map(({ reason }) => reason.toLowerCase()))].sort();
+export const removalSnapshotThrough = entries[0]?.date;
+
+const pageSize = 40;
+
+export function listMarketplaceRemovals(query: string, reason: string, requestedPage: number) {
+  const q = query.trim().toLowerCase();
+  const r = reason.trim().toLowerCase();
+  const matching = entries.filter((item) => (!q || item.id.includes(q)) && (!r || item.reason.toLowerCase() === r));
+  const pages = Math.max(1, Math.ceil(matching.length / pageSize));
+  const page = Number.isSafeInteger(requestedPage) ? Math.min(pages, Math.max(1, requestedPage)) : 1;
+  return { entries: matching.slice((page - 1) * pageSize, page * pageSize), total: matching.length, pages, page };
 }

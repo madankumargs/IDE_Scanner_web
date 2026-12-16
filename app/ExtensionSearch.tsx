@@ -72,11 +72,10 @@ export default function ExtensionSearch({ initialQuery = "", onSelect, submitLab
     {data ? <div className="discoveryResults" aria-live="polite">
       {data.matching_publishers?.length ? <section className="publisherMatches"><span>Publisher</span>{data.matching_publishers.map((publisher) => <Link key={`${publisher.registry}-${publisher.publisher}`} href={`/publishers/${encodeURIComponent(publisher.publisher)}`}><UsersRound/><div><strong>{publisher.display_name}{publisher.verified ? <BadgeCheck aria-label="Verified Marketplace publisher"/> : null}</strong><small>@{publisher.publisher} · View published extensions</small></div><ArrowRight/></Link>)}</section> : null}
       {data.unavailable_registries?.length ? <p role="status">Search couldn’t reach {data.unavailable_registries.map(marketplaceLabel).join(" or ")}. Results below are from the available source.</p> : null}
-      {data.marketplace_removal ? <p className="exactMiss"><strong>Removed from VS Marketplace</strong> · <code>{data.marketplace_removal.extension_id}</code><br/>Microsoft listed this extension as removed on {data.marketplace_removal.removed_on} ({data.marketplace_removal.reason}). This is a Marketplace notice, not a GuardRails scan result. <a href={data.marketplace_removal.source_url}>View Microsoft’s removal log</a></p> : null}
       {exact.length ? <ResultGroup label={exact[0].match_reason === "exact_identity" ? "Exact identity match" : "Exact extension name"} items={exact} action={open}/> : null}
       {data.matching_extensions.length ? <ResultGroup label="Matching extensions" items={data.matching_extensions} action={open}/> : null}
       {data.related_extensions.length ? <ResultGroup label="Related extensions" items={data.related_extensions} action={open}/> : null}
-      {!data.marketplace_removal && !exact.length && !data.matching_extensions.length && !data.related_extensions.length ? <p className="exactMiss">No results for <code>{data.query}</code>.</p> : null}
+      {!exact.length && !data.matching_extensions.length && !data.related_extensions.length ? <p className="exactMiss">No results for <code>{data.query}</code>.</p> : null}
     </div> : null}
   </div>;
 }

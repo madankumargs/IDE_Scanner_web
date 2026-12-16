@@ -278,7 +278,6 @@ export type DiscoveryResult = MarketplaceSearchResult & {
 export type DiscoveryResponse = {
   query: string;
   normalized_query?: string;
-  marketplace_removal?: { extension_id: string; removed_on: string; reason: string; source_url: string };
   exact_match: DiscoveryResult | null;
   exact_matches?: DiscoveryResult[];
   unavailable_registries?: NonNullable<MarketplaceSearchResult["registry"]>[];
