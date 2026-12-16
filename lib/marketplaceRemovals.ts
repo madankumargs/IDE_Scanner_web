@@ -3,7 +3,7 @@ import snapshot from "./marketplaceRemovals.snapshot.json";
 export const removalSource = "https://github.com/microsoft/vsmarketplace/blob/main/RemovedPackages.md";
 const entries = snapshot.entries
   .map(([id, date, reason]) => ({ id, date, reason }))
-  .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+  .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id) || a.reason.localeCompare(b.reason));
 
 export const removalReasons = [...new Set(entries.map(({ reason }) => reason.toLowerCase()))].sort();
 export const removalSnapshotThrough = entries[0]?.date;

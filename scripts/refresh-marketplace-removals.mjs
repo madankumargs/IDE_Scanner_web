@@ -11,10 +11,12 @@ export function parseMarketplaceRemovals(markdown) {
     const date = year + "-" + month.padStart(2, "0") + "-" + day.padStart(2, "0");
     const parsed = new Date(date);
     if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) continue;
-    const key = id.toLowerCase();
-    if (!rows.has(key) || date > rows.get(key)[0]) rows.set(key, [date, reason]);
+    const normalizedId = id.toLowerCase();
+    const key = JSON.stringify([normalizedId, date, reason.toLowerCase()]);
+    if (!rows.has(key)) rows.set(key, [normalizedId, date, reason]);
   }
-  return [...rows].sort(([a], [b]) => a.localeCompare(b)).map(([id, record]) => [id, ...record]);
+  return [...rows.values()].sort(([aId, aDate, aReason], [bId, bDate, bReason]) =>
+    aId.localeCompare(bId) || bDate.localeCompare(aDate) || aReason.localeCompare(bReason));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

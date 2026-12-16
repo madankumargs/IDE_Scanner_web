@@ -38,9 +38,9 @@ export default async function RemovedMarketplaceExtensions({ searchParams }: { s
       </select></label>
       <button type="submit">Filter removals</button>
     </form>
-    <p>{view.total.toLocaleString("en-US")} matching {view.total === 1 ? "extension" : "extensions"}</p>
+    <p>{view.total.toLocaleString("en-US")} matching {view.total === 1 ? "removal" : "removals"}</p>
     {view.entries.length ? <ul className={styles.list} aria-label="Marketplace removals">
-      {view.entries.map((item) => <li key={item.id} className={styles.entry}>
+      {view.entries.map((item) => <li key={JSON.stringify([item.id, item.date, item.reason])} className={styles.entry}>
         <code>{item.id}</code><time dateTime={item.date}>{item.date}</time><span>{item.reason}</span>
       </li>)}
     </ul> : <p>No entries in this snapshot match those filters.</p>}
