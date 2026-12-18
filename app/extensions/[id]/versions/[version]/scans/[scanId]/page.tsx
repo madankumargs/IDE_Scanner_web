@@ -49,7 +49,6 @@ export default async function ImmutableScanPage({
     const path = "/extensions/" + encodeURIComponent(id) + "/versions/" + encodeURIComponent(version) + "/scans/" + encodeURIComponent(scanId);
     redirect("/account?next=" + encodeURIComponent(path + (query.size ? "?" + query : "")));
   }
-  const legacyClient = cloudflarePrivateAvailable() ? runtimeSupabase() : null;
   const [extensionProduct, versionProduct] = await Promise.all([
     releaseIdentity(id),
     read(id, version, scanId),
