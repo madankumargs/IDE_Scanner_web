@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AgentLogin } from "@/app/AgentLogin";
 import { reportSummary } from "@/app/registry/reportSummary";
 import PackageScanner from "./PackageScanner";
 import ui from "./review.module.css";
@@ -129,6 +130,7 @@ export default async function AuthorityLanding() {
         <Link href="/cli">GuardRails CLI</Link>
         <Link href="/badge">Reports, exports, and badges</Link>
         <Link href="/docs/mcp">MCP and API access</Link>
+        <AgentLogin />
       </nav>
     </main>
   );

@@ -54,3 +54,4 @@ next-env.d.ts
 
 # Generated staging bindings
 /wrangler.staging.json
+/public/_registry/

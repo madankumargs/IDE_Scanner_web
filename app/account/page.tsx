@@ -5,6 +5,7 @@ import { browserDb } from "@/lib/supabase";
 import { normalizeEmail } from "@/lib/emailOtp";
 import { trackProductEvent } from "@/lib/analyticsEvents";
 import { safeNext } from "@/lib/safeNext";
+import { AgentLogin } from "@/app/AgentLogin";
 import EntryShell from "./EntryShell";
 import styles from "./EntryShell.module.css";
 import { accountDestination, isAdminPath } from "./destination";
@@ -16,6 +17,7 @@ const adminMessages = {
   unavailable: "Admin sign-in is temporarily unavailable. Try again in a moment.",
 };
 const errors: Record<string, string> = {
+  agent_unavailable: "Agent sign-in could not be completed. Start again or use a personal account.",
   invalid_link: "This email link has expired. Request another one.",
   invalid_state: "Your sign-in expired. Try again.",
   missing_email: "Your provider did not return a verified email. Try another method.",
@@ -157,6 +159,7 @@ export default function AccountPage() {
       <div className={styles.actions}>
         <button className={styles.action + " " + styles.primary} onClick={() => oauth("github")}><GitHubMark />Continue with GitHub</button>
         <button className={styles.action} onClick={() => oauth("google")}><GoogleMark />Continue with Google</button>
+        {!admin && !hackathon && <AgentLogin className={styles.action} />}
         {!admin && (emailForm ? (
           <form onSubmit={(event) => { event.preventDefault(); void sendEmailLink(); }}>
             <input autoFocus className={styles.field} type="email" placeholder="you@company.com" aria-label="Email address"

@@ -1,16 +1,33 @@
 import type { ReportNotice } from "@/lib/admin/reportNotices";
 import ReportNoticeBanner from "@/app/ReportNoticeBanner";
+import { cache } from "react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { requestScanEvidence } from "@/lib/requestScanEvidence";
 import { notFound, redirect } from "next/navigation";
 import AnalysisReport from "@/app/ExtensionDossier";
 import { getExtensionProduct } from "@/lib/productData";
+import { cloudflarePrivateAvailable } from "@/lib/cloudflareDeepScan";
+import { runtimeSupabase } from "@/lib/supabaseRuntime";
 import { parseExtensionDossierData } from "@/lib/reportContract";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "Analysis report", robots: { index: false } };
+// Use the same per-request identity lookup for metadata and the report.
+const releaseIdentity = cache((id: string) => getExtensionProduct(id, cloudflarePrivateAvailable() ? runtimeSupabase() || undefined : undefined));
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string; version: string; scanId: string }> }): Promise<Metadata> {
+  const route = await params;
+  const product = await releaseIdentity(decodeURIComponent(route.id));
+  if (!product) return { title: "Analysis report unavailable", robots: { index: false } };
+  const name = product.extension.display_name || product.extension.id;
+  const version = decodeURIComponent(route.version);
+  return {
+    title: `${name} ${version} analysis report`,
+    description: `Security analysis report for ${name} ${version}, including exact-release evidence and observed capabilities.`,
+    alternates: { canonical: `/extensions/${product.extension.id}/versions/${version}/scans/${route.scanId}` },
+  };
+}
 
 export default async function ImmutableScanPage({
   params,
@@ -23,7 +40,6 @@ export default async function ImmutableScanPage({
   const id = decodeURIComponent(route.id);
   const version = decodeURIComponent(route.version);
   const scanId = decodeURIComponent(route.scanId);
-
   const read = await requestScanEvidence(new Request("https://abscissa.dev", { headers: await headers() }));
   if (!read) {
     const query = new URLSearchParams();
@@ -33,8 +49,9 @@ export default async function ImmutableScanPage({
     const path = "/extensions/" + encodeURIComponent(id) + "/versions/" + encodeURIComponent(version) + "/scans/" + encodeURIComponent(scanId);
     redirect("/account?next=" + encodeURIComponent(path + (query.size ? "?" + query : "")));
   }
+  const legacyClient = cloudflarePrivateAvailable() ? runtimeSupabase() : null;
   const [extensionProduct, versionProduct] = await Promise.all([
-    getExtensionProduct(id),
+    releaseIdentity(id),
     read(id, version, scanId),
   ]);
   if (!extensionProduct || !versionProduct?.scan) notFound();

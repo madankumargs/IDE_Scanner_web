@@ -6,7 +6,7 @@ import { GET as exportVersion } from "@/app/api/extensions/[id]/versions/[versio
 import { GET as exportExact } from "@/app/api/extensions/[id]/versions/[version]/scans/[scanId]/export/route";
 import { GET as compare } from "@/app/api/extensions/[id]/compare/route";
 import { GET as source } from "@/app/api/extensions/[id]/versions/[version]/source/route";
-import Page, { metadata } from "@/app/extensions/[id]/versions/[version]/scans/[scanId]/page";
+import Page from "@/app/extensions/[id]/versions/[version]/scans/[scanId]/page";
 import { safeNext } from "@/lib/cloudflarePrivate";
 
 const mocks = vi.hoisted(() => ({
@@ -48,8 +48,7 @@ it.each(Object.entries({ jobReport, version, exact, exportVersion, exportExact, 
   },
 );
 
-it("redirects to the exact report and keeps metadata private before any lookup", async () => {
-  expect(metadata.robots).toEqual({ index: false });
+it("redirects to the exact report before loading protected scan data", async () => {
   await expect(Page(context)).rejects.toThrow("/account?next=" + encodeURIComponent(destination));
   expect(mocks.catalog).not.toHaveBeenCalled();
   expect(mocks.load).not.toHaveBeenCalled();

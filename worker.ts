@@ -1,3 +1,4 @@
+import { agentRoute } from "./lib/agent/edge";
 import { publishScheduledPosts } from "./lib/admin/publishingWorker";
 import { adminHostRedirect, adminPageRequest, ADMIN_HOST } from "./lib/admin/domains";
 import { evaluateAdminHealth } from "./lib/admin/healthWorker";
@@ -117,9 +118,13 @@ const worker = {
     env: WorkerEnvironment,
     ctx: WorkerContext,
   ): Promise<Response> {
+    // Mirror files are only for the internal ASSETS binding.
+    if (new URL(request.url).pathname.startsWith("/_registry/")) return new Response(null, { status: 404 });
     const adminRedirect = adminHostRedirect(request);
     if (adminRedirect) return Response.redirect(adminRedirect, 302);
     if (new URL(request.url).hostname === ADMIN_HOST) return nextWorker.fetch(adminPageRequest(request), env, ctx);
+    const agent = await agentRoute(request, env);
+    if (agent) return agent;
     if (isRscPrefetch(request)) {
       return new Response(null, {
         status: 204,

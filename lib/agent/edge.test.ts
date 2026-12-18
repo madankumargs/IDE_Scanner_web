@@ -1,0 +1,89 @@
+import { describe, it, expect } from "vitest";
+import { agentRoute, configuration } from "./edge";
+import { readingList } from "./readingList";
+
+const origin = "https://site.example.org";
+const env = {
+  AGENT_ENABLED: "1",
+  AGENT_SITE_ORIGIN: origin,
+  AGENT_ISSUER: "https://id.example.org",
+  AGENT_CLIENT_ID: "68153e79-422e-4ec4-8320-3b773380d09e",
+  AGENT_PKCS8: "unused-in-policy-tests",
+  ABSCISSA_AGENT_DATA: {},
+};
+const route = (
+  path: string,
+  headers: Record<string, string> = {},
+  method = "GET",
+) => agentRoute(new Request(origin + path, { method, headers }), env);
+describe("Abscissa agent account boundary", () => {
+  it("rejects unconfigured, mismatched and temporary deployments", () => {
+    expect(configuration(env, origin)).not.toBeNull();
+    for (const key of Object.keys(env))
+      expect(configuration({ ...env, [key]: undefined }, origin)).toBeNull();
+    expect(configuration(env, "https://admin.abscissa.dev")).toBeNull();
+    for (const value of [
+      origin,
+      "http://id.example.org",
+      "https://id.example.org/path",
+      "https://app.vercel.app",
+      "https://name@id.example.org",
+    ]) {
+      expect(configuration({ ...env, AGENT_ISSUER: value }, origin)).toBeNull();
+    }
+  });
+  it("leaves all personal and admin routes untouched", async () => {
+    for (const path of [
+      "/",
+      "/workspace",
+      "/account",
+      "/admin",
+      "/api/auth/github",
+      "/api/auth/session",
+      "/api/teams",
+    ]) {
+      expect(await route(path)).toBeNull();
+    }
+    for (const cookie of ["gr_session=human", "sb-example-auth-token=human"]) {
+      expect((await route("/auth/agent/status", { cookie }))?.status).toBe(404);
+      expect(await route("/workspace", { cookie })).toBeNull();
+    }
+  });
+  it("requires a same-site top-level link and first-party form posts", async () => {
+    expect((await route("/auth/agent/start"))?.status).toBe(403);
+    for (const path of [
+      "logout",
+      "save/nx-console-18-95-0",
+      "remove/solidity-pro",
+    ]) {
+      expect((await route("/auth/agent/" + path, {}, "POST"))?.status).toBe(
+        403,
+      );
+      expect(
+        (
+          await route(
+            "/auth/agent/" + path,
+            { origin, "sec-fetch-site": "same-origin" },
+            "POST",
+          )
+        )?.status,
+      ).toBe(401);
+    }
+  });
+  it("clears an incomplete sign-in and returns to a clean, non-cacheable URL", async () => {
+    const response = await route("/auth/agent/callback");
+    expect(response?.status).toBe(303);
+    expect(response?.headers.get("location")).toBe(
+      origin + "/account?error=agent_unavailable",
+    );
+    expect(response?.headers.get("cache-control")).toContain("no-store");
+    expect(response?.headers.get("set-cookie")).toContain("Max-Age=0");
+  });
+  it("restricts the agent view to the site's public case studies", () => {
+    const view = readingList(new Set(["nx-console-18-95-0"]));
+    expect(view).toContain('data-agent-session="active"');
+    expect(view).toContain('action="/auth/agent/remove/nx-console-18-95-0"');
+    expect(view).toContain('action="/auth/agent/save/solidity-pro"');
+    expect(view).not.toContain("/api/teams");
+  });
+});

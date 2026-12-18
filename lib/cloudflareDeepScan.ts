@@ -1,4 +1,6 @@
 import "server-only";
+import { cache } from "react";
+import { registryAssets, registryProductAsset } from "./registryAssets";
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { gunzipSync } from "node:zlib";
@@ -531,27 +533,51 @@ export async function getCloudflareAuthorizedVersionProduct(
     : null;
 }
 
+// Check the active attestation once per render. Release membership is
+// immutable. Cache only its small public index, never a private report.
+const activePublication = cache(() => privateDb().prepare(`
+  SELECT id FROM app_scan_publication_releases
+  WHERE active=1
+    AND coalesce(accuracy_gate_corpus_id,'')<>''
+    AND coalesce(accuracy_gate_corpus_version,'')<>''
+    AND length(coalesce(accuracy_gate_sha256,''))=64
+    AND accuracy_gate_sha256 NOT GLOB '*[^0-9a-f]*'
+  LIMIT 1
+`).first<{ id: string }>());
+
+type Member = { id: string; extension_id: string; version: string; artifact_sha256: string; created_at: string };
+let publishedMembers: { release: string; expires: number; rows: Map<string, Member> } | undefined;
+const releaseMembers = cache(async (release: string) => {
+  if (publishedMembers?.release === release && publishedMembers.expires > Date.now()) return publishedMembers.rows;
+  const result = await privateDb().prepare(`
+    SELECT report.scan_id AS id, report.extension_id, report.version, report.artifact_sha256, report.created_at
+    FROM app_scan_publication_release_reports member
+    JOIN app_scan_reports report ON report.scan_id=member.scan_id
+    WHERE member.release_id=?
+      AND lower(member.extension_id)=lower(report.extension_id) AND member.version=report.version
+      AND member.artifact_sha256=report.artifact_sha256
+    ORDER BY report.created_at
+  `).bind(release).all<Member>();
+  const rows = new Map<string, Member>();
+  for (const row of result.results || []) rows.set(JSON.stringify([row.extension_id.toLowerCase(), row.version]), row);
+  publishedMembers = { release, expires: Date.now() + 300_000, rows };
+  return rows;
+});
+
 export async function getCloudflareScanSummary(extensionId: string, version: string): Promise<Row | null> {
   if (!cloudflarePrivateAvailable()) return null;
-  const row = await privateDb().prepare(`
-    SELECT report.scan_id AS id, report.extension_id, report.version,
-      report.artifact_sha256, report.created_at
-    FROM app_scan_reports report
-    JOIN app_scan_publication_release_reports member ON member.scan_id = report.scan_id
-    JOIN app_scan_publication_releases release ON release.id = member.release_id
-    WHERE lower(report.extension_id)=lower(?) AND report.version=?
-      AND release.active=1
-      AND coalesce(release.accuracy_gate_corpus_id,'')<>''
-      AND coalesce(release.accuracy_gate_corpus_version,'')<>''
-      AND length(coalesce(release.accuracy_gate_sha256,''))=64
-      AND coalesce(release.accuracy_gate_sha256,'') NOT GLOB '*[^0-9a-f]*'
-    ORDER BY report.created_at DESC
-    LIMIT 1
-  `).bind(extensionId, version).first<Row>();
+  const release = await activePublication();
+  if (!release?.id) return null;
+  const members = await releaseMembers(release.id);
+  const row = members.get(JSON.stringify([extensionId.toLowerCase(), version]));
   if (!row?.id) return null;
-  const product = await getCloudflareScanProduct(extensionId, version, String(row.id), true);
-  if (!product?.scan) return null;
-  const scan = jsonObject(product.scan);
+  const assets = registryAssets();
+  const product = assets && await registryProductAsset(assets, extensionId, "summary");
+  const summary = product?.scans.find(item => item.version === version && item.scan.id === row.id &&
+    item.scan.artifact_sha256 === row.artifact_sha256)?.scan;
+  const report = summary || (await getCloudflareScanProduct(extensionId, version, row.id, true))?.scan;
+  if (!report) return null;
+  const scan = jsonObject(report);
   return {
     id: row.id,
     extension_id: row.extension_id,
