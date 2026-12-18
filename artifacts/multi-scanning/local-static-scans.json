@@ -1,0 +1,193 @@
+{
+  "scope": "One local scan_targets() call on four downloaded Open VSX archives, using offline static analysis only.",
+  "limitations": [
+    "The standard static policy allowed each package despite rule observations. These decisions do not establish safety.",
+    "Semgrep, YARA and online dependency checks were unavailable. No extension was installed or executed. Publisher signatures were not verified.",
+    "No OAuth, web queue, hosted runner, or production scan was involved in this test.",
+    "On Windows the initial run failed before analysis with WinError 10038. The replay harness polls child pipes using PeekNamedPipe and allows a child to reopen its inventory file. The scanner rules and both repositories were unchanged by the harness."
+  ],
+  "scan_id": "scan_20261218152957",
+  "created_at": "2026-12-18T15:29:57.507796Z",
+  "scanner_build": "3debc8da79b5a658fcf959ec0df1cb5c711d5395",
+  "ruleset_version": "2026.10.22-policy-v3-extension-relationships",
+  "policy_version": "3.1.0-calibration.7",
+  "local_report_sha256": "a16831ab3012a450d590406ec0fdc68b71dc8844ebf74331de7e0fb8a012890c",
+  "replay": [
+    "Use the recorded IDE_Scanner revision, its Python 3.14 environment and Node. Place replay.py in a sibling local-static-verification directory, alongside the four VSIX files and matching .sha256 files from the URLs below. Keep the generated raw report local.",
+    "IDE_Scanner\\.venv\\Scripts\\python.exe -B local-static-verification\\replay.py"
+  ],
+  "extensions": [
+    {
+      "extension_id": "EditorConfig.EditorConfig",
+      "version": "0.18.2",
+      "analysis_status": "complete",
+      "decision": "allow",
+      "decision_reason": "Analysis completed without actionable evidence or unapproved baseline changes.",
+      "vsix_url": "https://open-vsx.org/api/EditorConfig/EditorConfig/0.18.2/file/EditorConfig.EditorConfig-0.18.2.vsix",
+      "checksum_url": "https://open-vsx.org/api/EditorConfig/EditorConfig/0.18.2/file/EditorConfig.EditorConfig-0.18.2.sha256",
+      "sha256": "cbc0370ff204bc16d84a3ee6830536fc04355856fa0e895ab064e1a03cfcb84a",
+      "checksum_matches": true,
+      "scanned_files": 13,
+      "discovered_files": 129,
+      "excluded_generated_files": 78,
+      "providers": {
+        "native_static": "completed",
+        "javascript_ast": "completed",
+        "module_flow": "completed",
+        "semgrep": "unavailable",
+        "yara": "unavailable",
+        "dynamic_sandbox": "not-requested",
+        "dependency_intelligence": "unavailable",
+        "extension_advisories": "completed"
+      },
+      "observations": [
+        {
+          "rule_id": "startup-activation",
+          "severity": "LOW"
+        },
+        {
+          "rule_id": "wasm-loader",
+          "severity": "MEDIUM"
+        },
+        {
+          "rule_id": "security-policy-missing",
+          "severity": "LOW"
+        },
+        {
+          "rule_id": "filesystem-access",
+          "severity": "LOW"
+        }
+      ]
+    },
+    {
+      "extension_id": "formulahendry.auto-rename-tag",
+      "version": "0.1.10",
+      "analysis_status": "complete",
+      "decision": "allow",
+      "decision_reason": "Analysis completed without actionable evidence or unapproved baseline changes.",
+      "vsix_url": "https://open-vsx.org/api/formulahendry/auto-rename-tag/0.1.10/file/formulahendry.auto-rename-tag-0.1.10.vsix",
+      "checksum_url": "https://open-vsx.org/api/formulahendry/auto-rename-tag/0.1.10/file/formulahendry.auto-rename-tag-0.1.10.sha256",
+      "sha256": "7c94f9a7971a1fbb4f74969597612e8a20e871283c930bfa54f333386c86d4d3",
+      "checksum_matches": true,
+      "scanned_files": 5,
+      "discovered_files": 13,
+      "excluded_generated_files": 0,
+      "providers": {
+        "native_static": "completed",
+        "javascript_ast": "completed",
+        "module_flow": "completed",
+        "semgrep": "unavailable",
+        "yara": "unavailable",
+        "dynamic_sandbox": "not-requested",
+        "dependency_intelligence": "unavailable",
+        "extension_advisories": "completed"
+      },
+      "observations": [
+        {
+          "rule_id": "broad-activation",
+          "severity": "LOW"
+        },
+        {
+          "rule_id": "security-policy-missing",
+          "severity": "LOW"
+        },
+        {
+          "rule_id": "ast-dynamic-call-target",
+          "severity": "MEDIUM"
+        },
+        {
+          "rule_id": "network-access",
+          "severity": "LOW"
+        },
+        {
+          "rule_id": "process-execution",
+          "severity": "LOW"
+        },
+        {
+          "rule_id": "filesystem-access",
+          "severity": "LOW"
+        },
+        {
+          "rule_id": "safe-configured-cli-execution",
+          "severity": "INFO"
+        }
+      ]
+    },
+    {
+      "extension_id": "oderwat.indent-rainbow",
+      "version": "8.4.0",
+      "analysis_status": "complete",
+      "decision": "allow",
+      "decision_reason": "Analysis completed without actionable evidence or unapproved baseline changes.",
+      "vsix_url": "https://open-vsx.org/api/oderwat/indent-rainbow/8.4.0/file/oderwat.indent-rainbow-8.4.0.vsix",
+      "checksum_url": "https://open-vsx.org/api/oderwat/indent-rainbow/8.4.0/file/oderwat.indent-rainbow-8.4.0.sha256",
+      "sha256": "1e242ea6836921ed3be389673e3fe7c262f843677c55abb32070dc0590b8351c",
+      "checksum_matches": true,
+      "scanned_files": 3,
+      "discovered_files": 6,
+      "excluded_generated_files": 0,
+      "providers": {
+        "native_static": "completed",
+        "javascript_ast": "completed",
+        "module_flow": "completed",
+        "semgrep": "unavailable",
+        "yara": "unavailable",
+        "dynamic_sandbox": "not-requested",
+        "dependency_intelligence": "unavailable",
+        "extension_advisories": "completed"
+      },
+      "observations": [
+        {
+          "rule_id": "startup-activation",
+          "severity": "LOW"
+        },
+        {
+          "rule_id": "security-policy-missing",
+          "severity": "LOW"
+        }
+      ]
+    },
+    {
+      "extension_id": "usernamehw.errorlens",
+      "version": "3.30.0",
+      "analysis_status": "complete",
+      "decision": "allow",
+      "decision_reason": "Analysis completed without actionable evidence or unapproved baseline changes.",
+      "vsix_url": "https://open-vsx.org/api/usernamehw/errorlens/3.30.0/file/usernamehw.errorlens-3.30.0.vsix",
+      "checksum_url": "https://open-vsx.org/api/usernamehw/errorlens/3.30.0/file/usernamehw.errorlens-3.30.0.sha256",
+      "sha256": "b236000f50998b992289b2d354dcbd4fc99b64c75850eebcbb986f7a210c34f4",
+      "checksum_matches": true,
+      "scanned_files": 2,
+      "discovered_files": 30,
+      "excluded_generated_files": 0,
+      "providers": {
+        "native_static": "completed",
+        "javascript_ast": "completed",
+        "module_flow": "completed",
+        "semgrep": "unavailable",
+        "yara": "unavailable",
+        "dynamic_sandbox": "not-requested",
+        "dependency_intelligence": "unavailable",
+        "extension_advisories": "completed"
+      },
+      "observations": [
+        {
+          "rule_id": "startup-activation",
+          "severity": "LOW"
+        },
+        {
+          "rule_id": "security-policy-missing",
+          "severity": "LOW"
+        },
+        {
+          "rule_id": "ast-dynamic-call-target",
+          "severity": "MEDIUM"
+        },
+        {
+          "rule_id": "filesystem-access",
+          "severity": "LOW"
+        }
+      ]
+    }
+  ]
+}

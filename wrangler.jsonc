@@ -61,6 +61,10 @@
       "migrations_dir": "d1/migrations-registry"
     }
   ],
+  "ratelimits": [
+    { "name": "MULTI_SCAN_CREATE_LIMIT", "namespace_id": "21201", "simple": { "limit": 5, "period": 60 } },
+    { "name": "MULTI_SCAN_RETRY_LIMIT", "namespace_id": "21202", "simple": { "limit": 10, "period": 60 } }
+  ],
   "send_email": [
     {
       "name": "AUTH_EMAIL",

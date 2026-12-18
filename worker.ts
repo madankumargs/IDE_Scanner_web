@@ -13,6 +13,7 @@ import { dispatchQueuedCloudflareScan } from "./lib/cloudflareScheduledScan";
 import { deliverCloudflareNotifications } from "./lib/cloudflareNotificationQueue";
 import type { PrivateDatabase } from "./lib/cloudflarePrivate";
 import { cleanupAnalytics } from "./lib/admin/retention";
+import { recoverBatchScans } from "./lib/multiScan/recovery";
 import { isPublicRoutePath, isRscPrefetch } from "./lib/publicRequestPolicy";
 
 type WorkerEnvironment = Record<string, unknown> & {
@@ -168,6 +169,13 @@ const worker = {
     const scanData = env.ABSCISSA_SCAN_DATA || env.ABSCISSA_REGISTRY;
     if (!scanData) return;
     if (controller.cron === "*/5 * * * *") {
+      if (env.MULTI_SCAN_ENABLED === "true") {
+        try {
+          await recoverBatchScans(scanData as unknown as PrivateDatabase, env, new Date(controller.scheduledTime));
+        } catch {
+          console.error("[scheduled-multi-scan] recovery failed");
+        }
+      }
       try {
         await dispatchQueuedCloudflareScan(
           env,
