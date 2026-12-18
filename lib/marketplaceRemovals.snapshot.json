@@ -1,5 +1,5 @@
 {
-  "sourceBlob": "211b832207f0b8dd227cab6ff69e530d0ad9b9f2",
+  "sourceBlob": "6c5e142fa39aeb2fb1c5bb563675eb4cd87ab79a",
   "entries": [
     ["06a678fb-6fc1-623d-88d6-77ab9a4932cc.open-vs-embedded-browser","2026-03-21","Impersonation"],
     ["0miles.vscode-git-graph-alter","2026-06-15","Impersonation"],
@@ -1543,6 +1543,7 @@
     ["mindandhand.vscode-zhihu-maintained","2026-07-26","Impersonation"],
     ["mingxi2077.dsh-harness-vscode","2026-08-15","Impersonation"],
     ["minlabs.quiet-code","2025-05-11","Malware"],
+    ["mira-radfurt.agentic-tabs","2026-12-16","Malware"],
     ["mirrorflat.mirrorflatlog","2026-05-13","Untrustworthy"],
     ["mishannn.custom-turbo-console-log","2025-12-10","Impersonation"],
     ["misteraar.codex-ai-pro","2025-12-11","Malware"],
@@ -2181,6 +2182,7 @@
     ["sseveur.vscode-bigquery-v2","2025-12-09","Impersonation"],
     ["stackspotplatform.stackspot","2025-10-27","Impersonation"],
     ["stackstudios.swimlane","2026-08-20","Malware"],
+    ["staffquery.staff-coding","2026-12-16","Malware"],
     ["stan-stani.autolaunch-plus","2026-04-16","Impersonation"],
     ["starfall-contributor.remote-extended","2026-09-19","Impersonation"],
     ["stark.bgide","2026-05-21","Impersonation"],
