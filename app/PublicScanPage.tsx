@@ -67,6 +67,7 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
           {popular.map(name => <Link key={name} href={`/registry?q=${encodeURIComponent(name)}`}>{name}</Link>)}
         </div>
         <p className="gr:pt-4 gr:text-subtle gr:text-sm">Check the publisher when names are similar.</p>
+        <Link href="/registry/removed">VS Marketplace removal history <ArrowRight size={16}/></Link>
       </div>
     </section>
 
