@@ -83,6 +83,11 @@ test("Abscissa saves a public investigation and restores it to the same agent in
     await expect(
       account.getByRole("link", { name: "Continue with Agent" }),
     ).toHaveAttribute("href", "/auth/agent/start");
+    await account.getByRole("button", { name: "Continue with email" }).click();
+    await expect(account.locator('input[type="email"]')).toBeVisible();
+    const status = await account.goto(origin + "/auth/agent/status");
+    expect(status.status()).toBe(200);
+    expect(await status.json()).toEqual({ enabled: true });
     await account.close();
     console.log(
       "Account page preserved personal login and rendered the agent link",
@@ -153,7 +158,14 @@ test("Abscissa saves a public investigation and restores it to the same agent in
     await button("Disable website").click();
     await button("Confirm disable").click();
     await expect.poll(() => registeredCallback(id)).toBeNull();
-    console.log("Disabling the registered site blocked new discovery");
+    const blocked = await browser.newPage();
+    await blocked.goto(origin);
+    expect(await runtime.signIn(blocked, id)).toBe("unavailable");
+    await expect(blocked).toHaveURL(origin + "/");
+    await blocked.goto(origin + "/workspace");
+    await expect(blocked.locator("[data-agent-session]")).toHaveCount(0);
+    await blocked.close();
+    console.log("Disabled website blocked discovery and fresh agent sign-in");
   } finally {
     await browser?.close();
     await website?.stop();
