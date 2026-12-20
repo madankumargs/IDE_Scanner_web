@@ -99,6 +99,12 @@ test("registry and sitemap link to the same public release review", async ({ pag
   expect(sitemap.ok()).toBe(true);
   expect(await sitemap.text()).toContain(`<loc>https://abscissa.dev${path}</loc>`);
   await link.click();
+  await expect(page).toHaveURL((url) => url.pathname === path);
+  await expect(page.getByText("Extension Security Summary", { exact: true })).toBeVisible();
+
+  // Crawlers request the release directly, without the registry's streamed metadata.
+  const release = await page.reload();
+  expect(release?.ok()).toBe(true);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://abscissa.dev${path}`);
 });
 
