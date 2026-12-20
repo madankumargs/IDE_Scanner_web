@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { reportSummary } from "@/app/registry/reportSummary";
 import { ArrowUpRight, BadgeCheck, CalendarClock, CheckCircle2, Search, ShieldAlert, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import ExtensionIcon from "@/app/ExtensionIcon";
 import { deriveTrustTier } from "@/lib/trustTiers";
 import type { PublicInventory, PublicInventoryItem } from "@/lib/productData";
+import { addBasketItem, basketStorageKey, type BasketItem } from "@/lib/multiScan/client";
 import styles from "@/app/registry/registry.module.css";
 
 const outcomes = ["all", "allow", "review", "block", "incomplete"] as const;
@@ -17,6 +19,7 @@ type InventorySort = "recent" | "severity" | "name";
 const PAGE_SIZE = 24;
 
 export default function InventoryClient({ inventory, totalCount, resultDescription, initialQuery = "", initialOutcome = "all", initialSeverity = "all", initialSort = "recent" }: { inventory: PublicInventory; totalCount?: number; resultDescription?: string; initialQuery?: string; initialOutcome?: (typeof outcomes)[number]; initialSeverity?: (typeof severities)[number]; initialSort?: InventorySort }) {
+  const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
   const [outcome, setOutcome] = useState<(typeof outcomes)[number]>(initialOutcome);
   const [severity, setSeverity] = useState<(typeof severities)[number]>(initialSeverity);
@@ -31,6 +34,40 @@ export default function InventoryClient({ inventory, totalCount, resultDescripti
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (prevFilterKey !== filterKey) { setPrevFilterKey(filterKey); setVisible(PAGE_SIZE); }
   const shown = rows.slice(0, visible);
+  const [account, setAccount] = useState<{ id: string; provider: string } | null>(null);
+  const [basketCount, setBasketCount] = useState(0);
+  const [basketMessage, setBasketMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/auth/session", { cache: "no-store" }).then(response => response.json()).then(body => {
+      if (!active) return;
+      const user = body?.user?.id && body.user.provider !== "supabase" ? { id: String(body.user.id), provider: String(body.user.provider || "") } : null;
+      setAccount(user);
+      if (user) {
+        try { setBasketCount(JSON.parse(localStorage.getItem(basketStorageKey(user.id)) || "[]").length); }
+        catch { setBasketCount(0); }
+      }
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  function addToBatch(item: PublicInventoryItem) {
+    if (!account) {
+      router.push(`/account?next=${encodeURIComponent("/workspace/multi-scanning")}`);
+      return;
+    }
+    try {
+      const key = basketStorageKey(account.id);
+      const current = JSON.parse(localStorage.getItem(key) || "[]") as BasketItem[];
+      const result = addBasketItem(current, { extension_id: item.extension_id, version: item.version, ...(item.registry ? { registry: item.registry } : {}) });
+      if (result.error) { setBasketMessage(result.error); return; }
+      localStorage.setItem(key, JSON.stringify(result.items));
+      setBasketCount(result.items.length);
+      setBasketMessage(`${item.extension_id} added to the batch basket.`);
+      window.dispatchEvent(new Event("multi-scan-basket"));
+    } catch { setBasketMessage("Your browser could not save the batch basket."); }
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -48,22 +85,25 @@ export default function InventoryClient({ inventory, totalCount, resultDescripti
       <div className={styles.selects}><label><span>Outcome</span><select value={outcome} onChange={(event)=>setOutcome(event.target.value as typeof outcome)}>{outcomes.map(value=><option key={value} value={value}>{value === "all" ? "All outcomes" : labels[value]}</option>)}</select></label><label><span>Severity</span><select value={severity} onChange={(event)=>setSeverity(event.target.value as typeof severity)}>{severities.map(value=><option key={value} value={value}>{value === "all" ? "All severities" : title(value)}</option>)}</select></label><label><span>Sort</span><select value={sort} onChange={(event)=>setSort(event.target.value as typeof sort)}><option value="recent">Recently analyzed</option><option value="severity">Highest severity</option><option value="name">Extension name</option></select></label></div>
     </div>
     <div className={styles.resultMeta}><span><SlidersHorizontal/> {rows.length} of {(totalCount ?? inventory.items.length).toLocaleString()} reports</span>{activeFilters ? <button onClick={()=>{setQuery("");setOutcome("all");setSeverity("all")}}>Clear {activeFilters} filter{activeFilters===1?"":"s"}</button>:<span>{resultDescription || "Latest report per extension"}</span>}</div>
-    <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{shown.map(item=><RegistryCard item={item} key={item.scan_id}/>)}</div>
+    {basketMessage ? <p className={styles.basketStatus} role="status">{basketMessage} {basketCount ? <Link href="/workspace/multi-scanning">Open Multi-scanning ({basketCount})</Link> : null}</p> : null}
+    <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{shown.map(item=><RegistryCard item={item} key={item.scan_id} onAdd={()=>addToBatch(item)} signedIn={Boolean(account)} />)}</div>
     {rows.length > visible ? <div className={styles.showMore}><button onClick={()=>setVisible(count=>count+PAGE_SIZE)}>Show {Math.min(PAGE_SIZE, rows.length-visible)} more of {rows.length} reports</button></div> : null}
     {!rows.length ? <div className={styles.empty}><ShieldAlert/><h3>No reports match this view.</h3><p>Clear the active filters, or search the registry above to find an extension that has not been analyzed yet.</p><button onClick={()=>{setQuery("");setOutcome("all");setSeverity("all")}}>Clear filters</button></div>:null}
   </>;
 }
 
-function RegistryCard({item}:{item:PublicInventoryItem}) {
+function RegistryCard({item,onAdd,signedIn}:{item:PublicInventoryItem;onAdd:()=>void;signedIn:boolean}) {
   const tier = deriveTrustTier({ decision: item.decision === "incomplete" ? null : item.decision, analysis_status: "complete" });
   const decision = tier.tier === "unanalyzed" ? labels.incomplete : title(tier.label);
-  return <Link className={styles.card} href={`/extensions/${encodeURIComponent(item.extension_id)}`} aria-label={`Open ${item.display_name} extension profile`}>
-    <header><ExtensionIcon iconUrl={item.icon_url} publisher={item.publisher} name={item.display_name}/><div><strong>{item.display_name}{item.publisher_verified?<BadgeCheck aria-label="Verified publisher"/>:null}</strong><span>{item.publisher} · {item.extension_id}</span></div><ArrowUpRight/></header>
+  const profileHref = item.registry === "openvsx" ? `/extensions/open-vsx/${encodeURIComponent(item.extension_id)}` : `/extensions/${encodeURIComponent(item.extension_id)}`;
+  return <article className={styles.card}>
+    <header><Link href={profileHref} aria-label={`Open ${item.display_name} extension profile`}><ExtensionIcon iconUrl={item.icon_url} publisher={item.publisher} name={item.display_name}/><div><strong>{item.display_name}{item.publisher_verified?<BadgeCheck aria-label="Verified publisher"/>:null}</strong><span>{item.publisher} · {item.extension_id}</span></div></Link><ArrowUpRight/></header>
     <div className={`${styles.outcome} ${styles[item.decision]}`}><span>{item.decision === "allow" ? <CheckCircle2/> : <ShieldAlert/>}{decision}</span><small>{title(item.severity)} severity</small></div>
     <p>{reportSummary(item.decision_reason) || item.description}</p>
     <div className={styles.cardFacts}><span><CalendarClock/> Analyzed {shortDate(item.scanned_at)}</span><span><b>{item.coverage_percent}%</b> scan coverage</span></div>
-    <footer><span>Version <code>{item.version}</code></span><strong>View extension <ArrowUpRight/></strong></footer>
-  </Link>;
+    <footer><span>Version <code>{item.version}</code></span><Link href={profileHref}>View extension <ArrowUpRight/></Link></footer>
+    <button type="button" className={styles.addToBatch} onClick={onAdd}>{signedIn ? "Add to batch" : "Sign in to add to batch"}</button>
+  </article>;
 }
 
 function title(value:string){return value.toLowerCase().replace(/^./,letter=>letter.toUpperCase())}
