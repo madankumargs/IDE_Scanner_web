@@ -90,6 +90,18 @@ test("Registry cards lead to the public extension profile", async ({ page }) => 
   await expect(profile).toHaveAttribute("href", /^\/extensions\/[^/]+$/);
 });
 
+test("registry and sitemap link to the same public release review", async ({ page, request }) => {
+  await page.goto("/registry");
+  const link = page.getByRole("navigation", { name: "Published release reviews" }).getByRole("link").first();
+  await expect(link).toHaveAttribute("href", /^\/extensions\/[^/]+\/versions\/[^/]+$/);
+  const path = await link.getAttribute("href");
+  const sitemap = await request.get("/sitemap.xml");
+  expect(sitemap.ok()).toBe(true);
+  expect(await sitemap.text()).toContain(`<loc>https://abscissa.dev${path}</loc>`);
+  await link.click();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://abscissa.dev${path}`);
+});
+
 test("Registry search clears old results while a new request is pending", async ({ page }) => {
   let releaseSecondSearch: (() => void) | undefined;
   await page.route("**/api/marketplace/search?*", async (route) => {
