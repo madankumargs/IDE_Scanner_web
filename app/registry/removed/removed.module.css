@@ -1,0 +1,12 @@
+.page { max-width: 72rem; padding: 3rem 1.25rem 5rem; margin-inline: auto; }
+.page h1 { font-size: clamp(1.9rem, 5vw, 3.5rem); line-height: 1.1; margin-block: 1rem; }
+.page p { max-width: 65ch; margin-block: 0.85rem; }
+.page a { text-decoration: underline; text-underline-offset: 0.18em; }
+.filters, .pagination { display: flex; flex-wrap: wrap; gap: 0.85rem; align-items: end; margin-block: 1.5rem; }
+.filters label { display: grid; gap: 0.25rem; }
+.filters input, .filters select, .filters button { color: inherit; background: transparent; border: 1px solid currentColor; padding: 0.45rem 0.6rem; }
+.filters button { cursor: pointer; }
+.list { list-style: none; padding: 0; }
+.entry { display: grid; grid-template-columns: minmax(0, 3fr) 7rem minmax(7rem, 1fr); gap: 0.7rem; border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent); padding-block: 0.7rem; }
+.entry code { overflow-wrap: anywhere; }
+@media (max-width: 40rem) { .entry { grid-template-columns: 1fr 1fr; } .entry code { grid-column: 1 / -1; } }

@@ -4,13 +4,16 @@ import { getPublicInventory } from "@/lib/productData";
 import sitemap from "@/app/sitemap";
 
 export default async function SearchVisibility() {
-  const inventory = await getPublicInventory(1).catch(() => null);
+  const [inventory, sitemapEntries] = await Promise.all([
+    getPublicInventory(1).catch(() => null),
+    sitemap(),
+  ]);
   const latest = inventory?.totals.lastScannedAt || inventory?.lastSuccessfulRefresh;
   const available = inventory && inventory.availability !== "unavailable";
 
   return <>
     <section className="adminMetrics" aria-label="Search publication status">
-      <article><span>Sitemap URLs</span><strong>{sitemap().length}</strong><small>Declared by this deployment</small></article>
+      <article><span>Sitemap URLs</span><strong>{sitemapEntries.length}</strong><small>Listed in the public sitemap</small></article>
       <article><span>Published releases</span><strong>{available ? inventory.totals.releases.toLocaleString("en-IN") : "Unavailable"}</strong><small>Current public scan inventory</small></article>
       <article><span>Latest completed public scan</span><strong>{latest ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(latest)) : "Unavailable"}</strong><small>{available ? "Publication data · UTC" : "Last known scan date · UTC"}</small></article>
     </section>

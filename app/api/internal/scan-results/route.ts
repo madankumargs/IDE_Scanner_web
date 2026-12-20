@@ -6,12 +6,29 @@ import { incompleteArtifactReason, ingestScanBundle } from "@/lib/scanIngest";
 import { serviceDb } from "@/lib/supabase";
 import { cloudflarePrivateAvailable, failCloudflareScan, saveCloudflareScanResult } from "@/lib/cloudflareDeepScan";
 import { runtimeEnv } from "@/lib/runtimeEnv";
+import { privateDb } from "@/lib/cloudflarePrivate";
+import { reconcileBatchJob } from "@/lib/multiScan/callbacks";
+import { startBatchAdmission } from "@/lib/multiScan/admission";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const MAX_CALLBACK_BYTES = 10 * 1024 * 1024;
 const MAX_DECODED_BYTES = 50 * 1024 * 1024;
+
+async function finishBatch(jobId: string, response: NextResponse) {
+  if (runtimeEnv("MULTI_SCAN_ENABLED") !== "true") return response;
+  try {
+    const db = privateDb();
+    if (await reconcileBatchJob(db, jobId)) await startBatchAdmission(db);
+    return response;
+  } catch {
+    // The scan result has already committed. Keep the callback retryable
+    // without treating a failed batch update as a rejected scanner report.
+    return NextResponse.json({ error: "Batch update is temporarily unavailable." },
+      { status: 503, headers: { "Retry-After": "2" } });
+  }
+}
 
 export async function POST(request: Request) {
   const declaredLength = Number(request.headers.get("content-length") || 0);
@@ -66,10 +83,10 @@ export async function POST(request: Request) {
     if (cloudflarePrivateAvailable()) {
       if (payload.error !== undefined) {
         await failCloudflareScan(payload.job_id, String(payload.error));
-        return NextResponse.json({ status: "failed" });
+        return finishBatch(payload.job_id, NextResponse.json({ status: "failed" }));
       }
       const scanId = await saveCloudflareScanResult(payload.job_id, payload.bundle as Record<string, unknown>);
-      return NextResponse.json({ scan_id: scanId });
+      return finishBatch(payload.job_id, NextResponse.json({ scan_id: scanId }));
     }
     const db = serviceDb();
     const job = await db.from("scan_jobs").select("id,extension_id,version").eq("id", payload.job_id).maybeSingle();
@@ -122,7 +139,7 @@ export async function POST(request: Request) {
       } catch {
         return NextResponse.json({ error: "Scan rejection could not be recorded." }, { status: 503, headers: { "Retry-After": "2" } });
       }
-      return NextResponse.json({ error: detail.slice(0, 2000) }, { status: 422 });
+      return finishBatch(callbackJobId, NextResponse.json({ error: detail.slice(0, 2000) }, { status: 422 }));
     }
     if (receiptId) {
       const db = serviceDb();

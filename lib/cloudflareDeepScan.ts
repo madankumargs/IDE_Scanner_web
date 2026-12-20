@@ -1,3 +1,4 @@
+import { readStoredReportJson } from "./cloudflareReportJson";
 import "server-only";
 import { cache } from "react";
 import { registryAssets, registryProductAsset } from "./registryAssets";
@@ -6,7 +7,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto
 import { gunzipSync } from "node:zlib";
 import { legacyScanDb, parseCookies, privateDb, newId, nowIso, requestIsSecure, sessionHash, type AppAuthUser, type PrivateDatabase } from "@/lib/cloudflarePrivate";
 import { runtimeEnv } from "@/lib/runtimeEnv";
-import { deepScanSupportError, resolveMarketplaceExtension } from "@/lib/marketplace";
+import { deepScanSupportError, resolveMarketplaceExtension, type MarketplaceRegistry } from "@/lib/marketplace";
 import { DeepScanUnsupportedError } from "@/lib/deepScanSupport";
 import { getCloudflareRegistryCatalogExtension, getCloudflareRegistryProduct } from "@/lib/cloudflareRegistry";
 import { markCloudflareRunnerClaimed, markCloudflareRunnerCompleted, markCloudflareRunnerError, recordCloudflareRunnerHeartbeat } from "@/lib/cloudflareRunnerStatus";
@@ -66,6 +67,10 @@ export async function getCloudflareGuestJobForRelease(extensionId: string, versi
   return privateDb().prepare("SELECT j.* FROM app_scan_jobs j JOIN app_guest_scan_access a ON a.job_id=j.id WHERE j.extension_id=? AND j.version=? AND a.token_hash=? ORDER BY j.created_at DESC LIMIT 1").bind(extensionId, version, sessionHash(token)).first<Row>();
 }
 
+// Only publication jobs can be rebound. Private report access depends on preserving the job purpose.
+const canonicalWork = "requested_by IS NULL AND scan_purpose IN ('benchmark','public_intelligence')";
+const missingBatchAttempts = /no such table: (?:main\.)?app_scan_batch_attempts\b/i;
+
 export async function enqueueCloudflareCanonicalJobs(jobs: readonly CloudflareCanonicalJobInput[]): Promise<Row[]> {
   const db = privateDb();
   const queued: Row[] = [];
@@ -76,7 +81,8 @@ export async function enqueueCloudflareCanonicalJobs(jobs: readonly CloudflareCa
       try { canonicalExtensionId = (await resolveMarketplaceExtension(requested.extension_id)).extension_id; } catch { /* validation below returns a useful error */ }
     }
     if (!canonicalExtensionId) throw new Error(`Extension ${requested.extension_id} is not available in the public registry.`);
-    const active = await db.prepare("SELECT * FROM app_scan_jobs WHERE extension_id=? AND version=? AND profile='deep' AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1").bind(canonicalExtensionId, requested.version).first<Row>();
+    const active = await db.prepare(`SELECT * FROM app_scan_jobs WHERE extension_id=? AND version=? AND profile='deep'
+      AND ${canonicalWork} AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1`).bind(canonicalExtensionId, requested.version).first<Row>();
     if (active) {
       const activeBuild = String(active.expected_scanner_build || "");
       const activeTargetPlatform = String(active.target_platform || "");
@@ -86,7 +92,8 @@ export async function enqueueCloudflareCanonicalJobs(jobs: readonly CloudflareCa
       }
       if (String(active.status) === "running") throw new Error(`A different scanner build or target platform is already analyzing ${canonicalExtensionId}@${requested.version}.`);
       const now = nowIso();
-      await db.prepare("UPDATE app_scan_jobs SET expected_scanner_build=?,scan_purpose=?,target_platform=?,requester_hash=?,updated_at=?,last_event_at=? WHERE id=? AND status='queued'").bind(requested.scanner_build, requested.scan_purpose, requested.target_platform, `canonical-${requested.scan_purpose}`, now, now, String(active.id)).run();
+      await db.prepare(`UPDATE app_scan_jobs SET expected_scanner_build=?,scan_purpose=?,target_platform=?,requester_hash=?,updated_at=?,last_event_at=?
+        WHERE id=? AND status='queued' AND ${canonicalWork}`).bind(requested.scanner_build, requested.scan_purpose, requested.target_platform, `canonical-${requested.scan_purpose}`, now, now, String(active.id)).run();
       await addCloudflareScanEvent(String(active.id), "queued", "rebound", { scanner_build: requested.scanner_build, scan_purpose: requested.scan_purpose, target_platform: requested.target_platform });
       queued.push({ ...active, expected_scanner_build: requested.scanner_build, scan_purpose: requested.scan_purpose, target_platform: requested.target_platform, deduplicated: true });
       continue;
@@ -129,8 +136,21 @@ export async function queueCloudflareDeepScan(extensionId: string, requestedVers
     if (scanId) return withCloudflareReportUrl({ status: "complete", scan_id: scanId, reused: true, extension_id: canonicalExtensionId, version });
   }
   const since = new Date(Date.now() - 86_400_000).toISOString();
-  const usage = await db.prepare("SELECT COUNT(*) AS count FROM app_scan_jobs WHERE requested_by=? AND created_at>=?").bind(user.id, since).first<Row>();
-  if (Number(usage?.count || 0) >= 10) throw new Error("Daily Deep Scan limit reached.");
+  // Batch-originated jobs stay exempt even when new batch submissions are paused.
+  // A batch that joins a pre-existing single scan does not change its origin.
+  const countJobs = "SELECT COUNT(*) AS count FROM app_scan_jobs j WHERE j.requested_by=? AND j.created_at>=?";
+  let usage: { count: number } | null;
+  try {
+    usage = await db.prepare(`${countJobs} AND NOT EXISTS (
+      SELECT 1 FROM app_scan_batch_attempts a WHERE a.scan_job_id=j.id AND a.creates_job=1
+    )`).bind(user.id, since).first<{ count: number }>();
+  } catch (error) {
+    // Only databases awaiting migration 0021 need the original quota query.
+    if (!missingBatchAttempts.test(String(error))) throw error;
+    usage = await db.prepare(countJobs).bind(user.id, since).first<{ count: number }>();
+  }
+  if (!usage || !Number.isSafeInteger(usage.count) || usage.count < 0) throw new Error("Deep Scan usage unavailable.");
+  if (usage.count >= 10) throw new Error("Daily Deep Scan limit reached.");
   const id = randomUUID();
   const createdAt = nowIso();
   const requester = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
@@ -194,11 +214,21 @@ export async function queueCloudflareGuestDeepScan(extensionId: string, requeste
 }
 
 export async function dispatchCloudflareDeepScan(jobId: string, minimumIntervalSeconds = 0): Promise<boolean> {
+  const db = privateDb();
+  let job: Row | null;
+  try {
+    job = await db.prepare(`SELECT dispatch_count,updated_at,status,
+      EXISTS(SELECT 1 FROM app_scan_batch_attempts WHERE scan_job_id=j.id AND creates_job=1) AS batch_owned
+      FROM app_scan_jobs j WHERE j.id=?`).bind(jobId).first<Row>();
+  } catch (error) {
+    if (!missingBatchAttempts.test(String(error))) throw error;
+    job = await db.prepare("SELECT dispatch_count,updated_at,status FROM app_scan_jobs WHERE id=?").bind(jobId).first<Row>();
+  }
+  if (!job) throw new Error("Scan job was not found.");
+  // A single-scan subscriber must not bypass the batch coordinator's dispatch backoff.
+  if (job.batch_owned) return false;
   const token = runtimeEnv("GITHUB_ACTIONS_TOKEN");
   if (!token) throw new Error("Deep Scan dispatch is not configured.");
-  const db = privateDb();
-  const job = await db.prepare("SELECT dispatch_count,updated_at,status FROM app_scan_jobs WHERE id=?").bind(jobId).first<Row>();
-  if (!job) throw new Error("Scan job was not found.");
   const last = job.updated_at ? new Date(String(job.updated_at)).getTime() : 0;
   if (minimumIntervalSeconds > 0 && Number(job.dispatch_count || 0) > 0 && Date.now() - last < minimumIntervalSeconds * 1000) return false;
   const owner = runtimeEnv("GITHUB_REPO_OWNER") || "preethamak";
@@ -369,6 +399,15 @@ export async function getCloudflareScanProduct(extensionId: string, version: str
   return readCloudflareScanProduct(privateDb(), extensionId, version, scanId, publishedOnly);
 }
 
+// A successful job only establishes that a report was stored. Require the same
+// explicit evidence for displaying a completed analysis and for reusing it.
+function storedAnalysisStatus(detail: Row, coverage: Row) {
+  if (detail.analysis_status === "failed") return "failed";
+  const percent = coverage.executable_file_coverage_percent ?? coverage.coverage_percent;
+  return detail.analysis_status === "complete" && coverage.status === "complete"
+    && coverage.required_providers_complete === true && percent === 100 ? "complete" : "incomplete";
+}
+
 async function readCloudflareScanProduct(db: PrivateDatabase, extensionId: string, version: string, scanId: string, publishedOnly = false): Promise<Row | null> {
   const query = publishedOnly
     ? `SELECT report.report_json,report.artifact_sha256,report.created_at
@@ -394,6 +433,11 @@ async function readCloudflareScanProduct(db: PrivateDatabase, extensionId: strin
   if (!detail) return null;
   const metadata = jsonObject(bundle.metadata);
   const coverage = jsonObject(detail.analysis_coverage);
+  const analysisStatus = storedAnalysisStatus(detail, coverage);
+  const complete = analysisStatus === "complete";
+  // Blocking evidence survives incomplete analysis, but approval labels cannot.
+  const retainVerdict = complete || detail.verdict === "malicious" || detail.verdict === "suspicious";
+  const retainOutcome = complete || detail.public_outcome === "confirmed_threat" || detail.public_outcome === "preventive_block";
   const identity = jsonObject(detail.artifact_identity);
   const inventory = jsonObject(detail.artifact_inventory);
   // Source previews are retained in D1 for on-demand retrieval, but they are
@@ -413,10 +457,10 @@ async function readCloudflareScanProduct(db: PrivateDatabase, extensionId: strin
     scanner_version: String(metadata.scanner_version || "unknown"),
     scanner_build: String(metadata.scanner_build || "unknown"),
     ruleset_version: String(metadata.ruleset_version || "unknown"),
-    analysis_status: String(detail.analysis_status || "complete"),
-    decision: String(detail.decision || "incomplete"),
+    analysis_status: analysisStatus,
+    decision: complete || detail.decision === "block" ? String(detail.decision || "incomplete") : "incomplete",
     decision_reason: String(detail.decision_reason || detail.verdict_reason || "Review scan evidence."),
-    public_outcome: String(detail.public_outcome || "investigate"),
+    public_outcome: retainOutcome ? String(detail.public_outcome || "investigate") : "incomplete",
     decision_basis: String(detail.decision_basis || "deep_scan"),
     evidence_confidence: String(detail.evidence_confidence || "none"),
     capability_assessment: jsonObject(detail.capability_assessment),
@@ -425,7 +469,7 @@ async function readCloudflareScanProduct(db: PrivateDatabase, extensionId: strin
     manifest: jsonObject(detail.manifest),
     artifact_inventory: renderInventory,
     baseline_diff: jsonObject(detail.baseline_diff),
-    verdict: String(detail.verdict || "review"),
+    verdict: retainVerdict ? String(detail.verdict || "review") : "review",
     severity: String(detail.severity || "INFO"),
     risk_score: Number(detail.risk_score || 0),
     malware_score: Number(detail.malware_score || 0),
@@ -690,12 +734,12 @@ async function subscribeCloudflareJob(jobId: string, userId: string): Promise<vo
   await privateDb().prepare("INSERT OR IGNORE INTO app_scan_job_subscribers(job_id,user_id,created_at) VALUES(?,?,?)").bind(jobId, userId, nowIso()).run();
 }
 
-async function cloudflareReleaseBuildIsCurrent(db: ReturnType<typeof privateDb>, expectedBuild: string): Promise<boolean> {
+export async function cloudflareReleaseBuildIsCurrent(db: ReturnType<typeof privateDb>, expectedBuild: string): Promise<boolean> {
   const release = await db.prepare("SELECT scanner_build FROM app_scan_publication_releases WHERE active=1 LIMIT 1").first<Row>();
   return Boolean(release?.scanner_build && String(release.scanner_build).trim().toLowerCase() === expectedBuild);
 }
 
-async function reusableCloudflareScanId(db: ReturnType<typeof privateDb>, extensionId: string, version: string): Promise<string | null> {
+export async function reusableCloudflareScanId(db: ReturnType<typeof privateDb>, extensionId: string, version: string, registry?: MarketplaceRegistry): Promise<string | null> {
   // Only reports that are members of the active publication release may be
   // reused. A report row alone is not enough: Cloudflare stores the scanner
   // build, ruleset, analysis status, and coverage inside report_json. The
@@ -716,7 +760,7 @@ async function reusableCloudflareScanId(db: ReturnType<typeof privateDb>, extens
   `).bind(extensionId, version).all<Row>();
   for (const candidate of candidates.results) {
     const scanId = String(candidate.scan_id || "");
-    const reportJson = await loadCloudflareReportJson(scanId, String(candidate.report_json || ""));
+    const reportJson = await loadCloudflareReportJson(scanId, String(candidate.report_json || ""), db);
     if (!reportJson) continue;
     try {
       const bundle = JSON.parse(reportJson) as Bundle;
@@ -725,7 +769,6 @@ async function reusableCloudflareScanId(db: ReturnType<typeof privateDb>, extens
       const coverage = jsonObject(detail?.analysis_coverage);
       const identity = jsonObject(detail?.artifact_identity);
       const scoreSchemaVersion = String(detail?.score_schema_version || metadata.score_schema_version || "");
-      const executableCoverage = Number(coverage.executable_file_coverage_percent ?? coverage.coverage_percent ?? 0);
       if (!hasAccuracyGateAttestation(candidate)
         || !detail
         || String(metadata.profile || "") !== "deep"
@@ -733,10 +776,8 @@ async function reusableCloudflareScanId(db: ReturnType<typeof privateDb>, extens
         || String(metadata.ruleset_version || "") !== String(candidate.ruleset_version || "")
         || String(metadata.policy_version || "") !== String(candidate.policy_version || "")
         || scoreSchemaVersion !== String(candidate.score_schema_version || "")
-        || String(detail.analysis_status || "") !== "complete"
-        || String(coverage.status || "") !== "complete"
-        || coverage.required_providers_complete !== true
-        || executableCoverage !== 100
+        || storedAnalysisStatus(detail, coverage) !== "complete"
+        || (registry !== undefined && identity.registry !== registry)
         || String(identity.extension_id || detail.extension_id || "").toLowerCase() !== extensionId.toLowerCase()
         || String(identity.version || detail.version || "") !== version) continue;
       return scanId || null;
@@ -831,18 +872,7 @@ function splitReportText(reportJson: string): string[] {
 }
 
 export async function loadCloudflareReportJson(scanId: string, storedReportJson: string, db = privateDb()): Promise<string | null> {
-  const markerValue = parseJson(storedReportJson);
-  if (!markerValue || typeof markerValue !== "object" || Array.isArray(markerValue)) return storedReportJson;
-  const marker = markerValue as Row;
-  if (!marker.chunked) return storedReportJson;
-  const expectedCount = Number(marker.chunk_count || 0);
-  if (!scanId || !Number.isInteger(expectedCount) || expectedCount < 1) return null;
-  const result = await db.prepare("SELECT chunk_index,content FROM app_scan_report_chunks WHERE scan_id=? ORDER BY chunk_index").bind(scanId).all<Row>();
-  if (result.results.length !== expectedCount) return null;
-  const reportJson = result.results.map((row) => String(row.content || "")).join("");
-  const expectedSha = String(marker.sha256 || "");
-  if (expectedSha && createHash("sha256").update(reportJson).digest("hex") !== expectedSha) return null;
-  return reportJson;
+  return readStoredReportJson(scanId, storedReportJson, db);
 }
 
 function jsonObject(value: unknown): Row { return value && typeof value === "object" && !Array.isArray(value) ? value as Row : {}; }

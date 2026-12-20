@@ -7,17 +7,19 @@ if (parsed.error) throw new Error("Could not read production binding metadata");
 const production = parsed.config;
 const name = "abscissa-web-staging";
 const host = "testui.abscissa.dev";
+// Staging-only D1 binding metadata. Deployment credentials stay in GitHub.
+const agentData = "f021b3d9-b049-4458-8a39-6f132a83a893";
 
 // Explicit allowlist. Do not copy production vars, jobs, mail or service bindings.
 export function stagingConfig(input) {
   const { STAGING_REGISTRY_ID: registry, STAGING_SCAN_DATA_ID: data,
     STAGING_ADMIN_USER_IDS: admins, STAGING_GITHUB_CLIENT_ID: client, GITHUB_SHA: revision } = input;
-  const ids = [registry, data];
+  const ids = [registry, data, agentData];
   if (!ids.every(id => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))) {
-    throw new Error("Configure both staging D1 database IDs");
+    throw new Error("Configure the staging D1 database IDs");
   }
   const blocked = production.d1_databases.map(db => db.database_id.toLowerCase());
-  if (new Set(ids.map(id => id.toLowerCase())).size !== 2 || ids.some(id => blocked.includes(id.toLowerCase()))) {
+  if (new Set(ids.map(id => id.toLowerCase())).size !== ids.length || ids.some(id => blocked.includes(id.toLowerCase()))) {
     throw new Error("Separate staging D1 databases are required");
   }
   if (!/^github:[1-9][0-9]*$/.test(admins?.trim() || "") || !client?.trim() || client.trim() === production.vars.GITHUB_OAUTH_CLIENT_ID) {
@@ -35,6 +37,7 @@ export function stagingConfig(input) {
     d1_databases: [
       { binding: "ABSCISSA_REGISTRY", database_name: "abscissa-registry-staging", database_id: registry, migrations_dir: "d1/migrations-registry" },
       { binding: "ABSCISSA_SCAN_DATA", database_name: "abscissa-scan-data-staging", database_id: data, migrations_dir: "d1/migrations" },
+      { binding: "ABSCISSA_AGENT_DATA", database_name: "abscissa-agent-staging", database_id: agentData, migrations_dir: "d1/migrations-agent" },
     ],
     vars: {
       NEXT_PUBLIC_SITE_URL: "https://" + host,

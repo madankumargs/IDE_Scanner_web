@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import EntryShell from "./account/EntryShell";
 import entryStyles from "./account/EntryShell.module.css";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +21,7 @@ import {
   Inbox,
   KeyRound,
   LayoutDashboard,
+  ListChecks,
   Laptop,
   LogOut,
   Menu,
@@ -230,6 +231,7 @@ export default function TeamWorkspace(
   props: { initialExtension?: string; focus?: "workspace" | "monitor" } = {},
 ) {
   const router = useRouter();
+  const pathname = usePathname();
   const db = useMemo(() => browserDb(), []);
   const registryHref = props.initialExtension
     ? `/extensions/${encodeURIComponent(props.initialExtension)}`
@@ -239,6 +241,7 @@ export default function TeamWorkspace(
     const params = new URLSearchParams(search);
     return { release: readExactReleaseIntent(search), intent: params.get("intent"), view: params.get("view"), scanId: params.get("scanId") || "" };
   });
+  const requestedView = entry.view === "settings" ? "settings" : nav.find(([id]) => id === entry.view)?.[0];
   const pinnedRelease = entry.intent === "monitor" ? entry.release : null;
   const [monitorState, setMonitorState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [monitorError, setMonitorError] = useState("");
@@ -249,7 +252,7 @@ export default function TeamWorkspace(
   const [teams, setTeams] = useState<Team[]>([]);
   const [activeTeamId, setActiveTeamId] = useState("");
   const [view, setView] = useState<View>(
-    entry.view === "inbox" ? "inbox" : entry.view === "decisions" ? "decisions" : props.focus === "monitor" ? "extensions" : "overview",
+    requestedView || (props.focus === "monitor" ? "extensions" : "overview"),
   );
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -959,6 +962,7 @@ export default function TeamWorkspace(
             <button
               key={id}
               className={view === id ? styles.navActive : ""}
+              aria-current={view === id ? "page" : undefined}
               onClick={() => {
                 setView(id);
                 setMobileNav(false);
@@ -971,6 +975,10 @@ export default function TeamWorkspace(
               ) : null}
             </button>
           ))}
+          <Link href="/workspace/multi-scanning" className={pathname === "/workspace/multi-scanning" ? styles.navActive : ""}>
+            <ListChecks />
+            <span>Multi-extension scanning</span>
+          </Link>
         </nav>
         <div className={styles.sidebarBottom}>
           <button
@@ -1321,6 +1329,7 @@ function WorkspaceOnboarding({
           </button>
           {error && <p className={entryStyles.error} role="alert">{error}</p>}
           <Link className={entryStyles.quiet} href="/registry">Browse extensions instead</Link>
+          <Link className={entryStyles.quiet} href="/workspace/multi-scanning">Open multi-extension scanning</Link>
         </form>
         <button className={entryStyles.quiet} disabled={saving} onClick={() => void onSignOut()}>Sign out</button>
       </section>

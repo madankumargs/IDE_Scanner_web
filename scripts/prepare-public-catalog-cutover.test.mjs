@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { runBash } from "./test-bash.mjs";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,8 @@ const source = "00dc29ae-0815-4393-a915-d0cc07b36556";
 const target = "e2b2d9a3-d359-43bd-92e9-6b882a1f3c37";
 const unexpected = "00000000-0000-0000-0000-000000000000";
 const fixtures = `
+# Native Windows jq needs binary output to keep CR out of shell variables.
+${process.platform === "win32" ? 'jq() { command jq -b "$@"; }' : ""}
 curl() {
   case "${"$"}{!#}" in
     */deployments) printf '%s' '{"success":true,"result":{"deployments":[{"versions":[{"percentage":100,"version_id":"12345678-aaaa-bbbb-cccc-123456789012"}]}]}}' ;;
@@ -45,7 +47,7 @@ function run(liveDatabase, mode = "") {
   const wrote = join(dir, "wrote");
   writeFileSync(output, "");
   try {
-    const result = spawnSync("bash", ["-c", fixtures], {
+    const result = runBash(["-c", fixtures], {
       cwd: new URL("../", import.meta.url),
       encoding: "utf8",
       env: {
@@ -63,7 +65,7 @@ function run(liveDatabase, mode = "") {
   }
 }
 
-describe("automatic catalog cutover reconciliation", () => {
+describe("automatic catalog cutover reconciliation", { timeout: 30_000 }, () => {
   it("refreshes the stale isolated copy only while the legacy database is live", () => {
     const result = run(source);
     expect(result.status, result.stderr).toBe(0);

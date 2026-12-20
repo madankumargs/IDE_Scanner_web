@@ -1,0 +1,343 @@
+import type { PrivateDatabase } from "../cloudflarePrivate";
+import * as oidc from "openid-client";
+import { readingList, reports } from "./readingList";
+
+const transactionCookie = "__Host-gr_agent_login";
+const sessionCookie = "__Host-gr_agent";
+const lifetime = 1800;
+const prefix = "/auth/agent/";
+const headers = {
+  "Cache-Control": "private, no-store",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "X-Robots-Tag": "noindex, nofollow",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy":
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+};
+
+type Settings = {
+  origin: string;
+  issuer: string;
+  client: string;
+  key: string;
+  db: PrivateDatabase;
+  tenant: string;
+};
+
+function httpsOrigin(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      value === url.origin &&
+      !/(^|\.)(vercel\.app|workers\.dev|github\.dev)$/.test(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function configuration(
+  env: Record<string, unknown>,
+  requestOrigin: string,
+): Settings | null {
+  const {
+    AGENT_SITE_ORIGIN: origin,
+    AGENT_ISSUER: issuer,
+    AGENT_CLIENT_ID: client,
+    AGENT_PKCS8: key,
+    ABSCISSA_AGENT_DATA: db,
+  } = env;
+  if (
+    env.AGENT_ENABLED !== "1" ||
+    !httpsOrigin(origin) ||
+    requestOrigin !== origin ||
+    !httpsOrigin(issuer) ||
+    issuer === origin ||
+    !db ||
+    typeof client !== "string" ||
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(client) ||
+    typeof key !== "string" ||
+    !key.trim()
+  )
+    return null;
+  return {
+    origin,
+    issuer,
+    client,
+    key,
+    db: db as PrivateDatabase,
+    tenant: JSON.stringify([origin, issuer, client]),
+  };
+}
+
+function cookie(name: string, value: string, ttl: number) {
+  return (
+    name +
+    "=" +
+    value +
+    "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=" +
+    ttl
+  );
+}
+
+function redirect(location: string, ...cookies: string[]) {
+  const h = new Headers(headers);
+  h.set("Location", location);
+  for (const value of cookies) h.append("Set-Cookie", value);
+  return new Response(null, { status: 303, headers: h });
+}
+
+function issue(status: number) {
+  return new Response("Agent access unavailable", { status, headers });
+}
+
+function makeToken() {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
+    "hex",
+  );
+}
+async function digest(value: string) {
+  return Buffer.from(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+  ).toString("hex");
+}
+function readCookie(source: string, key: string) {
+  const values = source
+    .split(";")
+    .map((v) => v.trim())
+    .filter((v) => v.startsWith(key + "="));
+  if (values.length !== 1) return null;
+  const token = values[0]!.slice(key.length + 1);
+  return /^[0-9a-f]{64}$/.test(token) ? token : null;
+}
+
+// Same server profile as Continue with Agent's Node SDK. The Worker imports
+// the site's signing key from a secret binding instead of a filesystem.
+async function clientFor({ issuer, client, key }: Settings) {
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8",
+    Buffer.from(key, "base64"),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign"],
+  );
+  const config = await oidc.discovery(
+    new URL(issuer),
+    client,
+    {
+      token_endpoint_auth_method: "private_key_jwt",
+      token_endpoint_auth_signing_alg: "ES256",
+    },
+    oidc.PrivateKeyJwt(privateKey),
+    { timeout: 10 },
+  );
+  const meta = config.serverMetadata();
+  for (const endpoint of [
+    meta.authorization_endpoint,
+    meta.token_endpoint,
+    meta.jwks_uri,
+  ]) {
+    if (!endpoint || new URL(endpoint).origin !== issuer)
+      throw new Error("Invalid provider metadata");
+  }
+  oidc.enableNonRepudiationChecks(config);
+  return config;
+}
+
+type Transaction = { verifier: string; state: string; nonce: string };
+async function begin(settings: Settings, now: number) {
+  const { db, tenant, origin } = settings;
+  const client = await clientFor(settings);
+  const verifier = oidc.randomPKCECodeVerifier();
+  const state = oidc.randomState();
+  const nonce = oidc.randomNonce();
+  const binding = makeToken();
+  const url = oidc.buildAuthorizationUrl(client, {
+    redirect_uri: origin + prefix + "callback",
+    response_type: "code",
+    scope: "openid",
+    prompt: "login",
+    nonce,
+    state,
+    code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
+    code_challenge_method: "S256",
+  });
+  await db.batch([
+    db.prepare("DELETE FROM agent_redirects WHERE expires <= ?").bind(now),
+    db.prepare("DELETE FROM agent_sessions WHERE expires <= ?").bind(now),
+    db
+      .prepare(
+        "INSERT INTO agent_redirects(binding,tenant,verifier,state,nonce,expires) VALUES(?,?,?,?,?,?)",
+      )
+      .bind(
+        await digest(binding),
+        tenant,
+        verifier,
+        state,
+        nonce,
+        now + 120000,
+      ),
+  ]);
+  return redirect(url.href, cookie(transactionCookie, binding, 120));
+}
+
+async function finish(
+  settings: Settings,
+  url: URL,
+  source: string,
+  now: number,
+) {
+  const { db, tenant, origin, issuer, client } = settings;
+  const binding = readCookie(source, transactionCookie);
+  if (!binding) throw new Error("Missing sign-in");
+  // Atomically consume the browser binding before any token request.
+  const tx = await db
+    .prepare(
+      "DELETE FROM agent_redirects WHERE binding=? AND tenant=? AND expires>? RETURNING verifier,state,nonce",
+    )
+    .bind(await digest(binding), tenant, now)
+    .first<Transaction>();
+  if (!tx) throw new Error("Expired sign-in");
+  const config = await clientFor(settings);
+  const tokens = await oidc.authorizationCodeGrant(config, url, {
+    pkceCodeVerifier: tx.verifier,
+    expectedNonce: tx.nonce,
+    expectedState: tx.state,
+    idTokenExpected: true,
+  });
+  const claims = tokens.claims();
+  if (
+    !claims ||
+    claims.iss !== issuer ||
+    claims.aud !== client ||
+    claims.actor_type !== "agent" ||
+    typeof claims.sub !== "string" ||
+    !claims.sub ||
+    claims.sub.length > 255
+  )
+    throw new Error("Invalid identity");
+  const session = makeToken();
+  const previous = readCookie(source, sessionCookie);
+  const identity = [origin, issuer, claims.sub];
+  // Membership is limited to the identity's own list of public material.
+  // No mapping to gr_session, Supabase users, a team, or the admin role.
+  await db.batch([
+    db
+      .prepare(
+        "INSERT INTO agent_accounts(id,origin,issuer,subject) VALUES(?,?,?,?) ON CONFLICT(origin,issuer,subject) DO NOTHING",
+      )
+      .bind(crypto.randomUUID(), ...identity),
+    db
+      .prepare("DELETE FROM agent_sessions WHERE digest=? AND tenant=?")
+      .bind(previous ? await digest(previous) : "", tenant),
+    db
+      .prepare(
+        "INSERT INTO agent_sessions(digest,tenant,expires,account) SELECT ?,?,?,id FROM agent_accounts WHERE origin=? AND issuer=? AND subject=?",
+      )
+      .bind(await digest(session), tenant, now + lifetime * 1000, ...identity),
+  ]);
+  return redirect(
+    origin + "/workspace",
+    cookie(transactionCookie, "", 0),
+    cookie(sessionCookie, session, lifetime),
+  );
+}
+
+export async function agentRoute(
+  request: Request,
+  env: Record<string, unknown>,
+): Promise<Response | null> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const workspace = path === "/workspace";
+  if (!workspace && !path.startsWith(prefix)) return null;
+  const cookies = request.headers.get("cookie") ?? "";
+  const session = readCookie(cookies, sessionCookie);
+  if (
+    workspace &&
+    (!session || request.method !== "GET" || request.headers.has("RSC"))
+  )
+    return null;
+  const human = /(?:^|;\s*)(?:gr_session=|sb-[^=;]+=)/.test(cookies);
+  const settings = configuration(env, url.origin);
+  if (!settings || human) return workspace ? null : issue(404);
+  const { origin, db, tenant } = settings;
+  const action = path.slice(prefix.length);
+  const post = request.method === "POST";
+  const now = Date.now();
+  try {
+    if (request.method !== "GET" && !post) return issue(405);
+    if (!workspace && !post && action === "status")
+      return Response.json({ enabled: true }, { headers });
+    if (!workspace && !post && action === "start") {
+      if (request.headers.get("sec-fetch-site") !== "same-origin")
+        return issue(403);
+      return await begin(settings, now);
+    }
+    if (!workspace && !post && action === "callback")
+      return await finish(settings, url, cookies, now);
+    if (
+      post &&
+      (request.headers.get("origin") !== origin ||
+        request.headers.get("sec-fetch-site") !== "same-origin")
+    )
+      return issue(403);
+    if (!session) return issue(401);
+    const hash = await digest(session);
+    if (post && action === "logout") {
+      await db
+        .prepare("DELETE FROM agent_sessions WHERE digest=? AND tenant=?")
+        .bind(hash, tenant)
+        .run();
+      return redirect(origin + "/", cookie(sessionCookie, "", 0));
+    }
+    const user = await db
+      .prepare(
+        "SELECT account FROM agent_sessions WHERE digest=? AND tenant=? AND expires>?",
+      )
+      .bind(hash, tenant, now)
+      .first<{ account: string }>();
+    if (!user)
+      return redirect(
+        origin + "/account?error=agent_unavailable",
+        cookie(sessionCookie, "", 0),
+      );
+    if (workspace) {
+      const { results } = await db
+        .prepare("SELECT report FROM agent_reading_list WHERE account=?")
+        .bind(user.account)
+        .all<{ report: string }>();
+      return new Response(
+        readingList(new Set(results.map((row) => row.report))),
+        {
+          // The browser needs its own Origin on native same-origin form posts.
+          // Keep redirect and callback responses on no-referrer.
+          headers: {
+            ...headers,
+            "Referrer-Policy": "same-origin",
+            "Content-Type": "text/html; charset=utf-8",
+          },
+        },
+      );
+    }
+    const match = /^(save|remove)\/([a-z0-9-]+)$/.exec(action);
+    if (!post || !match || !reports.some((item) => item.slug === match[2]))
+      return issue(404);
+    const sql =
+      match[1] === "save"
+        ? "INSERT OR IGNORE INTO agent_reading_list(account,report) VALUES(?,?)"
+        : "DELETE FROM agent_reading_list WHERE account=? AND report=?";
+    await db.prepare(sql).bind(user.account, match[2]).run();
+    return redirect(origin + "/workspace");
+  } catch {
+    if (!workspace && (action === "start" || action === "callback"))
+      return redirect(
+        origin + "/account?error=agent_unavailable",
+        cookie(transactionCookie, "", 0),
+      );
+    return issue(503);
+  }
+}

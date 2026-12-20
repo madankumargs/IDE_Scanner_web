@@ -80,6 +80,7 @@
 .card,.signalCard {min-width:0;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:13px;padding:20px;color:var(--ui-type)}
 .card {display:flex;flex-direction:column;gap:17px}
 .page .card:hover {text-decoration:none;background:var(--ui-raised)}
+.card>header>a{display:flex;min-width:0;align-items:center;gap:12px;color:inherit;text-decoration:none}.card>header>a>div{display:grid;min-width:0;gap:4px}.card>header>a :is(strong,span){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card>footer>a{display:flex;align-items:center;gap:5px;color:var(--ui-accent);font-weight:600;text-decoration:none}.addToBatch{width:100%;border:1px solid var(--ui-line);border-radius:8px;padding:9px 11px;background:transparent;color:var(--ui-type);font:650 12px var(--sans);cursor:pointer}.addToBatch:hover{border-color:var(--ui-accent);color:var(--ui-accent)}.basketStatus{display:flex;align-items:center;gap:8px;margin:12px 0;color:var(--ui-secondary);font-size:13px}.basketStatus a{color:var(--ui-accent);font-weight:700}
 .card>header {display:grid;grid-template-columns:40px minmax(0,1fr) 16px;align-items:center;gap:12px}
 .card>header :global(.extensionIcon) {display:grid;width:40px;height:40px;overflow:hidden;border-radius:8px}
 .card>header div,.signalCard header div {display:grid;gap:4px;min-width:0}

@@ -1,0 +1,26 @@
+[
+  {
+    "extension_id": "EditorConfig.EditorConfig",
+    "version": "0.18.2",
+    "artifact_sha256": "cbc0370ff204bc16d84a3ee6830536fc04355856fa0e895ab064e1a03cfcb84a",
+    "scan_id": "af4edfbf-e067-4b68-ba2f-4072f907322e"
+  },
+  {
+    "extension_id": "formulahendry.auto-rename-tag",
+    "version": "0.1.10",
+    "artifact_sha256": "7c94f9a7971a1fbb4f74969597612e8a20e871283c930bfa54f333386c86d4d3",
+    "scan_id": "2584e98d-b8de-4db1-a081-52d78f939927"
+  },
+  {
+    "extension_id": "oderwat.indent-rainbow",
+    "version": "8.4.0",
+    "artifact_sha256": "1e242ea6836921ed3be389673e3fe7c262f843677c55abb32070dc0590b8351c",
+    "scan_id": "66797da4-30c6-4fbc-9444-637f49c57a73"
+  },
+  {
+    "extension_id": "usernamehw.errorlens",
+    "version": "3.30.0",
+    "artifact_sha256": "b236000f50998b992289b2d354dcbd4fc99b64c75850eebcbb986f7a210c34f4",
+    "scan_id": "1cac0d77-58be-4e20-ab2d-b5ab56d9943a"
+  }
+]

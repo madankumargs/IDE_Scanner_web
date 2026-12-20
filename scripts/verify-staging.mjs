@@ -6,7 +6,9 @@ const origin = "https://testui.abscissa.dev";
 export async function verifyStaging(env, request = fetch, wait = delay) {
   const { GITHUB_SHA: sha, STAGING_GITHUB_CLIENT_ID: client } = env;
   if (!sha || !client) throw new Error("Missing staging revision or client ID");
-  for (const path of ["/", "/registry", "/admin", "/api/auth/session", "/favicon.ico", "/robots.txt", "/sitemap.xml", "/api/auth/github?next=%2Fadmin"]) {
+  for (const path of ["/", "/registry", "/admin", "/api/auth/session",
+    "/auth/agent/status", "/auth/agent/start", "/auth/agent/callback", "/workspace",
+    "/favicon.ico", "/robots.txt", "/sitemap.xml", "/api/auth/github?next=%2Fadmin"]) {
     // The first edge may still serve the previous private deployment.
     // Never retry a public response or a missing privacy header.
     for (let attempt = 0; ; attempt++) {

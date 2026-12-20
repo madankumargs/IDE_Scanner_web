@@ -59,9 +59,9 @@ export async function discoverMarketplace(query: string, limit = 50, registry?: 
   return { items, unavailable };
 }
 
-export function resolveMarketplaceSource(extensionId: string, registry: MarketplaceRegistry) {
+export function resolveMarketplaceSource(extensionId: string, registry: MarketplaceRegistry, version?: string) {
   const normalized = normalizeMarketplaceId(extensionId);
-  return registry === "openvsx" ? resolveOpenVsxExtension(normalized) : resolveVsMarketplaceExtension(normalized);
+  return registry === "openvsx" ? resolveOpenVsxExtension(normalized, version) : resolveVsMarketplaceExtension(normalized, version);
 }
 
 function marketplaceSearchVariants(query: string): string[] {
@@ -165,16 +165,20 @@ async function resolveExactExtension(extensionId: string): Promise<MarketplaceSe
   try { return await resolveOpenVsxExtension(extensionId); } catch { return null; }
 }
 
-async function resolveVsMarketplaceExtension(extensionId: string): Promise<MarketplaceSearchResult | null> {
+async function resolveVsMarketplaceExtension(extensionId: string, version?: string): Promise<MarketplaceSearchResult | null> {
+  // Historical support depends on that version's own files. IncludeVersions (1)
+  // and IncludeFiles (2) are only needed together for an older release.
   const response = await registryFetch(GALLERY_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json;api-version=7.2-preview.1" },
-    body: JSON.stringify({ filters: [{ criteria: [{ filterType: 7, value: extensionId }], pageNumber: 1, pageSize: 1 }], flags: 914 }),
+    body: JSON.stringify({ filters: [{ criteria: [{ filterType: 7, value: extensionId }], pageNumber: 1, pageSize: 1 }], flags: version ? 3 : 914 }),
     cache: "no-store"
   });
   if (!response.ok) throw new Error(`VS Marketplace lookup returned ${response.status}`);
   const data = await response.json() as { results?: Array<{ extensions?: GalleryExtension[] }> };
-  const item = normalizeExtension(data.results?.[0]?.extensions?.[0] || {});
+  const raw = data.results?.[0]?.extensions?.[0];
+  if (!raw) return null;
+  const item = normalizeExtension(version ? { ...raw, versions: raw.versions?.filter(entry => entry.version === version) } : raw);
   return item?.extension_id.toLowerCase() === extensionId.toLowerCase() ? item : null;
 }
 
