@@ -10,8 +10,13 @@ const registryReads = vi.hoisted(() => ({
   getPublicInventory: vi.fn(),
   getExtensionProduct: vi.fn(),
   getVersionProduct: vi.fn(),
+  getPublicRegistryProduct: vi.fn(),
 }));
 vi.mock("@/lib/productData", () => registryReads);
+vi.mock("@/lib/publicRegistrySnapshot", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/publicRegistrySnapshot")>(),
+  getPublicRegistryProduct: registryReads.getPublicRegistryProduct,
+}));
 vi.mock("next/cache", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/cache")>(),
   unstable_cache: (read: unknown) => read,
@@ -87,8 +92,9 @@ describe("search discovery", () => {
       items,
       publication: { accuracy_gate_corpus_id: "test", accuracy_gate_corpus_version: "1", accuracy_gate_sha256: digest },
     });
-    registryReads.getExtensionProduct.mockImplementation(async (id: string) => ({
-      extension: { id, display_name: id, registry: "vs-marketplace" }, versions: [],
+    registryReads.getPublicRegistryProduct.mockImplementation(async (id: string) => ({
+      extension: { id, display_name: id, registry: "vs-marketplace" },
+      versions: rows.filter(([extensionId]) => extensionId === id).map(([, version]) => ({ version })),
     }));
     registryReads.getVersionProduct.mockImplementation(async (_id: string, version: string) => ({
       scan: {
@@ -104,6 +110,7 @@ describe("search discovery", () => {
       { url: "https://abscissa.dev/extensions/GitHub.codespaces/versions/1.0.0", lastModified: reportDate },
     ]);
     expect(registryReads.getVersionProduct).not.toHaveBeenCalledWith("GitHub.codespaces", "latest", undefined, true);
+    expect(registryReads.getExtensionProduct).not.toHaveBeenCalled();
 
     registryReads.getPublicInventory.mockResolvedValue({ items });
     expect((await sitemap()).some(({ url }) => url.includes("/versions/"))).toBe(false);

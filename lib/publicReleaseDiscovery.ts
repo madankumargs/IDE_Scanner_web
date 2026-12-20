@@ -3,6 +3,7 @@ import { cache } from "react";
 import { isConcreteVersion } from "@/lib/marketplaceVersion";
 import { getExtensionProduct, getPublicInventory, getVersionProduct } from "@/lib/productData";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
+import { getPublicRegistryProduct } from "@/lib/publicRegistrySnapshot";
 import { scannedMarketplace } from "@/lib/reportContract";
 
 // Preserve the reviewed profile cohort and advertise at most one release per profile.
@@ -49,11 +50,17 @@ export const getDiscoverablePublicReleases = unstable_cache(async () => {
       .sort((left, right) => right.scanned_at.localeCompare(left.scanned_at))[0];
     if (!item) return null;
 
-    const release = await loadPublicRelease(id, item.version).catch(() => null);
-    const extension = release?.extensionProduct.extension;
-    const scan = release?.scan;
+    // Use the published profile for discovery. The interactive release page
+    // also fetches live Marketplace version history, which a crawl doesn't need.
+    const product = await getPublicRegistryProduct(id, "summary").catch(() => null);
+    const extension = product?.extension;
     if (!extension || extension.id.toLowerCase() !== id.toLowerCase() || extension.registry === "openvsx"
-      || !isIndexablePublicRelease(scan) || scan?.id !== item.scan_id
+      || !product?.versions.some(({ version }) => version === item.version)) return null;
+
+    const versionProduct = await getVersionProduct(id, item.version, undefined, true).catch(() => null);
+    const scan = versionProduct?.scan as Record<string, unknown> | null | undefined;
+    const registry = scan && scannedMarketplace(scan);
+    if ((registry && registry !== extension.registry) || !isIndexablePublicRelease(scan) || scan?.id !== item.scan_id
       || scan.artifact_sha256 !== item.artifact_sha256) return null;
 
     const scanTime = Date.parse(item.scanned_at);
