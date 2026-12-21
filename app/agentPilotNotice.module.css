@@ -31,7 +31,8 @@
   letter-spacing: .055em;
 }
 
-.strip svg { flex: none; color: #aacaff; }
+.strip svg { flex: none; }
+.strip a svg, .strip button { color: #aacaff; }
 .strip a:hover .message { text-decoration: underline; text-underline-offset: 3px; }
 .strip button {
   display: grid;
