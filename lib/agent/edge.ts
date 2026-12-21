@@ -39,6 +39,15 @@ function httpsOrigin(value: unknown): value is string {
   }
 }
 
+// The beta issuer is disposable. Bind each exception to its own website
+// registration. Changing the issuer creates a separate identity namespace.
+function approvedBeta(origin: string, issuer: unknown, client: unknown, enabled: unknown) {
+  return enabled === "1" && issuer === "https://agent-issuer.vercel.app" && (
+    (origin === "https://agent-pilot.abscissa.dev" && client === "e12fc6cf-5f61-4741-912a-44ae19f6b9a7") ||
+    (origin === "https://abscissa.dev" && client === "d955e8ed-b19c-4071-bdeb-48c02ca2eb5a")
+  );
+}
+
 export function configuration(
   env: Record<string, unknown>,
   requestOrigin: string,
@@ -54,7 +63,8 @@ export function configuration(
     env.AGENT_ENABLED !== "1" ||
     !httpsOrigin(origin) ||
     requestOrigin !== origin ||
-    !httpsOrigin(issuer) ||
+    typeof issuer !== "string" ||
+    (!httpsOrigin(issuer) && !approvedBeta(origin, issuer, client, env.AGENT_DISPOSABLE_PILOT)) ||
     issuer === origin ||
     !db ||
     typeof client !== "string" ||

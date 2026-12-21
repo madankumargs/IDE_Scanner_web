@@ -23,7 +23,7 @@ export function AgentLogin({ className }: { className?: string }) {
   }, []);
   if (!ready) return null;
   return (
-    <a className={className} href="/auth/agent/start">
+    <a title="Beta identities are temporary. Public research only." className={className} href="/auth/agent/start">
       <Bot size={18} aria-hidden="true" />
       Continue with Agent <small aria-hidden="true">Beta</small>
     </a>

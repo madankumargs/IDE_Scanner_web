@@ -31,6 +31,20 @@ describe("Abscissa agent account boundary", () => {
       expect(configuration({ ...env, AGENT_ISSUER: value }, origin)).toBeNull();
     }
   });
+  it("pins disposable sign-in to the two approved issuer and site registrations", () => {
+    const prod = "https://abscissa.dev";
+    const stage = "https://agent-pilot.abscissa.dev";
+    const beta = { ...env, AGENT_SITE_ORIGIN: prod, AGENT_DISPOSABLE_PILOT: "1",
+      AGENT_ISSUER: "https://agent-issuer.vercel.app", AGENT_CLIENT_ID: "d955e8ed-b19c-4071-bdeb-48c02ca2eb5a" };
+    expect(configuration(beta, prod)).not.toBeNull();
+    expect(configuration({ ...beta, AGENT_SITE_ORIGIN: stage }, stage)).toBeNull();
+    expect(configuration({ ...beta, AGENT_SITE_ORIGIN: stage, AGENT_CLIENT_ID: "e12fc6cf-5f61-4741-912a-44ae19f6b9a7" }, stage)).not.toBeNull();
+    for (const change of [
+      { AGENT_ENABLED: "0" }, { AGENT_DISPOSABLE_PILOT: "0" },
+      { AGENT_CLIENT_ID: env.AGENT_CLIENT_ID }, { AGENT_ISSUER: "https://preview-agent-issuer.vercel.app" },
+      { AGENT_ISSUER: "https://agent-issuer.vercel.app/other" },
+    ]) expect(configuration({ ...beta, ...change }, prod)).toBeNull();
+  });
   it("leaves all personal and admin routes untouched", async () => {
     for (const path of [
       "/",
