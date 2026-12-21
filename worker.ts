@@ -1,4 +1,4 @@
-import { agentRoute } from "./lib/agent/edge";
+import { accountProviders, agentRoute } from "./lib/agent/edge";
 import { publishScheduledPosts } from "./lib/admin/publishingWorker";
 import { adminHostRedirect, adminPageRequest, ADMIN_HOST } from "./lib/admin/domains";
 import { evaluateAdminHealth } from "./lib/admin/healthWorker";
@@ -126,6 +126,9 @@ const worker = {
     if (new URL(request.url).hostname === ADMIN_HOST) return nextWorker.fetch(adminPageRequest(request), env, ctx);
     const agent = await agentRoute(request, env);
     if (agent) return agent;
+    if (new URL(request.url).pathname === "/api/auth/session") {
+      return accountProviders(request, env, await nextWorker.fetch(request, env, ctx));
+    }
     if (isRscPrefetch(request)) {
       return new Response(null, {
         status: 204,

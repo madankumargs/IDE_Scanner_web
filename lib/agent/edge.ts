@@ -256,6 +256,23 @@ async function finish(
   );
 }
 
+function hasHumanSession(cookies: string) {
+  return /(?:^|;\s*)(?:gr_session=|sb-[^=;]+=)/.test(cookies);
+}
+
+// Keep the provider list atomic without a second round trip. This hint only
+// affects display. The start route independently enforces the same checks.
+export function accountProviders(request: Request, env: Record<string, unknown>, response: Response) {
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.pathname !== "/api/auth/session" ||
+      url.searchParams.get("account") !== "1" || !response.ok ||
+      hasHumanSession(request.headers.get("cookie") ?? "") || !configuration(env, url.origin)) return response;
+  const result = new Response(response.body, response);
+  result.headers.set("X-Abscissa-Agent", "1");
+  result.headers.set("Cache-Control", "private, no-store");
+  return result;
+}
+
 export async function agentRoute(
   request: Request,
   env: Record<string, unknown>,
@@ -265,7 +282,7 @@ export async function agentRoute(
   if (!path.startsWith(prefix)) return null;
   const cookies = request.headers.get("cookie") ?? "";
   const session = readCookie(cookies, sessionCookie);
-  const human = /(?:^|;\s*)(?:gr_session=|sb-[^=;]+=)/.test(cookies);
+  const human = hasHumanSession(cookies);
   const settings = configuration(env, url.origin);
   if (!settings || human) return issue(404);
   const { origin, db, tenant } = settings;

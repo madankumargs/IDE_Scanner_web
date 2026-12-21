@@ -25,6 +25,7 @@ const errors: Record<string, string> = {
 
 export default function AccountPage() {
   const db = useMemo(() => browserDb(), []);
+  const [agentAvailable, setAgentAvailable] = useState(false);
   const [account, setAccount] = useState<Account | null>();
   const [email, setEmail] = useState("");
   const [emailForm, showEmailForm] = useState(false);
@@ -47,11 +48,14 @@ export default function AccountPage() {
   useEffect(() => {
     let active = true;
     async function load() {
+      let agent = false;
       let current: Account | null = null;
       try {
         const res = await fetch("/api/auth/session?account=1", { cache: "no-store" });
         if (!res.ok) throw new Error();
         const body = await res.json();
+        // The Worker reports availability on the same private session lookup.
+        agent = process.env.NEXT_PUBLIC_AGENT_LOGIN === "1" && res.headers.get("X-Abscissa-Agent") === "1";
         if (body.user) {
           current = { email: body.user.email || "", canAdmin: body.canAdmin === true, legacy: body.user.provider === "supabase" };
         } else if (db) {
@@ -67,6 +71,7 @@ export default function AccountPage() {
         window.location.replace(next || (current.canAdmin ? adminHome : "/workspace"));
         return;
       }
+      setAgentAvailable(agent && !current);
       setAccount(current);
     }
     void load();
@@ -157,7 +162,7 @@ export default function AccountPage() {
       <div className={styles.actions}>
         <button className={styles.action + " " + styles.primary} onClick={() => oauth("github")}><GitHubMark />Continue with GitHub</button>
         <button className={styles.action} onClick={() => oauth("google")}><GoogleMark />Continue with Google</button>
-        {!admin && !hackathon && <AgentLogin className={styles.action} />}
+        {agentAvailable && !admin && !hackathon && <AgentLogin className={styles.action} />}
         {!admin && (emailForm ? (
           <form onSubmit={(event) => { event.preventDefault(); void sendEmailLink(); }}>
             <input autoFocus className={styles.field} type="email" placeholder="you@company.com" aria-label="Email address"

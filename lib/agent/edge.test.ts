@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { agentRoute, configuration } from "./edge";
+import { accountProviders, agentRoute, configuration } from "./edge";
 
 const origin = "https://site.example.org";
 const env = {
@@ -107,4 +107,18 @@ describe("Abscissa agent account boundary", () => {
     expect(response?.headers.get("cache-control")).toContain("no-store");
     expect(await response?.json()).toEqual({ saved: ["solidity-pro"] });
   });
+});
+
+it("advertises agent login only on the private configured account lookup", async () => {
+  const lookup = (cookie = "", config = env, query = "?account=1") =>
+    accountProviders(new Request(origin + "/api/auth/session" + query, { headers: { cookie } }),
+      config, Response.json({ user: null }, { headers: { "Set-Cookie": "test=1" } }));
+  const fresh = lookup();
+  expect(fresh.headers.get("X-Abscissa-Agent")).toBe("1");
+  expect(fresh.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(fresh.headers.get("Set-Cookie")).toBe("test=1");
+  expect(await fresh.json()).toEqual({ user: null });
+  for (const hidden of [lookup("gr_session=yes"), lookup("sb-demo=yes"),
+    lookup("", { ...env, AGENT_ENABLED: "0" }), lookup("", env, "")])
+    expect(hidden.headers.has("X-Abscissa-Agent")).toBe(false);
 });
