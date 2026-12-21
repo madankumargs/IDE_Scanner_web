@@ -590,21 +590,29 @@ const activePublication = cache(() => privateDb().prepare(`
 `).first<{ id: string }>());
 
 type Member = { id: string; extension_id: string; version: string; artifact_sha256: string; created_at: string };
-let publishedMembers: { release: string; expires: number; rows: Map<string, Member> } | undefined;
-const releaseMembers = cache(async (release: string) => {
-  if (publishedMembers?.release === release && publishedMembers.expires > Date.now()) return publishedMembers.rows;
+// Only the requested extension's public versions are needed. Keep cache keys
+// scoped to the attested release and bound memory even for arbitrary misses.
+const publicVersions = new Map<string, { expires: number; rows: Map<string, Member> }>();
+const releaseMembers = cache(async (release: string, extension: string) => {
+  const key = JSON.stringify([release, extension]);
+  const hit = publicVersions.get(key);
+  if (hit && hit.expires > Date.now()) return hit.rows;
   const result = await privateDb().prepare(`
     SELECT report.scan_id AS id, report.extension_id, report.version, report.artifact_sha256, report.created_at
     FROM app_scan_publication_release_reports member
     JOIN app_scan_reports report ON report.scan_id=member.scan_id
-    WHERE member.release_id=?
+    WHERE member.release_id=? AND lower(member.extension_id)=?
       AND lower(member.extension_id)=lower(report.extension_id) AND member.version=report.version
       AND member.artifact_sha256=report.artifact_sha256
     ORDER BY report.created_at
-  `).bind(release).all<Member>();
+  `).bind(release, extension).all<Member>();
   const rows = new Map<string, Member>();
-  for (const row of result.results || []) rows.set(JSON.stringify([row.extension_id.toLowerCase(), row.version]), row);
-  publishedMembers = { release, expires: Date.now() + 300_000, rows };
+  for (const row of result.results || []) {
+    if (row.extension_id.toLowerCase() === extension) rows.set(row.version, row);
+  }
+  publicVersions.delete(key);
+  if (publicVersions.size >= 256) publicVersions.delete(publicVersions.keys().next().value!);
+  publicVersions.set(key, { expires: Date.now() + 300_000, rows });
   return rows;
 });
 
@@ -612,8 +620,8 @@ export async function getCloudflareScanSummary(extensionId: string, version: str
   if (!cloudflarePrivateAvailable()) return null;
   const release = await activePublication();
   if (!release?.id) return null;
-  const members = await releaseMembers(release.id);
-  const row = members.get(JSON.stringify([extensionId.toLowerCase(), version]));
+  const members = await releaseMembers(release.id, extensionId.toLowerCase());
+  const row = members.get(version);
   if (!row?.id) return null;
   const assets = registryAssets();
   const product = assets && await registryProductAsset(assets, extensionId, "summary");
