@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createOperator } from "./operator-helper.ts";
-import { pairForWebsite } from "./pair-website.mjs";
+import { approveReader, pairForWebsite } from "./pair-website.mjs";
 import { restartExample } from "./restart-example.mjs";
 import { browserOptions } from "../scripts/browser-options.mjs";
 import { preparePilot } from "../scripts/prepare-pilot.mjs";
@@ -155,6 +155,84 @@ test("Abscissa saves a public investigation and restores it to the same agent in
       );
     }
     await page.goto("/websites");
+    // A separate operator enrolls without membership in the publisher workspace.
+    const visitor = await browser.newPage({
+      baseURL: "https://localhost:3210",
+    });
+    await createOperator(visitor, "Independent reader");
+    const guestButton = (name) =>
+      visitor.getByRole("button", { name, exact: true });
+    const listing = "/api/visitors?host=" + host;
+    expect((await visitor.request.get(listing)).status()).toBe(404);
+    await button("Open visitor access").click();
+    await expect(button("Close visitor access")).toBeVisible();
+    expect(await (await visitor.request.get(listing)).json()).toEqual({
+      id,
+      host,
+    });
+    await visitor.goto("/console?visit=" + host);
+    await guestButton("Create agent").click();
+    await visitor.getByLabel("Agent name").fill("Independent reader");
+    await visitor
+      .getByRole("dialog")
+      .getByRole("button", { name: "Create agent" })
+      .click();
+    await guestButton("Pair runtime for Independent reader").click();
+    await visitor.getByLabel("Runtime name").fill("Visitor browser");
+    await guestButton("Create pairing request").click();
+    const guest = await approveReader(
+      visitor,
+      join(home, "independent-reader"),
+    );
+    const visit = async (client, target, expected) => {
+      const tab = await browser.newPage();
+      await tab.goto(origin);
+      expect(await client.signIn(tab, target)).toBe(expected);
+      if (expected === "signed_in") {
+        await expect(
+          tab.getByRole("heading", { name: "Reading list" }),
+        ).toBeVisible();
+      } else {
+        await tab.goto(origin + "/workspace");
+        await expect(tab.locator("[data-agent-session]")).toHaveCount(0);
+      }
+      return tab;
+    };
+    const guestTab = await visit(guest.runtime, host, "signed_in");
+    await expect(guestTab.getByRole("status")).toHaveText("0 saved");
+    await guestTab
+      .getByRole("button", { name: "Save Nx Console 18.95.0" })
+      .click();
+    await expect(guestTab.getByRole("status")).toHaveText("1 saved");
+    await guestTab.getByRole("button", { name: "Sign out" }).click();
+    await guestTab.close();
+    const publisher = await visit(runtime, id, "signed_in");
+    await expect(publisher.getByRole("status")).toHaveText("0 saved");
+    await publisher.close();
+    const again = await visit(guest.runtime, host, "signed_in");
+    await expect(again.getByRole("status")).toHaveText("1 saved");
+    await again
+      .getByRole("button", { name: "Remove Nx Console 18.95.0" })
+      .click();
+    await expect(again.getByRole("status")).toHaveText("0 saved");
+    await again.close();
+    console.log(
+      "Independent enrollment, isolated lists and returning visitor passed",
+    );
+    await button("Close visitor access").click();
+    await expect(button("Open visitor access")).toBeVisible();
+    expect((await visitor.request.get(listing)).status()).toBe(404);
+    await (await visit(guest.runtime, id, "denied")).close();
+    await button("Open visitor access").click();
+    await expect(button("Close visitor access")).toBeVisible();
+    await (await visit(guest.runtime, host, "denied")).close();
+    await button("Close visitor access").click();
+    await expect(button("Open visitor access")).toBeVisible();
+    await (await visit(runtime, id, "signed_in")).close();
+    await visitor.close();
+    console.log(
+      "Visitor revocation survived reopening and preserved publisher access",
+    );
     await button("Disable website").click();
     await button("Confirm disable").click();
     await expect.poll(() => registeredCallback(id)).toBeNull();
