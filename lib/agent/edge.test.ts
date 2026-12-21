@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { agentRoute, configuration } from "./edge";
-import { readingList } from "./readingList";
 
 const origin = "https://site.example.org";
 const env = {
@@ -79,11 +78,19 @@ describe("Abscissa agent account boundary", () => {
     expect(response?.headers.get("cache-control")).toContain("no-store");
     expect(response?.headers.get("set-cookie")).toContain("Max-Age=0");
   });
-  it("restricts the agent view to the site's public case studies", () => {
-    const view = readingList(new Set(["nx-console-18-95-0"]));
-    expect(view).toContain('data-agent-session="active"');
-    expect(view).toContain('action="/auth/agent/remove/nx-console-18-95-0"');
-    expect(view).toContain('action="/auth/agent/save/solidity-pro"');
-    expect(view).not.toContain("/api/teams");
+  it("uses the regular workspace shell and requires a dedicated session for saved research", async () => {
+    const cookie = "__Host-gr_agent=" + "a".repeat(64);
+    expect(await route("/workspace", { cookie })).toBeNull();
+    expect((await route("/auth/agent/workspace"))?.status).toBe(401);
+    expect((await route("/auth/agent/workspace", {cookie: cookie + "; gr_session=human"}))?.status).toBe(404);
+    const statement = {
+      bind: () => statement,
+      first: async () => ({ account: "synthetic" }),
+      all: async () => ({ results: [{ report: "solidity-pro" }, { report: "unknown" }] }),
+    };
+    const response = await agentRoute(new Request(origin + "/auth/agent/workspace", { headers: {cookie} }),
+      { ...env, ABSCISSA_AGENT_DATA: { prepare: () => statement } });
+    expect(response?.headers.get("cache-control")).toContain("no-store");
+    expect(await response?.json()).toEqual({ saved: ["solidity-pro"] });
   });
 });

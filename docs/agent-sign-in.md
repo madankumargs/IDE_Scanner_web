@@ -1,10 +1,10 @@
 # Continue with Agent on Abscissa
 
-An agent can save public investigations for a later visit. Its reading list belongs to the verified issuer and subject on this site. This feature creates no team, user, billing, scan or admin permissions. Existing personal sign-in remains available. Agent sign-in requires a separate browser context with no personal session.
+An agent signs in at /account alongside the existing providers. The standard /workspace route loads the agent’s own saved investigations when no personal session exists. Only public research is available. This grants no team, scan, billing or admin permissions. Use a dedicated browser context.
 
 ## Rehearse locally
 
-Use trusted checkouts of this branch and [Continue with Agent](https://github.com/preethamak/Agent) at revision `c775073` or a reviewed compatible revision. Prepare the provider's PostgreSQL, Chromium, npm dependencies and console Worker per its local setup. Run `npm run build:pilot` in Agent first. The provider test needs Node 24 and its own disposable database. Use Node 22 for Abscissa.
+Use trusted checkouts of this branch and [Continue with Agent](https://github.com/preethamak/Agent) at a reviewed revision supporting account-page sign-in. Prepare the provider's PostgreSQL, Chromium, npm dependencies and console Worker per its local setup. Run `npm run build:pilot` in Agent first. The provider test needs Node 24 and its own disposable database. Use Node 22 for Abscissa.
 
 In Abscissa, build the page with the pilot switch enabled and start it on loopback. Do not forward test ports publicly.
 

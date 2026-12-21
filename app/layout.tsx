@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Analytics } from "@vercel/analytics/next";
 import { ArrowUpRight } from "lucide-react";
-import AgentPilotNotice from "./AgentPilotNotice";
 import SiteNav from "./SiteNav";
 import HeaderAccount from "./HeaderAccount";
 import BrandMark from "./BrandMark";
@@ -70,7 +69,6 @@ export default function RootLayout({
             Skip to content
           </a>
           <PublicSiteTools>
-          <AgentPilotNotice />
           <header className="siteHeader">
             <div className="headerInner">
               <Link className="wordmark" href="/" aria-label="GuardRails home">

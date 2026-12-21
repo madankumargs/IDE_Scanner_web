@@ -1,6 +1,6 @@
 import type { PrivateDatabase } from "../cloudflarePrivate";
 import * as oidc from "openid-client";
-import { readingList, reports } from "./readingList";
+import { getResearch } from "../research";
 
 const transactionCookie = "__Host-gr_agent_login";
 const sessionCookie = "__Host-gr_agent";
@@ -252,32 +252,26 @@ export async function agentRoute(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname;
-  const workspace = path === "/workspace";
-  if (!workspace && !path.startsWith(prefix)) return null;
+  if (!path.startsWith(prefix)) return null;
   const cookies = request.headers.get("cookie") ?? "";
   const session = readCookie(cookies, sessionCookie);
-  if (
-    workspace &&
-    (!session || request.method !== "GET" || request.headers.has("RSC"))
-  )
-    return null;
   const human = /(?:^|;\s*)(?:gr_session=|sb-[^=;]+=)/.test(cookies);
   const settings = configuration(env, url.origin);
-  if (!settings || human) return workspace ? null : issue(404);
+  if (!settings || human) return issue(404);
   const { origin, db, tenant } = settings;
   const action = path.slice(prefix.length);
   const post = request.method === "POST";
   const now = Date.now();
   try {
     if (request.method !== "GET" && !post) return issue(405);
-    if (!workspace && !post && action === "status")
+    if (!post && action === "status")
       return Response.json({ enabled: true }, { headers });
-    if (!workspace && !post && action === "start") {
+    if (!post && action === "start") {
       if (request.headers.get("sec-fetch-site") !== "same-origin")
         return issue(403);
       return await begin(settings, now);
     }
-    if (!workspace && !post && action === "callback")
+    if (!post && action === "callback")
       return await finish(settings, url, cookies, now);
     if (
       post &&
@@ -300,31 +294,25 @@ export async function agentRoute(
       )
       .bind(hash, tenant, now)
       .first<{ account: string }>();
+    if (!user && !post && action === "workspace")
+      return issue(401);
     if (!user)
       return redirect(
         origin + "/account?error=agent_unavailable",
         cookie(sessionCookie, "", 0),
       );
-    if (workspace) {
+    if (!post && action === "workspace") {
       const { results } = await db
         .prepare("SELECT report FROM agent_reading_list WHERE account=?")
         .bind(user.account)
         .all<{ report: string }>();
-      return new Response(
-        readingList(new Set(results.map((row) => row.report))),
-        {
-          // The browser needs its own Origin on native same-origin form posts.
-          // Keep redirect and callback responses on no-referrer.
-          headers: {
-            ...headers,
-            "Referrer-Policy": "same-origin",
-            "Content-Type": "text/html; charset=utf-8",
-          },
-        },
+      return Response.json(
+        { saved: results.map(({ report }) => report).filter(slug => getResearch(slug)) },
+        { headers },
       );
     }
     const match = /^(save|remove)\/([a-z0-9-]+)$/.exec(action);
-    if (!post || !match || !reports.some((item) => item.slug === match[2]))
+    if (!post || !match || !getResearch(match[2]))
       return issue(404);
     const sql =
       match[1] === "save"
@@ -333,7 +321,7 @@ export async function agentRoute(
     await db.prepare(sql).bind(user.account, match[2]).run();
     return redirect(origin + "/workspace");
   } catch {
-    if (!workspace && (action === "start" || action === "callback"))
+    if ((action === "start" || action === "callback"))
       return redirect(
         origin + "/account?error=agent_unavailable",
         cookie(transactionCookie, "", 0),
