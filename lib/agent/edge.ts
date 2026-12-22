@@ -3,6 +3,8 @@ import * as oidc from "openid-client";
 import { getResearch } from "../research";
 
 const transactionCookie = "__Host-gr_agent_login";
+// Pending sign-in only. Session duration and one-time callback checks are unchanged.
+const transactionSeconds = 600;
 const sessionCookie = "__Host-gr_agent";
 const lifetime = 1800;
 const prefix = "/auth/agent/";
@@ -188,10 +190,10 @@ async function begin(settings: Settings, now: number) {
         verifier,
         state,
         nonce,
-        now + 120000,
+        now + transactionSeconds * 1000,
       ),
   ]);
-  return redirect(url.href, cookie(transactionCookie, binding, 120));
+  return redirect(url.href, cookie(transactionCookie, binding, transactionSeconds));
 }
 
 async function finish(
