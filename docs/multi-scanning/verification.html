@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GuardRails | Four local extension scans</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090b10;color:#f7fbff;font:18px "Segoe UI",sans-serif;overflow:hidden}
+header,footer{position:absolute;left:48px;right:48px;display:flex;justify-content:space-between;align-items:center}
+header{top:30px}header b{display:flex;gap:12px;align-items:center;font-size:22px}
+header span,small,footer{font:600 14px Consolas,monospace;color:#96d9ca;letter-spacing:1px}
+footer{bottom:30px;color:#acb8c6;border-top:1px solid #2a323f;padding-top:18px}
+article{position:absolute;inset:100px 48px 96px;display:grid;grid-template-columns:440px 1fr;gap:36px;align-items:center;animation:show var(--length) var(--start) ease both}
+h1{font-size:48px;line-height:1.06;letter-spacing:-1.8px;margin:18px 0}
+p{color:#b4c1d0;line-height:1.5;font-size:21px;margin:0 0 24px}
+strong{color:#e1f3ef}
+figure{margin:0;position:relative;width:708px;height:516px;overflow:hidden;border-radius:18px;border:1px solid #364553;background:#10151c;box-shadow:0 20px 85px #0b302c70}
+figure img{position:absolute;left:0;top:0;width:1440px;transform-origin:0 0;animation:zoom var(--length) var(--start) ease-in-out both}
+table{width:100%;border-collapse:collapse;font-size:17px;text-align:left}
+td,th{border-bottom:1px solid #2a323f;padding:17px 8px}th{color:#96d9ca}td:last-child{font:16px Consolas,monospace}
+@keyframes show{0%{opacity:0;transform:translateY(12px)}9%,92%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-12px)}}
+@keyframes zoom{0%,10%{transform:var(--from)}58%,100%{transform:var(--to)}}
+article:last-of-type{animation-name:finish}
+@keyframes finish{0%{opacity:0}12%,100%{opacity:1}}
+</style>
+</head>
+<body>
+<header><b><img width="34" height="34" src="../../public/brand/guardrails-mark-96.webp" alt="">GuardRails</b><span>LOCAL VERIFICATION &nbsp; / &nbsp; BROWSER REPLAY</span></header>
+<article style="--start:0s;--length:4s;--from:scale(.48);--to:translate(-4px,-207px) scale(1.08)">
+<div><small>01 / WORKSPACE</small><h1>Open the scanner.</h1><p>Select <strong>Multi-extension scanning</strong> in the left sidebar.</p><p>This walkthrough replays a local test with a fixture account.</p></div>
+<figure><img src="../../artifacts/multi-scanning/04-dark-workspace-shell.png" alt="Workspace sidebar"></figure>
+</article>
+<article style="--start:4s;--length:5s;--from:translate(-185px,-205px) scale(.84);--to:translate(-324px,-748px) scale(1.18)">
+<div><small>02 / SELECTION</small><h1>Four Open VSX releases.</h1><p>Check the saved extension IDs and versions. Select <strong>Start batch</strong> once.</p></div>
+<figure><img src="../../artifacts/multi-scanning/05-four-selected.png" alt="Four pinned releases"></figure>
+</article>
+<article style="--start:9s;--length:5s;--from:translate(-518px,-256px) scale(.84);--to:translate(-800px,-394px) scale(1.05)">
+<div><small>03 / QUEUE</small><h1>Two active.<br>Two waiting.</h1><p>The local API admitted two jobs at a time. The test simulated the GitHub dispatch.</p></div>
+<figure><img src="../../artifacts/multi-scanning/06-two-active-two-queued.png" alt="Two dispatched and two queued"></figure>
+</article>
+<article style="--start:14s;--length:7s;--from:translate(-640px,-185px) scale(.94);--to:translate(-815px,-459px) scale(1.06)">
+<div><small>04 / RESULTS</small><h1>Four reports.<br>One batch.</h1><p>The scanner analyzed the archives offline. The local API accepted four signed results and charged one daily batch.</p><p>Each link points to its own scan ID.</p></div>
+<figure><img src="../../artifacts/multi-scanning/07-four-local-reports.png" alt="Four completed reports"></figure>
+</article>
+<article style="--start:21s;--length:7s">
+<div><small>05 / EVIDENCE</small><h1>Four checksums matched.</h1><p>The static policy allowed all four versions. The scanner recorded 17 observations across 23 files.</p><p>Runtime behavior, OAuth and hosted jobs remain unverified.</p></div>
+<div><table><thead><tr><th>Extension</th><th>Version</th><th>SHA-256 prefix</th></tr></thead><tbody>
+<tr><td>EditorConfig.EditorConfig</td><td>0.18.2</td><td>cbc0370ff204</td></tr>
+<tr><td>oderwat.indent-rainbow</td><td>8.4.0</td><td>1e242ea68369</td></tr>
+<tr><td>usernamehw.errorlens</td><td>3.30.0</td><td>b236000f5099</td></tr>
+<tr><td>formulahendry.auto-rename-tag</td><td>0.1.10</td><td>7c94f9a7971a</td></tr>
+</tbody></table><p style="margin-top:18px;font-size:17px">Semgrep, YARA and online dependency checks were unavailable.</p></div>
+</article>
+<footer><span>MULTI-EXTENSION SCANNING</span><span>OPEN VSX &nbsp; / &nbsp; STATIC ANALYSIS</span></footer>
+</body>
+</html>

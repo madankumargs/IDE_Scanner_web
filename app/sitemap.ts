@@ -1,23 +1,15 @@
 import type { MetadataRoute } from "next";
 import { seoGuides } from "@/lib/seoGuides";
 import { researchArticles } from "@/lib/research";
+import { extensionProfileIds, getDiscoverablePublicReleases } from "@/lib/publicReleaseDiscovery";
 
 const BASE_URL = "https://abscissa.dev";
 
-// Small, intentionally reviewed cohort. Keep the sitemap independent of
-// registry availability and add only profiles backed by the public corpus.
-const extensionProfileIds = [
-  "amazonwebservices.aws-toolkit-vscode",
-  "atlassian.atlascode",
-  "Blackboxapp.blackbox",
-  "GitHub.codespaces",
-  "GitLab.gitlab-workflow",
-  "llvm-vs-code-extensions.vscode-clangd",
-  "mongodb.mongodb-vscode",
-  "ms-playwright.playwright",
-] as const;
+// Read the current public inventory at request time on the Worker.
+export const dynamic = "force-dynamic";
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const releases = await getDiscoverablePublicReleases().catch(() => []);
   const staticRoutes: Array<[string, number, MetadataRoute.Sitemap[number]["changeFrequency"]]> = [
     ["/", 1, "weekly"],
     ["/pricing", 0.9, "weekly"],
@@ -62,6 +54,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
     })),
     ...extensionProfileIds.map(id => ({
       url: `${BASE_URL}/extensions/${encodeURIComponent(id)}`,
+    })),
+    ...releases.map(({ path, lastModified }) => ({
+      url: `${BASE_URL}${path}`,
+      ...(lastModified ? { lastModified } : {}),
     })),
     ...seoGuides.map(({ slug }) => ({
       url: `${BASE_URL}/guides/${slug}`,

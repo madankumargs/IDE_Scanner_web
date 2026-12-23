@@ -35,7 +35,12 @@ describe("testui deployment", () => {
     expect(config.triggers).toBeUndefined();
     expect(config.send_email).toBeUndefined();
     expect(config.vars.NEXT_PUBLIC_SUPABASE_URL).toBeUndefined();
-    expect(config.d1_databases.map(db => db.database_id)).toEqual([settings.STAGING_REGISTRY_ID, settings.STAGING_SCAN_DATA_ID]);
+    expect(config.d1_databases.slice(0, 2).map(db => db.database_id)).toEqual([settings.STAGING_REGISTRY_ID, settings.STAGING_SCAN_DATA_ID]);
+    const agentDb = config.d1_databases.find(db => db.binding === "ABSCISSA_AGENT_DATA");
+    expect(agentDb).toMatchObject({ database_name: "abscissa-agent-staging", migrations_dir: "d1/migrations-agent" });
+    expect(config.d1_databases).toHaveLength(3);
+    expect(config.vars).not.toHaveProperty("AGENT_ENABLED");
+    expect(() => stagingConfig({ ...settings, STAGING_SCAN_DATA_ID: agentDb.database_id })).toThrow("Separate staging");
   });
   it("deploys only the named staging Worker without database or routing credentials", () => {
     const workflow = readFileSync(".github/workflows/staging.yml", "utf8");
@@ -94,6 +99,15 @@ describe("testui deployment", () => {
     expect(wait).not.toHaveBeenCalled();
     await expect(verifyStaging(settings, async () => old(), wait)).rejects.toThrow("Wrong staging revision");
     expect(wait).toHaveBeenCalledTimes(12);
+  });
+  it("keeps agent sign-in and account routes inside the staging gate", async () => {
+    const protectedPaths = ["/auth/agent/status", "/auth/agent/start", "/auth/agent/callback", "/workspace"];
+    for (const exposed of protectedPaths) {
+      await expect(verifyStaging(settings, async url => new Response("Private staging", {
+        status: new URL(url).pathname === exposed ? 200 : 401,
+        headers: { "X-Abscissa-Revision": settings.GITHUB_SHA, "X-Robots-Tag": "noindex", "Cache-Control": "private, no-store" },
+      }))).rejects.toThrow("Missing staging sign-in at " + exposed);
+    }
   });
   it("checks the signed-out gate and the staging-only callback", async () => {
     const check = (callback,guest=401,stalePath=null) => verifyStaging(settings,async(url,options)=>{

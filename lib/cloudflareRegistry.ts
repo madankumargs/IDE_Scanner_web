@@ -46,7 +46,7 @@ const ACTIVE_PRODUCT_QUERY = `
   SELECT c.payload, s.publication_id AS active_publication_id
   FROM registry_publication_state s
   LEFT JOIN registry_product_chunks_v2 c
-    ON c.publication_id = s.publication_id AND lower(c.extension_id) = lower(?)
+    ON c.publication_id = s.publication_id AND c.extension_id = ?
   WHERE s.state_key = 'active'
   ORDER BY c.chunk_index
 `;
@@ -99,11 +99,15 @@ export async function getCloudflareRegistrySection<T>(
 export async function getCloudflareRegistryProduct<T>(
   extensionId: string,
 ): Promise<T | null> {
-  const active = await readActiveChunksCached(ACTIVE_PRODUCT_QUERY, extensionId);
+  // The public snapshot uses normalized product keys. Equality uses the existing
+  // (publication_id, extension_id, chunk_index) index, including on misses.
+  const key=extensionId.toLowerCase();
+  let active = await readActiveChunksCached(ACTIVE_PRODUCT_QUERY, key);
+  if(active.active && !active.payload && key!==extensionId) active=await readActiveChunksCached(ACTIVE_PRODUCT_QUERY,extensionId);
   const payload = active.active
     ? active.payload
     : await readChunksCached("SELECT payload FROM registry_product_chunks WHERE extension_id = ? ORDER BY chunk_index", extensionId)
-      || await readChunksCached("SELECT payload FROM registry_product_chunks WHERE lower(extension_id) = lower(?) ORDER BY chunk_index", extensionId);
+      || (key!==extensionId ? await readChunksCached("SELECT payload FROM registry_product_chunks WHERE extension_id = ? ORDER BY chunk_index", key) : null);
   if (!payload) return null;
   try {
     return JSON.parse(payload) as T;

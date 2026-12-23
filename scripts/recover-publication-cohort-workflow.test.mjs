@@ -1,10 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { runBash } from "./test-bash.mjs";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const workflow = readFileSync(new URL("../.github/workflows/recover-publication-cohort.yml", import.meta.url), "utf8");
+const workflow = readFileSync(new URL("../.github/workflows/recover-publication-cohort.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const start = "      - name: Apply pending D1 claim indexes before scanning";
 const end = "      - name: Queue the exact active cohort through the validation workflow";
 const migration = workflow.slice(workflow.indexOf(start), workflow.indexOf(end))
@@ -19,7 +19,7 @@ function runMigration(output, exitCode = 1) {
   const githubOutput = join(dir, "github-output");
   try {
     writeFileSync(githubOutput, "");
-    const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", mock + "\n" + migration], {
+    const result = runBash(["-e", "-o", "pipefail", "-c", mock + "\n" + migration], {
       cwd: new URL("../", import.meta.url),
       encoding: "utf8",
       env: { ...process.env, CLOUDFLARE_API_TOKEN: "unused-test-token", GITHUB_OUTPUT: githubOutput, MOCK_D1_ERROR: output, MOCK_D1_EXIT_CODE: String(exitCode) },
@@ -30,7 +30,7 @@ function runMigration(output, exitCode = 1) {
   }
 }
 
-describe("D1 migration failure in publication recovery", () => {
+describe("D1 migration failure in publication recovery", { timeout: 30_000 }, () => {
   it("migrates only the database that owns scan claims", () => {
     const result = runMigration("", 0);
     expect(result.status).toBe(0);

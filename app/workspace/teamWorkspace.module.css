@@ -49,6 +49,7 @@
 .monitoringStatus{display:grid;gap:6px;margin:24px 0;padding:16px;border:1px solid var(--line);border-left:3px solid #24645f;background:#e1f3ef;color:var(--ink)}
 .monitoringStatus b{font-size:22px;line-height:1.25;overflow-wrap:anywhere}
 .monitoringStatus small{color:var(--muted);font-size:13px;line-height:1.5}
+.sidebar nav>a{display:flex;align-items:center;gap:11px;border-radius:8px;padding:10px 11px;color:#c8cdd5;font:650 13px var(--sans);text-decoration:none}.sidebar nav>a:hover{background:#292c34;color:#fff}.sidebar nav>a svg{width:16px;height:16px}.sidebar nav>a.navActive{box-shadow:inset 3px 0 #e1f3ef;background:#292c34;color:#fff}
 .app .sidebar { background:#0f1117; border-color:#242832; box-shadow:none; border-radius:0; margin:0; height:100svh; color:#ebeffa; }
 .app .sidebar .brand strong { font:600 19px var(--sans); color:#f1f5ff; }
 .app .sidebar :is(nav button, .sidebarBottom button, .brand button, .switcher) { background:transparent; color:#b8c0d1; border-color:#282c37; }

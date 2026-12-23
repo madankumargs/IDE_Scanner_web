@@ -1,3 +1,4 @@
+import { isD1ReadLimit } from "./d1ReadLimit";
 import { getDeepScanHealth } from "@/lib/deepScanHealth";
 import { getPublicRegistrySnapshot } from "@/lib/publicRegistrySnapshot";
 import { getCloudflareRegistryPublication } from "@/lib/cloudflareRegistry";
@@ -37,6 +38,7 @@ type HealthInput = {
   scanFailureRate: number | null;
   notificationFailureRate: number | null;
   databaseReachable: boolean;
+  readLimit?: boolean;
   notificationConfigured?: boolean;
   publicMirrorAvailable?: boolean;
   incidents?: PublicIncident[];
@@ -119,6 +121,8 @@ export function evaluatePublicStatus(input: HealthInput): PublicStatus {
           : "outage",
       input.databaseReachable
         ? "The public status check reached the data store."
+        : input.readLimit
+          ? "Daily database reads are exhausted until 00:00 UTC. New scans are paused."
         : input.publicMirrorAvailable
           ? "The primary data store is restricted, but the read-only public registry mirror is serving data."
         : "The data store did not answer this status check.",
@@ -218,17 +222,19 @@ async function fetchPublicStatus(): Promise<PublicStatus> {
       incidents: incidents.error ? [] : (incidents.data as PublicIncident[]),
     });
   } catch (error) {
-    console.error(
-      "[public-status] primary data store probe failed",
-      error instanceof Error ? error.message : String(error),
-    );
+    const readLimit = isD1ReadLimit(error) || runner.status === "storage_unavailable";
+    const availability = readLimit
+      ? { accepting_requests: false, status: "storage_unavailable" as const, last_seen_at: null }
+      : runner;
+    console.error("[public-status]", readLimit ? "daily read limit" : "database probe failed");
     const mirror = await getPublicRegistrySnapshot();
     if (mirror) {
       const refreshes = Object.values(mirror.metrics.freshness).filter(
         (value): value is string => Boolean(value),
       );
       return evaluatePublicStatus({
-        runner,
+        runner: availability,
+        readLimit,
         databaseReachable: false,
         publicMirrorAvailable: true,
         newestRegistryRefresh: refreshes.sort().at(-1) || mirror.generated_at,
@@ -237,7 +243,8 @@ async function fetchPublicStatus(): Promise<PublicStatus> {
       });
     }
     return evaluatePublicStatus({
-      runner,
+      runner: availability,
+      readLimit,
       databaseReachable: false,
       newestRegistryRefresh: null,
       scanFailureRate: null,
@@ -251,7 +258,7 @@ async function fetchCloudflarePublicStatus(
   runner: Awaited<ReturnType<typeof getDeepScanHealth>>,
   since: string,
 ): Promise<PublicStatus> {
-  const probe = await db.prepare("SELECT 1 AS ok").first<{ ok?: number }>();
+  const probe = await db.prepare("SELECT EXISTS(SELECT 1 FROM app_scan_jobs LIMIT 1) AS ok").first<{ ok?: number }>();
   if (!probe) throw new Error("Cloudflare D1 health probe returned no result.");
   const refreshPromise = getCloudflareRegistryPublication(),
     scansPromise = db
@@ -265,9 +272,9 @@ async function fetchCloudflarePublicStatus(
     teamsPromise = db.prepare("SELECT state_json FROM app_team_state").all<{ state_json?: string }>();
   const [refresh, scans, deliveries, teams] = await Promise.all([
     refreshPromise.catch(() => null),
-    scansPromise.catch(() => ({ results: [] as Array<{ status?: string; error?: string | null }> })),
-    deliveriesPromise.catch(() => ({ results: [] as Array<{ status?: string }> })),
-    teamsPromise.catch(() => ({ results: [] as Array<{ state_json?: string }> })),
+    scansPromise.catch((error) => { if (isD1ReadLimit(error)) throw error; return ({ results: [] as Array<{ status?: string; error?: string | null }> }); }),
+    deliveriesPromise.catch((error) => { if (isD1ReadLimit(error)) throw error; return ({ results: [] as Array<{ status?: string }> }); }),
+    teamsPromise.catch((error) => { if (isD1ReadLimit(error)) throw error; return ({ results: [] as Array<{ state_json?: string }> }); }),
   ]);
 
   // Dispatch failures are represented by Deep Scan health. They are not

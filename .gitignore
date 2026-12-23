@@ -54,3 +54,7 @@ next-env.d.ts
 
 # Generated staging bindings
 /wrangler.staging.json
+/public/_registry/
+
+# Local video exports
+/artifacts/multi-scanning/*.mp4

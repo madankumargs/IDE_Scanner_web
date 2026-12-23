@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { registryAssets, registryIndex, registryProductAsset } from "./registryAssets";
 import type { PublicMetrics } from "@/lib/publicMetrics";
 import type {
   CatalogExtension,
@@ -6,6 +8,7 @@ import type {
   PublicSecurityFeedItem,
 } from "@/lib/productData";
 import {
+  getCloudflareRegistryPublication,
   getCloudflareRegistrySection,
   getCloudflareRegistryProduct,
   getCloudflareRegistrySnapshot,
@@ -64,6 +67,14 @@ export async function getPublicRegistrySnapshot(retry = false): Promise<PublicRe
     return value;
   }
 
+  // The Worker has a compact index. Never download the monolithic emergency
+  // mirror on a cold request, even if the asset itself is unavailable.
+  const assets = registryAssets();
+  if (assets) {
+    const value = await registryIndex(assets);
+    if (value) cached = { expiresAt: Date.now() + 30_000, value };
+    return value;
+  }
   const url = process.env.PUBLIC_REGISTRY_SNAPSHOT_URL || DEFAULT_SNAPSHOT_URL;
   try {
     const response = await fetch(url, {
@@ -96,14 +107,24 @@ export async function getPublicRegistrySnapshot(retry = false): Promise<PublicRe
   }
 }
 
-export async function getPublicRegistryProduct(
+const activeCatalog = cache(() => getCloudflareRegistryPublication());
+const productRead = cache(async function productRead(
   id: string,
+  view: "summary" | "product",
 ): Promise<PublicRegistryProduct | null> {
+  const assets = registryAssets();
+  if (assets) {
+    const active = await activeCatalog();
+    // Only use a bundled product for the same publication, or as the
+    // public emergency mirror when there is no readable D1 catalog.
+    const asset = await registryProductAsset(assets,id,view,active?.id);
+    if (asset || !active) return asset;
+  }
   const cloudflareInventory = await getCloudflareRegistrySection<PublicInventory>("inventory");
   const cloudflareProduct = hasAccuracyGateAttestation(cloudflareInventory?.publication)
     ? await getCloudflareRegistryProduct<PublicRegistryProduct>(id)
     : null;
-  if (cloudflareProduct) return cloudflareProduct;
+  if (cloudflareProduct || assets) return cloudflareProduct;
   const snapshot = await getPublicRegistrySnapshot();
   if (!snapshot) return null;
   if (process.env.PLAYWRIGHT_TEST_FIXTURES === "1" && id.toLowerCase() === "e2e.guest-scan") {
@@ -130,4 +151,8 @@ export async function getPublicRegistryProduct(
     (candidate) => candidate.toLowerCase() === id.toLowerCase(),
   );
   return key ? snapshot.products[key] : null;
+});
+
+export function getPublicRegistryProduct(id:string, view:"summary"|"product"="product") {
+  return productRead(id,view);
 }

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { attachReportNotice, reportNotice } from "@/lib/admin/reportNotices";
 import { publicDb, serviceDb } from "@/lib/supabase";
 import { isConcreteVersion, listMarketplaceVersions, resolveMarketplaceExtension, resolveMarketplaceSource, searchMarketplace, type MarketplaceRegistry } from "@/lib/marketplace";
@@ -10,6 +11,7 @@ import { publishedReportCorrection } from "@/lib/publishedReportCorrections";
 import { mergeReleaseHistory } from "@/lib/marketplaceReleaseHistory";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
 
+const readSummary = cache((id: string, version: string) => getCloudflareScanSummary(id, version));
 const cachedVersions = unstable_cache(async (id: string, registry?: MarketplaceRegistry) => listMarketplaceVersions(id, registry), ["registry-versions-v3"], { revalidate: 900, tags: ["registry-versions"] });
 const MAX_RENDERED_VERSION_HISTORY = 120;
 
@@ -35,7 +37,7 @@ export type CatalogExtension = {
 
 export type ScanDecision = "allow" | "review" | "block" | "incomplete";
 export type PublicSecurityFeedItem = { artifact_sha256?: string; scan_id: string; extension_id: string; version: string; display_name: string; severity: string; decision: ScanDecision; public_outcome: string; decision_basis: string; evidence_confidence: string; scanned_at: string; coverage_percent: number; decision_reason: string };
-export type PublicInventoryItem = PublicSecurityFeedItem & { publisher: string; publisher_verified: boolean; description: string; icon_url: string; risk_score: number; malware_score: number; artifact_sha256: string; provenance_tier: string; expected_profile_id: string; capability_assessment: Record<string, unknown>; scanner_build: string; ruleset_version: string; score_schema_version: string };
+export type PublicInventoryItem = PublicSecurityFeedItem & { registry?: "vs-marketplace" | "openvsx"; publisher: string; publisher_verified: boolean; description: string; icon_url: string; risk_score: number; malware_score: number; artifact_sha256: string; provenance_tier: string; expected_profile_id: string; capability_assessment: Record<string, unknown>; scanner_build: string; ruleset_version: string; score_schema_version: string };
 export type PublicInventory = { availability?: "unavailable"; lastSuccessfulRefresh?: string | null; items: PublicInventoryItem[]; totals: { extensions: number; releases: number; complete: number; allowed: number; expected: number; investigate: number; review: number; blocked: number; lastScannedAt: string | null }; publication?: { accuracy_gate_corpus_id?: unknown; accuracy_gate_corpus_version?: unknown; accuracy_gate_sha256?: unknown } };
 export type PublicAnalysisHistory = { items: PublicInventoryItem[]; total: number; complete: number; pending: number };
 
@@ -240,20 +242,20 @@ async function fetchCatalog(query = "", limit = 50): Promise<CatalogExtension[]>
 }
 
 async function getExtensionProductWithoutNotice(id: string, client?: SupabaseClient): Promise<{ extension: CatalogExtension; versions: Array<Record<string, unknown>>; scan: Record<string, unknown> | null } | null> {
-  const cloudflareProduct = await getPublicRegistryProduct(id);
+  const cloudflareProduct = await getPublicRegistryProduct(id, "summary");
   if (cloudflareProduct?.extension) {
     const latestVersion = String(cloudflareProduct.extension.latest_version || cloudflareProduct.versions.find((item) => item.is_latest)?.version || "");
     const latestD1Scan = cloudflarePrivateAvailable()
-      ? await getCloudflareScanSummary(id, latestVersion).catch(() => null)
+      ? await readSummary(id, latestVersion).catch(() => null)
       : null;
-    if (!latestD1Scan?.scan) {
+    if (!latestD1Scan?.id) {
       return {
         extension: await withScanSupport(cloudflareProduct.extension),
         versions: cloudflareProduct.versions,
         scan: cloudflareProduct.scans.find((item) => item.version === latestVersion)?.scan || null,
       };
     }
-    const scan = latestD1Scan.scan as Record<string, unknown>;
+    const scan = latestD1Scan;
     const versions = cloudflareProduct.versions.map((item) => String(item.version || "") === latestVersion
       ? { ...item, latest_scan_id: scan.id, scan_state: scan.analysis_status, decision: scan.decision, coverage_percent: scan.coverage_percent, scanned_at: scan.scanned_at }
       : item);
@@ -328,13 +330,13 @@ async function registryProduct(id: string): Promise<{ extension: CatalogExtensio
   }
 }
 
-async function getVersionProductWithoutNotice(id: string, version: string, client?: SupabaseClient): Promise<Record<string, unknown> | null> {
+async function getVersionProductWithoutNotice(id: string, version: string, client?: SupabaseClient, summaryOnly=false): Promise<Record<string, unknown> | null> {
   // Version pages only need the exact release summary. Parsing the complete
   // report here duplicates work with the immutable report route and can push
   // a large VSIX report over Cloudflare Worker's CPU limit. The full report is
   // intentionally reserved for getVersionScanProduct below.
   const d1Summary = cloudflarePrivateAvailable()
-    ? await getCloudflareScanSummary(id, version).catch(() => null)
+    ? await readSummary(id, version).catch(() => null)
     : null;
   if (d1Summary) {
     return {
@@ -350,7 +352,7 @@ async function getVersionProductWithoutNotice(id: string, version: string, clien
       dependencies: [],
     };
   }
-  const cloudflareProduct = await getPublicRegistryProduct(id);
+  const cloudflareProduct = await getPublicRegistryProduct(id,summaryOnly ? "summary" : "product");
   const cloudflareVersions = cloudflareProduct?.versions || (await getCloudflareRegistryCatalogExtension<Record<string, unknown>>(id) ? await cachedVersions(id).catch(() => []) : []);
   if (cloudflareVersions.length) {
     const versionRow = cloudflareVersions.find((item) => String(item.version || "") === version);
@@ -929,7 +931,7 @@ function numberOrNull(value: unknown): number | null {
 export async function getVersionProduct(...args: Parameters<typeof getVersionProductWithoutNotice>) { return attachReportNotice(await getVersionProductWithoutNotice(...args)); }
 export async function getVersionScanProduct(...args: Parameters<typeof getVersionScanProductWithoutNotice>) { return attachReportNotice(await getVersionScanProductWithoutNotice(...args)); }
 
-export async function getExtensionProduct(...args: Parameters<typeof getExtensionProductWithoutNotice>) {
+export const getExtensionProduct = cache(async function getExtensionProduct(...args: Parameters<typeof getExtensionProductWithoutNotice>) {
   const product = await getExtensionProductWithoutNotice(...args);
   if (!product) return null;
   const registry = marketplaceRegistry(product.extension.registry);
@@ -940,4 +942,4 @@ export async function getExtensionProduct(...args: Parameters<typeof getExtensio
   const scan = product.scan && String(product.scan.version || "") === version ? product.scan : null;
   const result = { extension: { ...product.extension, latest_version: version, latest_scan: scan }, versions, scan };
   return await attachReportNotice(result) as typeof result;
-}
+});

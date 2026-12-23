@@ -1,5 +1,6 @@
 import type { ReportNotice } from "@/lib/admin/reportNotices";
 import ReportNoticeBanner from "@/app/ReportNoticeBanner";
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import AnalysisReport from "@/app/ExtensionDossier";
@@ -12,9 +13,12 @@ import { runtimeSupabase } from "@/lib/supabaseRuntime";
 
 export const dynamic = "force-dynamic";
 
+// Use the same per-request identity lookup for metadata and the report.
+const releaseIdentity = cache((id:string)=>getExtensionProduct(id, cloudflarePrivateAvailable() ? runtimeSupabase() || undefined : undefined));
+
 export async function generateMetadata({ params }: { params: Promise<{ id: string; version: string; scanId: string }> }): Promise<Metadata> {
   const route = await params;
-  const product = await getExtensionProduct(decodeURIComponent(route.id));
+  const product = await releaseIdentity(decodeURIComponent(route.id));
   if (!product) return { title: "Analysis report unavailable", robots: { index: false } };
   const name = product.extension.display_name || product.extension.id;
   const version = decodeURIComponent(route.version);
@@ -43,7 +47,7 @@ export default async function ImmutableScanPage({
   const legacyClient = cloudflare ? runtimeSupabase() : null;
   const [claims, extensionProduct, versionProduct] = await Promise.all([
     cloudflare ? (cloudflareUser ? true : cloudflareSessionActive()) : serverDb().then((db) => db.auth.getClaims().then((result) => Boolean(result.data?.claims))).catch(() => false),
-    getExtensionProduct(id, legacyClient || undefined),
+    releaseIdentity(id),
     getVersionScanProduct(id, version, scanId, legacyClient || undefined, {
       skipCloudflareCatalog: true,
       authorizedUserId: cloudflareUser?.id,

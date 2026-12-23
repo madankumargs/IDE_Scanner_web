@@ -19,6 +19,11 @@
   // Never replace its owner list with an account ID from the public repository.
   "keep_vars": true,
   "vars": {
+    "AGENT_ENABLED": "1",
+    "AGENT_DISPOSABLE_PILOT": "1",
+    "AGENT_SITE_ORIGIN": "https://abscissa.dev",
+    "AGENT_ISSUER": "https://agent-issuer.vercel.app",
+    "AGENT_CLIENT_ID": "d955e8ed-b19c-4071-bdeb-48c02ca2eb5a",
     "ABSCISSA_ANALYTICS_ENABLED": "true",
     "GITHUB_OAUTH_CLIENT_ID": "Ov23liWQ5kElxVniE4tx",
     "GOOGLE_OAUTH_CLIENT_ID": "539877495650-9nrcag73os1umpgdi03lc2j4f9qien4s.apps.googleusercontent.com",
@@ -38,9 +43,16 @@
   ],
   "assets": {
     "directory": ".open-next/assets",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "run_worker_first": ["/_registry/*"]
   },
   "d1_databases": [
+    {
+      "binding": "ABSCISSA_AGENT_DATA",
+      "database_name": "abscissa-agent-production",
+      "database_id": "f6bf9d76-78be-416d-80ca-72752eff5710",
+      "migrations_dir": "d1/migrations-agent"
+    },
     {
       "binding": "ABSCISSA_REGISTRY",
       "database_name": "abscissa-public-catalog-staging",
@@ -59,6 +71,10 @@
       "database_id": "00dc29ae-0815-4393-a915-d0cc07b36556",
       "migrations_dir": "d1/migrations-registry"
     }
+  ],
+  "ratelimits": [
+    { "name": "MULTI_SCAN_CREATE_LIMIT", "namespace_id": "21201", "simple": { "limit": 5, "period": 60 } },
+    { "name": "MULTI_SCAN_RETRY_LIMIT", "namespace_id": "21202", "simple": { "limit": 10, "period": 60 } }
   ],
   "send_email": [
     {

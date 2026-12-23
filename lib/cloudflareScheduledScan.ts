@@ -22,8 +22,13 @@ export async function dispatchQueuedCloudflareScan(
   const token = stringValue(env.GITHUB_ACTIONS_TOKEN);
   if (!token) return { dispatched: false, reason: "not_configured" };
 
+  // Batch-created work has its own dispatch reservation and retry deadline.
+  // A single scan shared by a batch remains eligible for ordinary recovery.
+  const excludeBatch = env.MULTI_SCAN_ENABLED === "true"
+    ? "AND NOT EXISTS (SELECT 1 FROM app_scan_batch_attempts a WHERE a.scan_job_id=j.id AND a.creates_job=1)"
+    : "";
   const job = await db
-    .prepare("SELECT id,dispatch_count,updated_at FROM app_scan_jobs WHERE status='queued' ORDER BY created_at LIMIT 1")
+    .prepare(`SELECT id,dispatch_count,updated_at FROM app_scan_jobs j WHERE status='queued' ${excludeBatch} ORDER BY created_at LIMIT 1`)
     .first<Row>();
   if (!job?.id) return { dispatched: false, reason: "idle" };
 

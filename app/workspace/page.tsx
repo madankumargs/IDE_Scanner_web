@@ -5,6 +5,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, ShieldAlert } from "lucide-react";
 import { WorkspaceLoading } from "./views/WorkspaceChrome";
+import AgentWorkspace from "./AgentWorkspace";
 import TeamWorkspace from "@/app/TeamWorkspace";
 import { browserDb } from "@/lib/supabase";
 import { browserAuthHeaders } from "@/lib/browserAuth";
@@ -22,6 +23,7 @@ function WorkspaceSession() {
   const workspaceHref = release ? monitorWorkspaceHref(release) : "/workspace";
   const accountHref = `/account?next=${release ? encodeURIComponent(workspaceHref) : workspaceHref}`;
   const db = useMemo(() => browserDb(), []);
+  const [saved, setSaved] = useState<string[] | null>(null);
   const [state, setState] = useState<"checking" | "ready" | "signed-out" | "error">("checking");
 
   useEffect(() => {
@@ -30,17 +32,33 @@ function WorkspaceSession() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void browserAuthHeaders(db)
-        .then((headers) => setState(headers.Authorization ? "ready" : "signed-out"))
-        .catch(() => setState("error"));
+        .then(async (headers) => {
+          if (controller.signal.aborted) return;
+          if (headers.Authorization) return setState("ready");
+          if (process.env.NEXT_PUBLIC_AGENT_LOGIN === "1") {
+            const response = await fetch("/auth/agent/workspace", {
+              cache: "no-store", signal: controller.signal, redirect: "error",
+            });
+            if (response.ok) {
+              const body = await response.json();
+              if (!Array.isArray(body.saved) || !body.saved.every((item: unknown) => typeof item === "string")) throw new Error();
+              if (!controller.signal.aborted) setSaved(body.saved);
+            } else if (![401, 404].includes(response.status)) throw new Error();
+          }
+          if (!controller.signal.aborted) setState("signed-out");
+        })
+        .catch(() => { if (!controller.signal.aborted) setState("error"); });
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => { controller.abort(); window.clearTimeout(timer); };
   }, [db]);
 
   if (state === "checking") return <WorkspaceLoading />;
   if (state === "ready") return <TeamWorkspace />;
   if (state === "error") return <main className={styles.statePage}><ShieldAlert/><strong>Workspace unavailable</strong><p>We could not verify your session. Your public security reports are still available.</p><div className={styles.stateActions}><Link href={accountHref}>Sign in again <ArrowRight/></Link><Link href="/registry">Open registry</Link></div></main>;
+  if (saved) return <AgentWorkspace saved={saved} />;
   return <WorkspaceGate release={release} accountHref={accountHref} />;
 }
 

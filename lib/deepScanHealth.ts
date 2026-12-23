@@ -1,3 +1,4 @@
+import { isD1ReadLimit } from "./d1ReadLimit";
 import { serviceDb } from "@/lib/supabase";
 import { cloudflarePrivateAvailable } from "@/lib/cloudflareDeepScan";
 import { getCloudflareRunnerHeartbeat } from "@/lib/cloudflareRunnerStatus";
@@ -6,7 +7,7 @@ import { runtimeEnv } from "@/lib/runtimeEnv";
 
 export type DeepScanHealth = {
   accepting_requests: boolean;
-  status: "ready" | "runner_delayed" | "configuration_unavailable";
+  status: "ready" | "runner_delayed" | "configuration_unavailable" | "storage_unavailable";
   last_seen_at: string | null;
 };
 
@@ -36,7 +37,8 @@ export async function getDeepScanHealth(): Promise<DeepScanHealth> {
         ? Date.now() - new Date(String(activeJob.started_at)).getTime() < 25 * 60_000
         : false;
       return { accepting_requests: true, status: recent || activeRun ? "ready" : "runner_delayed", last_seen_at: lastSeen };
-    } catch {
+    } catch (error) {
+      if (isD1ReadLimit(error)) return { accepting_requests: false, status: "storage_unavailable", last_seen_at: null };
       return { accepting_requests: true, status: "runner_delayed", last_seen_at: null };
     }
   }
