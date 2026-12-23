@@ -19,7 +19,7 @@ export async function dispatchGithubDeepScan(
         "Content-Type": "application/json",
         "User-Agent": "guardrails-web",
       },
-      body: JSON.stringify({ ref: "main", inputs: { job_id: jobId } }),
+      body: JSON.stringify({ ref: "main", inputs: { job_id: jobId, worker_count: "1" }, return_run_details: true }),
       cache: "no-store",
       signal: AbortSignal.timeout(8_000),
     },

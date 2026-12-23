@@ -1,4 +1,4 @@
-import { agentRoute } from "./lib/agent/edge";
+import { accountProviders, agentRoute } from "./lib/agent/edge";
 import { publishScheduledPosts } from "./lib/admin/publishingWorker";
 import { adminHostRedirect, adminPageRequest, ADMIN_HOST } from "./lib/admin/domains";
 import { evaluateAdminHealth } from "./lib/admin/healthWorker";
@@ -13,6 +13,7 @@ import { dispatchQueuedCloudflareScan } from "./lib/cloudflareScheduledScan";
 import { deliverCloudflareNotifications } from "./lib/cloudflareNotificationQueue";
 import type { PrivateDatabase } from "./lib/cloudflarePrivate";
 import { cleanupAnalytics } from "./lib/admin/retention";
+import { recoverBatchScans } from "./lib/multiScan/recovery";
 import { isPublicRoutePath, isRscPrefetch } from "./lib/publicRequestPolicy";
 
 type WorkerEnvironment = Record<string, unknown> & {
@@ -125,6 +126,9 @@ const worker = {
     if (new URL(request.url).hostname === ADMIN_HOST) return nextWorker.fetch(adminPageRequest(request), env, ctx);
     const agent = await agentRoute(request, env);
     if (agent) return agent;
+    if (new URL(request.url).pathname === "/api/auth/session") {
+      return accountProviders(request, env, await nextWorker.fetch(request, env, ctx));
+    }
     if (isRscPrefetch(request)) {
       return new Response(null, {
         status: 204,
@@ -168,6 +172,13 @@ const worker = {
     const scanData = env.ABSCISSA_SCAN_DATA || env.ABSCISSA_REGISTRY;
     if (!scanData) return;
     if (controller.cron === "*/5 * * * *") {
+      if (env.MULTI_SCAN_ENABLED === "true") {
+        try {
+          await recoverBatchScans(scanData as unknown as PrivateDatabase, env, new Date(controller.scheduledTime));
+        } catch {
+          console.error("[scheduled-multi-scan] recovery failed");
+        }
+      }
       try {
         await dispatchQueuedCloudflareScan(
           env,

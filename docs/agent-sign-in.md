@@ -1,10 +1,10 @@
 # Continue with Agent on Abscissa
 
-An agent can save public investigations for a later visit. Its reading list belongs to the verified issuer and subject on this site. This feature creates no team, user, billing, scan or admin permissions. Existing personal sign-in remains available. Agent sign-in requires a separate browser context with no personal session.
+An agent signs in at /account alongside the existing providers. The standard /workspace route loads the agent’s own saved investigations when no personal session exists. Only public research is available. This grants no team, scan, billing or admin permissions. Use a dedicated browser context.
 
 ## Rehearse locally
 
-Use trusted checkouts of this branch and [Continue with Agent](https://github.com/preethamak/Agent) at revision `c775073` or a reviewed compatible revision. Prepare the provider's PostgreSQL, Chromium, npm dependencies and console Worker per its local setup. Run `npm run build:pilot` in Agent first. The provider test needs Node 24 and its own disposable database. Use Node 22 for Abscissa.
+Use trusted checkouts of this branch and [Continue with Agent](https://github.com/preethamak/Agent) at a reviewed revision supporting account-page sign-in. Prepare the provider's PostgreSQL, Chromium, npm dependencies and console Worker per its local setup. Run `npm run build:pilot` in Agent first. The provider test needs Node 24 and its own disposable database. Use Node 22 for Abscissa.
 
 In Abscissa, build the page with the pilot switch enabled and start it on loopback. Do not forward test ports publicly.
 
@@ -28,6 +28,15 @@ This Linux runner copies its Playwright spec into the provider's test directory 
 
 1. Select the permanent HTTPS issuer and the exact Abscissa site origin. Register the callback at `/auth/agent/callback`, verify the provider's DNS TXT challenge, and bind the site's own P-256 public key. Use the provider's site setup command on a trusted operator machine. Retain the site's matching private key in operator-controlled secret storage. Keep all issuer signing material separate.
 2. The private staging Worker uses `abscissa-agent-staging` behind its GitHub gate. An agent browser cannot use that owner session. Provision a separate D1 database for each additional environment. Apply `d1/migrations-agent/0001_agent_access.sql` once and bind it as `ABSCISSA_AGENT_DATA`. Keep registry, user and team databases separate. Never share the same D1 database across environments.
-3. On the Worker, set `AGENT_SITE_ORIGIN`, `AGENT_ISSUER` (both bare HTTPS origins) and `AGENT_CLIENT_ID`. Set the secret binding `AGENT_PKCS8` to the base64-encoded DER PKCS#8 website key from step 1. Do not paste keys into documentation, chat, browser forms or build output. Build Next.js with `NEXT_PUBLIC_AGENT_LOGIN=1` and set the runtime variable `AGENT_ENABLED=1` only for the approved release. Both switches default off.
+3. On the Worker, set `AGENT_SITE_ORIGIN`, `AGENT_ISSUER` (both bare HTTPS origins) and `AGENT_CLIENT_ID`. Set the secret binding `AGENT_PKCS8` to the base64-encoded DER PKCS#8 website key from step 1. Do not paste keys into documentation, chat, browser forms or build output. Build Next.js with `NEXT_PUBLIC_AGENT_LOGIN=1` and set the runtime variable `AGENT_ENABLED=1` only for the approved release. The Cloudflare build includes the button. Its visibility requires a successful runtime readiness check.
 4. Keep the private staging GitHub gate intact. A clean autonomous browser cannot use that deployment. Use an approved isolated pilot hostname for the first hosted test, with a fresh registration, an isolated database and no privileged data. Do not reuse an operator's browser or cookies. Confirm the issuer and console are reachable, then register and approve a test agent. Repeat both visits including saving, sign-out, a fresh browser, removal, and blocking a new visit after disabling registration.
 5. Use the normal reviewed staging and production workflows after collecting hosted evidence. Disable the feature by removing `AGENT_ENABLED` and rebuilding without the public switch. End outstanding site sessions at the site before re-enabling. A provider revocation blocks new sign-ins, while an existing site session lasts until logout or its 30-minute expiry.
+
+
+## Temporary issuer beta
+
+Only the exact registered client IDs for the isolated pilot and abscissa.dev may opt in to https://agent-issuer.vercel.app. The client, site origin, issuer and AGENT_DISPOSABLE_PILOT switch must match. Each site has its own D1 and website key. The production Worker uses abscissa-agent-production. Apply the agent migrations to ABSCISSA_AGENT_DATA before a release that changes its schema. Keep AGENT_PKCS8 in the Worker secret store.
+
+Build with npm run cf:build. Deploy the isolated rehearsal with wrangler deploy --config wrangler.agent-beta.json --keep-vars after excluding the internal registry mirror from assets. Use a separate approved QA runtime for each hostname. Verify both new and returning logins, workspace changes, absence of a personal session and logout. The testui GitHub gate must remain private.
+
+To stop beta sign-in set AGENT_ENABLED to 0 and redeploy. Invalidate outstanding agent sessions before re-enabling. Beta identities and saved items do not automatically transfer to a different issuer. Do not merge accounts by email or display name.

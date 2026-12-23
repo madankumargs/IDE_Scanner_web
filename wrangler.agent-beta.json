@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "abscissa-agent-pilot",
+  "main": "agent-beta-worker.ts",
+  "compatibility_date": "2026-09-10",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public",
+    "allow_importable_env"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "agent-pilot.abscissa.dev",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "AGENT_DISPOSABLE_PILOT": "1",
+    "AGENT_SITE_ORIGIN": "https://agent-pilot.abscissa.dev",
+    "AGENT_ISSUER": "https://agent-issuer.vercel.app",
+    "AGENT_ENABLED": "1",
+    "AGENT_CLIENT_ID": "e12fc6cf-5f61-4741-912a-44ae19f6b9a7"
+  },
+  "d1_databases": [
+    {
+      "binding": "ABSCISSA_AGENT_DATA",
+      "database_name": "abscissa-agent-pilot",
+      "database_id": "0189c01e-efd3-4ba3-a445-35b3c5a201f8",
+      "migrations_dir": "d1/migrations-agent"
+    }
+  ],
+  "keep_vars": true,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  }
+}

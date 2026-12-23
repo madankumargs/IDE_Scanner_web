@@ -5,6 +5,7 @@ import ExtensionSearch from "@/app/ExtensionSearch";
 import InventoryClient from "@/app/InventoryClient";
 import { getPublicAnalysisHistory, getPublicInventory } from "@/lib/productData";
 import { getPublicMetrics } from "@/lib/publicMetrics";
+import { getDiscoverablePublicReleases } from "@/lib/publicReleaseDiscovery";
 import { publishedAnalysisAge, selectPublishedSpotlight } from "@/app/registry/registrySpotlight";
 import styles from "@/app/registry/registry.module.css";
 
@@ -27,7 +28,13 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
   const inventory = await getPublicInventory(INVENTORY_PAGE_SIZE, historyView ? 0 : (page - 1) * INVENTORY_PAGE_SIZE, retry === "1");
   const unavailable = inventory.availability === "unavailable";
   const retryParams = new URLSearchParams({ retry: "1", ...(q ? { q } : {}), ...(view ? { view } : {}), ...(rawPage ? { page: rawPage } : {}) });
-  const metrics = await getPublicMetrics();
+  const [metrics, discoverableReleases] = await Promise.all([
+    getPublicMetrics(),
+    !unavailable && !historyView && page === 1 && !q && !initialQuery && initialOutcome === "all"
+      && initialSeverity === "all" && initialSort === "recent"
+      ? getDiscoverablePublicReleases().catch(() => [])
+      : [],
+  ]);
   const history = historyView ? await getPublicAnalysisHistory(HISTORY_PAGE_SIZE, (page - 1) * HISTORY_PAGE_SIZE) : null;
   const reportInventory = history ? { ...inventory, items: history.items } : inventory;
   const reviewCount = inventory.totals.review + inventory.totals.blocked;
@@ -60,6 +67,7 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
           {popular.map(name => <Link key={name} href={`/registry?q=${encodeURIComponent(name)}`}>{name}</Link>)}
         </div>
         <p className="gr:pt-4 gr:text-subtle gr:text-sm">Check the publisher when names are similar.</p>
+        <Link href="/registry/removed">VS Marketplace removal history <ArrowRight size={16}/></Link>
       </div>
     </section>
 
@@ -78,6 +86,14 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
       {!unavailable ? <InventoryClient inventory={reportInventory} totalCount={history?.total ?? inventory.totals.releases} resultDescription={historyView ? "Results by version" : "Latest report per extension"} initialQuery={initialQuery} initialOutcome={initialOutcome} initialSeverity={initialSeverity} initialSort={initialSort}/> : null}
       {!unavailable && history && history.total > HISTORY_PAGE_SIZE ? <nav className={styles.pageNav} aria-label="Published report pages"><span>Page {page} of {Math.ceil(history.total / HISTORY_PAGE_SIZE)}</span>{page > 1 ? <Link href={`/registry?view=history&page=${page - 1}`}>Previous</Link> : null}{page * HISTORY_PAGE_SIZE < history.total ? <Link href={`/registry?view=history&page=${page + 1}`}>Next</Link> : null}</nav> : null}
       {!unavailable && !historyView && inventory.totals.releases > INVENTORY_PAGE_SIZE ? <nav className={styles.pageNav} aria-label="Current public report pages"><span>Page {page} of {Math.ceil(inventory.totals.releases / INVENTORY_PAGE_SIZE)}</span>{page > 1 ? <Link href={pageHref(page - 1)}>Previous</Link> : null}{page * INVENTORY_PAGE_SIZE < inventory.totals.releases ? <Link href={pageHref(page + 1)}>Next</Link> : null}</nav> : null}
+      {discoverableReleases.length > 0 ? (
+        <nav className={styles.popular} aria-label="Published release reviews">
+          <span>Published release reviews</span>
+          {discoverableReleases.map(({ name, version, path }) => (
+            <Link key={path} href={path} prefetch={false}>{name} {version}</Link>
+          ))}
+        </nav>
+      ) : null}
     </section>
 
     {spotlight && !unavailable && !historyView && !q && page === 1 ? <section className={[styles.signalRoom, "gr:grid gr:md:grid-cols-[2fr_3fr] gr:gap-8 gr:lg:gap-16 gr:items-center"].join(" ")}>

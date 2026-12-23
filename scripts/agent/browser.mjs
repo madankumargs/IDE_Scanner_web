@@ -96,8 +96,7 @@ test("Abscissa saves a public investigation and restores it to the same agent in
         viewport: { width: visit === 1 ? 1280 : 375, height: 840 },
       });
       tab.setDefaultTimeout(15000);
-      await tab.goto(origin);
-      await expect(tab.locator("[data-release-home]")).toBeVisible();
+      await tab.goto(origin + "/account");
       const link = tab.getByRole("link", {
         name: "Continue with Agent",
         exact: true,
@@ -106,7 +105,7 @@ test("Abscissa saves a public investigation and restores it to the same agent in
       await expect(link).toHaveAttribute("href", "/auth/agent/start");
       expect(await runtime.signIn(tab, id)).toBe("signed_in");
       await expect(
-        tab.getByRole("heading", { name: "Reading list" }),
+        tab.getByRole("heading", { name: "Investigations" }),
       ).toBeVisible();
       await expect(tab.getByRole("status")).toHaveText(visit - 1 + " saved");
       expect(
@@ -114,9 +113,9 @@ test("Abscissa saves a public investigation and restores it to the same agent in
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
-      const save = tab.getByRole("button", { name: "Save Nx Console 18.95.0" });
+      const save = tab.getByRole("button", { name: /^Save .*Nx Console/i });
       const remove = tab.getByRole("button", {
-        name: "Remove Nx Console 18.95.0",
+        name: /^Remove .*Nx Console/i,
       });
       if (visit === 1) {
         const post = tab.waitForResponse(
