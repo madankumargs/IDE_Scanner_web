@@ -7,7 +7,7 @@ import { encodeReportObject, decodeReportObject, stageReportObject } from "./clo
 // approximates the current compacted report ceiling of 2,000 file rows and
 // four bounded source previews, plus findings, dependencies and provider
 // metadata. Hash strings vary so the sample is not merely repeated text.
-function fixture(sample) {
+export function reportStorageFixture(sample) {
   const h = (category, i) => createHash("sha256").update(`${sample}:${category}:${i}`).digest("hex");
   const extension_id = `fixture.extension-${sample}`;
   const files = Array.from({ length: 2000 }, (_, i) => ({
@@ -46,7 +46,7 @@ export async function benchmarkReportStorage(samples = 40) {
   let peakRss=process.memoryUsage().rss;
   const start = performance.now();
   for (let n = 0; n < samples; n++) {
-    const { report, previews } = fixture(n);
+    const { report, previews } = reportStorageFixture(n);
     const t0=performance.now();
     const encoded=encodeReportObject(report);
     const previewObjects=previews.map(text => encodeReportObject(JSON.stringify(text)));
