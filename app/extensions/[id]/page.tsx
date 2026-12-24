@@ -8,7 +8,7 @@ import Link from "next/link";
 import { formatRating } from "../formatRating";
 import { notFound } from "next/navigation";
 import { BadgeCheck, Download, GitCompareArrows } from "lucide-react";
-import { getExtensionProduct, getPublicInventory, getVersionProduct } from "@/lib/productData";
+import { getPublicVersionSummary, getPublicInventory } from "@/lib/productData";
 import { rankRelatedExtensions } from "@/lib/relatedExtensions";
 import alternativesStyles from "@/app/extensions/alternatives.module.css";
 import DeepScanButton from "@/app/DeepScanButton";
@@ -28,7 +28,7 @@ export const revalidate = 300;
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const product = await getExtensionProduct(decodeURIComponent(id));
+  const product = await getPublicVersionSummary(decodeURIComponent(id));
   if (!product) return { title: "Extension not found" };
   const name = product.extension.display_name || product.extension.id;
   const publisher = product.extension.publisher;
@@ -41,16 +41,17 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function ExtensionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const product = await getExtensionProduct(decodeURIComponent(id));
+  const product = await getPublicVersionSummary(decodeURIComponent(id));
   if (!product) notFound();
-  const latest = product.versions.find((item) => item.is_latest) || product.versions[0];
-  const version = String(latest?.version || product.extension.latest_version || "unknown");
-  const versionProduct =
-    version === "unknown" ? null : await getVersionProduct(product.extension.id, version, undefined, true);
-  const currentScan = (versionProduct?.scan as Record<string, unknown> | null | undefined) || product.scan;
+  const latest =
+    product.versions.find((item) => item.is_latest) || product.versions[0];
+  const version = String(
+    latest?.version || product.extension.latest_version || "unknown",
+  );
+  const currentScan = product.scan as Record<string, unknown> | null;
   const registry = currentScan ? scannedMarketplace(currentScan) : undefined;
   const scan = !registry || registry === product.extension.registry ? currentScan : null;
-  const files = (scan ? versionProduct?.files || [] : []) as ReportFile[];
+  const files: ReportFile[] = [];
   const pageModel = extensionPageModel(product.extension.id, version, scan);
   const decision = pageModel.decision;
   const reportHref = pageModel.reportHref;

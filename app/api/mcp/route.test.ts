@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getBadgeDecision, getExtensionProduct, getPublicAnalysisHistory, getPublicInventory, getVersionProduct, listCatalog, lookupGateVerdict, isValidGateCheck, rankAlternatives, publicDb, getActiveRuleCatalog, getPublicStatus, mcpOAuthToken } = vi.hoisted(() => ({
+const { getBadgeDecision, getPublicVersionSummary, getPublicAnalysisHistory, getPublicInventory, getPublishedVersionScanProduct, listCatalog, lookupGateVerdict, isValidGateCheck, rankAlternatives, publicDb, getActiveRuleCatalog, getPublicStatus, mcpOAuthToken } = vi.hoisted(() => ({
   getBadgeDecision: vi.fn(),
-  getExtensionProduct: vi.fn(),
+  getPublicVersionSummary: vi.fn(),
   getPublicAnalysisHistory: vi.fn(),
   getPublicInventory: vi.fn(),
-  getVersionProduct: vi.fn(),
+  getPublishedVersionScanProduct: vi.fn(),
   listCatalog: vi.fn(),
   lookupGateVerdict: vi.fn(),
   isValidGateCheck: vi.fn(),
@@ -16,7 +16,7 @@ const { getBadgeDecision, getExtensionProduct, getPublicAnalysisHistory, getPubl
   mcpOAuthToken: vi.fn(),
 }));
 
-vi.mock("@/lib/productData", () => ({ getBadgeDecision, getExtensionProduct, getPublicAnalysisHistory, getPublicInventory, getVersionProduct, listCatalog }));
+vi.mock("@/lib/productData", () => ({ getBadgeDecision, getPublicVersionSummary, getPublicAnalysisHistory, getPublicInventory, getPublishedVersionScanProduct, listCatalog }));
 vi.mock("@/lib/gateLookup", () => ({ lookupGateVerdict, isValidGateCheck }));
 vi.mock("@/lib/alternatives", () => ({ rankAlternatives }));
 vi.mock("@/lib/supabase", () => ({ publicDb }));
@@ -81,11 +81,21 @@ describe("public MCP endpoint", () => {
     await expect(policyPrompt.json()).resolves.toMatchObject({ result: { messages: [expect.objectContaining({ content: expect.objectContaining({ text: expect.stringContaining("export hash") }) })] } });
   });
 
+  it("uses only published exact evidence for anonymous resources and comparisons", async () => {
+    getPublishedVersionScanProduct.mockResolvedValue(null);
+    const evidence = await POST(request({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "guardrails://extensions/p.ext/versions/1/evidence" } }));
+    const comparison = await POST(request({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "compare_extension_releases", arguments: { extension: "p.ext", from_version: "1", to_version: "2" } } }));
+    expect(getPublishedVersionScanProduct).toHaveBeenCalledWith("p.ext", "1");
+    expect(getPublishedVersionScanProduct).toHaveBeenCalledWith("p.ext", "2");
+    expect([evidence.status, comparison.status]).toEqual([200, 200]);
+    expect(await evidence.json()).toMatchObject({ error: { code: -32602 } });
+  });
+
   it("advertises and serves bounded exact-release evidence resources", async () => {
     const templatesResponse = await POST(request({ jsonrpc: "2.0", id: 1, method: "resources/templates/list" }));
     await expect(templatesResponse.json()).resolves.toMatchObject({ result: { resourceTemplates: [expect.objectContaining({ uriTemplate: "guardrails://extensions/{extension}/versions/{version}/evidence", mimeType: "application/json" })] } });
 
-    getVersionProduct.mockResolvedValue({
+    getPublishedVersionScanProduct.mockResolvedValue({
       scan: { id: "scan-1", analysis_status: "complete", extension_id: "ms-python.python", version: "1.2.3", artifact_sha256: "a".repeat(64), decision: "review", source_preview: "must not export" },
       findings: [{ rule_id: "network", summary: "Network access", raw_evidence: "must not export" }],
     });
@@ -97,7 +107,7 @@ describe("public MCP endpoint", () => {
   });
 
   it("refuses an exact-release resource without a completed public analysis", async () => {
-    getVersionProduct.mockResolvedValue({ scan: { analysis_status: "incomplete" } });
+    getPublishedVersionScanProduct.mockResolvedValue({ scan: { analysis_status: "incomplete" } });
     const response = await POST(request({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "guardrails://extensions/ms-python.python/versions/1.2.3/evidence" } }));
     await expect(response.json()).resolves.toMatchObject({ error: { code: -32602, message: expect.stringContaining("No completed public analysis") } });
   });
@@ -117,7 +127,7 @@ describe("public MCP endpoint", () => {
   });
 
   it("compares two exact releases and fails closed when the candidate is unreviewed", async () => {
-    getVersionProduct.mockResolvedValueOnce({ scan: { id: "scan-old", decision: "allow", severity: "low", coverage_percent: 100, artifact_sha256: "a".repeat(64) }, findings: [{ rule_id: "network-request" }] }).mockResolvedValueOnce({ version: { version: "2.0.0" }, scan: null, findings: [] });
+    getPublishedVersionScanProduct.mockResolvedValueOnce({ scan: { id: "scan-old", decision: "allow", severity: "low", coverage_percent: 100, artifact_sha256: "a".repeat(64) }, findings: [{ rule_id: "network-request" }] }).mockResolvedValueOnce({ version: { version: "2.0.0" }, scan: null, findings: [] });
     const response = await POST(request({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "compare_extension_releases", arguments: { extension: "sample.extension", from_version: "1.0.0", to_version: "2.0.0" } } }));
     await expect(response.json()).resolves.toMatchObject({ result: { structuredContent: { from: { analysis_state: "analyzed", decision: "allow" }, to: { analysis_state: "unreviewed" }, changes: { artifact_sha256: true, removed_finding_ids: ["network-request"] }, recommendation: "needs human review" } } });
   });

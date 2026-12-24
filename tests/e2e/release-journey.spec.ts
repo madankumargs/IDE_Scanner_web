@@ -61,12 +61,13 @@ for (const width of [360, 1366]) {
       [],
     );
     await review.click();
-    const signIn = page.getByRole("link", { name: /Sign in for Full Analysis/i });
+    const signIn = page.getByRole("link", { name: /Open Full Analysis/i });
     await readableAction(signIn);
     await fit();
-    const path = new URL((await signIn.getAttribute("href"))!, page.url()).searchParams.get("next")!;
+    const path = (await signIn.getAttribute("href"))!;
     expect(path.startsWith(profile + "/versions/1.388.0/scans/")).toBe(true);
     await page.goto(path);
+    await expect(page).toHaveURL(url => url.pathname === path);
     const next = page.getByRole("region", { name: "Security outcome" }).getByRole("link");
     await readableAction(next);
     await fit();

@@ -11,7 +11,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     // fixture can substantiate an Allow, even though both have 100% coverage.
     await expect(outcome).toContainText("Coverage · 100%");
     await expect(outcome).toContainText(/Allow[\s\S]*Required analyzers · Completed|Incomplete[\s\S]*Required analyzers · Unconfirmed/);
-    await expect(page.getByRole("link", { name: /Sign in for Full Analysis/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Open Full Analysis/i })).toBeVisible();
     await expect(page.getByRole("link", { name: /Read README and releases/i })).toHaveAttribute("href", "/extensions/GitHub.copilot");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   });

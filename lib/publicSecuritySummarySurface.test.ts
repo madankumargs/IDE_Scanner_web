@@ -11,26 +11,12 @@ const callout = readFileSync(
 );
 
 describe("public security summary auth boundary", () => {
-  it("resolves the session in the browser before choosing the full-analysis action", () => {
+  it("links directly to published exact reports without a session round trip", () => {
     expect(summary).toContain("<PublicAnalysisCallout");
-    expect(callout).toContain('fetch("/api/auth/session", { cache: "no-store" })');
-    expect(callout).toContain('sessionState === "checking"');
-    expect(callout).toContain("Checking sign-in…");
+    expect(callout).not.toContain('fetch("/api/auth/session"');
+    expect(callout).not.toContain("Checking sign-in…");
     expect(callout).toContain("publicAnalysisAction");
-  });
-
-  it("resolves the cached summary CTA against the current browser session", () => {
-    expect(summary).toContain("<PublicAnalysisCallout");
-    expect(callout).toContain(
-      'fetch("/api/auth/session", { cache: "no-store" })',
-    );
-    expect(callout).toContain("publicAnalysisAction");
-    expect(callout).toContain(
-      '<Link className={ui.primary} href={action.href}>',
-    );
-    expect(callout).toContain(
-      '<a className={ui.primary} href={action.href}>',
-    );
+    expect(callout).toContain('<a className={ui.primary} href={action.href}>');
   });
 
   it("uses the canonical Deep Scan control for an unscanned exact version", () => {

@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({ getVersionScanProduct: vi.fn() }));
 vi.mock("@/lib/productData", () => ({
   getVersionScanProduct: mocks.getVersionScanProduct,
 }));
+vi.mock("@/lib/requestScanEvidence", () => ({ requestScanEvidence: async () => mocks.getVersionScanProduct }));
 import { GET } from "./route";
 
 const context = {
@@ -41,7 +42,7 @@ describe("immutable scan evidence export", () => {
       "scan-1",
     );
     expect(response.headers.get("cache-control")).toBe(
-      "public, max-age=31536000, immutable",
+      "private, no-store",
     );
     expect(response.headers.get("content-disposition")).toContain(
       "scan-1-evidence.json",

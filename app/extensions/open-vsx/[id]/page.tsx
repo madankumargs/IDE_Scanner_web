@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import ReleaseIdentity from "../../ReleaseIdentity";
 import ProfileReadme from "@/app/ProfileReadme";
 import { isConcreteVersion, openVsxProfile } from "@/lib/marketplace";
-import { getVersionProduct } from "@/lib/productData";
+import { getPublicVersionSummary } from "@/lib/productData";
 import Link from "next/link";
 import { readMarketplaceText } from "@/lib/marketplaceText";
 
@@ -59,7 +59,7 @@ export default async function OpenVsxProfile({ params, searchParams }: Route) {
   )
     notFound();
   const base = `/extensions/open-vsx/${encodeURIComponent(extension.extension_id)}`;
-  const product = await getVersionProduct(extension.extension_id, version);
+  const product = await getPublicVersionSummary(extension.extension_id, version);
   const scan = product?.scan as Record<string, unknown> | null | undefined;
   const reportHref =
     scan?.id && (await matchesOpenVsxArtifact(extension.extension_id, version, scan.artifact_sha256))

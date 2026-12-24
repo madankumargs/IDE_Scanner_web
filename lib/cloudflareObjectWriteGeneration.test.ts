@@ -127,11 +127,13 @@ describe("fresh metadata and object storage: application entry point rehearsal",
     expect(await getCloudflareAuthorizedScanProduct(extensionId, "1.0.0", scanId, "fixture-other")).toBeNull();
     expect(await getCloudflareScanProduct(extensionId, "1.0.0", scanId, true)).toBeNull();
     expect(store.get).not.toHaveBeenCalled();
+    expect(await getCloudflareSourcePreview(extensionId, "1.0.0", scanId, "src/fixture.js", "f".repeat(64))).toBeNull();
+    expect(store.get).not.toHaveBeenCalled();
     expect(await getCloudflareAuthorizedScanProduct(extensionId, "1.0.0", scanId, "fixture-member")).toMatchObject({ scan: { id: scanId, artifact_sha256: artifactSha } });
-    expect(await getCloudflareSourcePreview(extensionId, "1.0.0", scanId, "src/fixture.js")).toMatchObject({ content: preview });
+    expect(await getCloudflareSourcePreview(extensionId, "1.0.0", scanId, "src/fixture.js", artifactSha)).toMatchObject({ content: preview });
     bindings.reader.mockReturnValue(undefined);
     expect(await getCloudflareAuthorizedScanProduct(extensionId, "1.0.0", scanId, "fixture-member")).toBeNull();
-    expect(await getCloudflareSourcePreview(extensionId, "1.0.0", scanId, "src/fixture.js")).toBeNull();
+    expect(await getCloudflareSourcePreview(extensionId, "1.0.0", scanId, "src/fixture.js", artifactSha)).toBeNull();
   });
 
   it("leaves the job uncompleted after object write failure and preserves the prior inline format when disabled", async () => {
@@ -144,7 +146,7 @@ describe("fresh metadata and object storage: application entry point rehearsal",
     bindings.writer.mockReturnValue(undefined);
     const scanId = await saveCloudflareScanResult("job-1", bundle);
     expect(JSON.parse(String(db.prepare("SELECT report_json FROM app_scan_reports WHERE scan_id=?").get(scanId)?.report_json)).extensions[0].extension_id).toBe(extensionId);
-    expect(await getCloudflareSourcePreview(extensionId, "1.0.0", scanId, "src/fixture.js")).toMatchObject({ content: preview });
+    expect(await getCloudflareSourcePreview(extensionId, "1.0.0", scanId, "src/fixture.js", artifactSha)).toMatchObject({ content: preview });
   });
 
   it("indexes case-insensitive canonical dedupe over a distinct 10,000-extension fixture", () => {

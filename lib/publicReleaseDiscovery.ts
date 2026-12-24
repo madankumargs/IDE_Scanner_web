@@ -1,7 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { isConcreteVersion } from "@/lib/marketplaceVersion";
-import { getExtensionProduct, getPublicInventory, getVersionProduct } from "@/lib/productData";
+import { getPublicVersionSummary, getPublicInventory, getVersionProduct } from "@/lib/productData";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
 import { getPublicRegistryProduct } from "@/lib/publicRegistrySnapshot";
 import { scannedMarketplace } from "@/lib/reportContract";
@@ -29,12 +29,9 @@ export function isIndexablePublicRelease(scan: Record<string, unknown> | null | 
 }
 
 export const loadPublicRelease = cache(async (id: string, version: string) => {
-  const [extensionProduct, versionProduct] = await Promise.all([
-    getExtensionProduct(id),
-    getVersionProduct(id, version, undefined, true),
-  ]);
-  if (!extensionProduct || (!versionProduct && !extensionProduct.versions.some((item) => item.version === version))) return null;
-  const result = versionProduct?.scan as Record<string, unknown> | null | undefined;
+  const extensionProduct = await getPublicVersionSummary(id, version);
+  if (!extensionProduct) return null;
+  const result = extensionProduct.scan as Record<string, unknown> | null;
   const registry = result ? scannedMarketplace(result) : undefined;
   return { extensionProduct, scan: !registry || registry === extensionProduct.extension.registry ? result : null };
 });

@@ -2,19 +2,22 @@ import { expect, test } from "@playwright/test";
 
 const reportPath = "/extensions/GitHub.copilot/versions/1.388.0?source=registry#overview";
 
-test("signed-out full analysis preserves the exact public report return target", async ({ page }) => {
+test("signed-out full analysis opens the exact published report", async ({ page }) => {
   await page.route("**/api/auth/session", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ user: null }) }));
   await page.goto(reportPath);
-  const action = page.getByRole("link", { name: /Sign in for Full Analysis/i });
+  const action = page.getByRole("link", { name: /Open Full Analysis/i });
   await expect(action).toBeVisible();
-  const next = new URL(await action.getAttribute("href") || "", "http://localhost").searchParams.get("next");
+  const next = await action.getAttribute("href");
   expect(next).toMatch(/^\/extensions\/GitHub\.copilot\/versions\/1\.388\.0\/scans\/[^/]+$/);
+  await action.click();
+  await expect(page).toHaveURL(url => url.pathname === next);
+  await expect(page.getByText("Saved scan report", { exact: true })).toBeVisible();
 });
 
 test("public report stays readable and provides the full-analysis next step", async ({ page }) => {
   await page.goto("/extensions/GitHub.copilot/versions/1.388.0");
   await expect(page.getByText("Extension Security Summary", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Sign in for Full Analysis/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open Full Analysis/i })).toBeVisible();
   await expect(page.getByRole("link", { name: /Read README and releases/i })).toHaveAttribute("href", "/extensions/GitHub.copilot");
 });
 
@@ -76,8 +79,9 @@ test("a guest Deep Scan follows the exact release through completion to its repo
   await page.goto("/extensions/e2e.guest-scan");
   await page.getByRole("button", { name: /Try 5 free scans/i }).click();
 
-  await expect(page).toHaveURL(new RegExp(`${reportPath.replaceAll("/", "\\/")}$`), { timeout: 30_000 });
-  // The client router requests RSC; reload to exercise the mocked document handoff.
+  await expect(page).toHaveURL(url => url.pathname === reportPath, { timeout: 30_000 });
+  // Browser-level fixture for the guest scan handoff; real token/ACL parity is
+  // exercised by the SQLite and request-scoped access tests.
   await page.reload();
   await expect(page.getByRole("heading", { name: "Guest Analysis Report" })).toBeVisible();
   expect(submittedPayload).toEqual({ extension_id: "e2e.guest-scan", version: "1.0.0", force: false });

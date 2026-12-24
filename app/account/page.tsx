@@ -4,6 +4,7 @@ import { ArrowRight, LockKeyhole, Mail } from "lucide-react";
 import { browserDb } from "@/lib/supabase";
 import { normalizeEmail } from "@/lib/emailOtp";
 import { trackProductEvent } from "@/lib/analyticsEvents";
+import { safeNext } from "@/lib/safeNext";
 import { AgentLogin } from "@/app/AgentLogin";
 import EntryShell from "./EntryShell";
 import styles from "./EntryShell.module.css";
@@ -33,7 +34,8 @@ export default function AccountPage() {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const params = new URLSearchParams(typeof window === "undefined" ? "" : location.search);
-  const next = accountDestination(params.get("next"));
+  const nextCandidate = accountDestination(params.get("next"));
+  const next = nextCandidate ? safeNext(nextCandidate) : "";
   const status = params.get("admin");
   const notice = status === "denied" || status === "expired" || status === "unavailable" ? adminMessages[status] : "";
   const admin = isAdminPath(next) || Boolean(notice);
