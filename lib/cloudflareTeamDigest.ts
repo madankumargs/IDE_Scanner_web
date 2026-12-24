@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { jsonValue, nowIso, saveWorkspaceState, type PrivateDatabase } from "@/lib/cloudflarePrivate";
+import { isCloudflareTargetEnvelope, sealCloudflareTarget } from "./notificationTargetEnvelope";
 import type { CloudflareWorkspaceState } from "@/lib/cloudflareWorkspace";
 
 type Row = Record<string, unknown>;
 
 /** Queue one opt-in, deduplicated weekly summary for Cloudflare-backed teams. */
-export async function queueCloudflareTeamDigests(db: PrivateDatabase, now = nowIso()) {
+export async function queueCloudflareTeamDigests(db: PrivateDatabase, now = nowIso(), encryptionKey = "") {
   const teams = await db.prepare("SELECT team_id,state_json FROM app_team_state").all<{ team_id: string; state_json: string }>();
   let queued = 0;
   for (const team of teams.results) {
@@ -17,7 +18,7 @@ export async function queueCloudflareTeamDigests(db: PrivateDatabase, now = nowI
     const periodEnd = due.toISOString();
     const existing = state.digest_deliveries.some((item) => String(item.period_start) === periodStart);
     if (existing) continue;
-    const channels = state.channels.filter((channel) => channel.enabled !== false && ["slack_webhook", "generic_webhook", "jira_cloud", "email_resend"].includes(String(channel.kind)) && (String(channel.kind) === "jira_cloud" || String(channel.kind) === "email_resend" || /^https:/.test(String(channel.target || ""))));
+    const channels = state.channels.filter((channel) => channel.enabled !== false && ["slack_webhook", "generic_webhook", "jira_cloud", "email_resend"].includes(String(channel.kind)) && (String(channel.kind) === "jira_cloud" || String(channel.kind) === "email_resend" || /^https:/.test(String(channel.target || "")) || isCloudflareTargetEnvelope(String(channel.target || ""))));
     if (!channels.length) continue;
     const releaseEvents = state.release_events.filter((event) => inPeriod(event.created_at, periodStart, periodEnd));
     const alerts = state.alerts.filter((alert) => inPeriod(alert.created_at, periodStart, periodEnd));
@@ -35,9 +36,10 @@ export async function queueCloudflareTeamDigests(db: PrivateDatabase, now = nowI
       decisions_recorded: decisions.length,
       highlights,
     };
+    // Validate/encrypt every candidate before inserting any queue rows for this digest.
+    const sealedChannels = channels.map(channel => ({ channel, target: sealCloudflareTarget(String(channel.target || ""), encryptionKey) }));
     let queuedForTeam = 0;
-    for (const channel of channels) {
-      const target = String(channel.target);
+    for (const { channel, target } of sealedChannels) {
       const deliveryKey = `${dedupeKey}:${String(channel.id || channel.kind)}`;
       const existingDelivery = await db.prepare("SELECT id FROM app_notification_deliveries WHERE team_id=? AND (delivery_key=? OR payload_json LIKE ?) LIMIT 1")
         .bind(team.team_id, deliveryKey, `%${deliveryKey}%`).first<Row>();
