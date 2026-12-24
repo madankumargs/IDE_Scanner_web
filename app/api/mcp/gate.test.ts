@@ -45,6 +45,12 @@ describe("MCP exact gate recommendation",()=>{
     mcpOAuthToken.mockResolvedValue(null);
     publicDb.mockReturnValue(null);
   });
+  it("versionless risk never recommends even if a badge says allow",async()=>{
+    getBadgeDecision.mockResolvedValue({found:true,decision:"allow",version:"1.2.3"});
+    const response=await POST(request({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"check_extension_risk",arguments:{extension:"publisher.name"}}}));
+    const body=await response.json();expect(JSON.parse(body.result.content[0].text)).toMatchObject({verdict:"unreviewed",recommendation:"needs human review",version:null});
+    expect(getBadgeDecision).not.toHaveBeenCalled();expect(lookupGateVerdict).not.toHaveBeenCalled();
+  });
   it("never describes a gate-failed allow classification as safe and needs no legacy database",async()=>{
     lookupGateVerdict.mockResolvedValue({verdict:"fail",decision:"allow",severity:"LOW",reason:"Related release unreviewed",coverage_percent:100,report:"/extensions/publisher.name"});
     const response=await POST(request({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"check_extension_risk",arguments:{extension:"publisher.name",version:"1.2.3"}}}));

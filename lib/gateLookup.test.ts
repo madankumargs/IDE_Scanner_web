@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks=vi.hoisted(()=>({ proof:vi.fn(),notice:vi.fn() }));
-vi.mock("@/lib/cloudflareRegistry",()=>({getCloudflareRegistryGateEvidence:mocks.proof}));
-vi.mock("@/lib/admin/reportNotices",()=>({attachReportNotice:mocks.notice}));
+const mocks=vi.hoisted(()=>({ proof:vi.fn(),notice:vi.fn(),begin:vi.fn(),current:vi.fn() }));
+vi.mock("@/lib/cloudflareRegistry",()=>({getCloudflareRegistryGateEvidence:mocks.proof,beginCloudflareGateRead:mocks.begin,cloudflareGateGenerationStillCurrent:mocks.current}));
+vi.mock("@/lib/admin/reportNotices",()=>({attachGateReportNotice:mocks.notice}));
 vi.mock("@/lib/publicationHealth",()=>({hasAccuracyGateAttestation:()=>true}));
 import { formatGateResult, isValidGateCheck, lookupGateVerdict, GateLookupUnavailableError } from "./gateLookup";
 
@@ -72,23 +72,25 @@ describe("canonical exact gate lookup", () => {
     registry:"vs-marketplace",artifact_identity:{registry:"vs-marketplace",sha256:"a".repeat(64),verified:true,target_platform:"linux-x64"},
     decision:"allow",coverage_percent:100,analysis_coverage:{required_providers_complete:true},
     gate_relationship_review:{declared:0,scanned:0,required:false}};
+  const session={generation:"generation-1",allowCompatibilityReads:true,budget:{charge:vi.fn()}};
   beforeEach(()=>{
     vi.clearAllMocks();
-    mocks.proof.mockResolvedValue({status:"found",item});
+    mocks.begin.mockResolvedValue(session);mocks.current.mockResolvedValue(true);
+    mocks.proof.mockResolvedValue({status:"found",generation:session.generation,item});
     mocks.notice.mockImplementation(async ({scan})=>({scan:{...scan,report_notice:null,report_notice_availability:"available",assessment_current:true}}));
   });
   it("passes only exact current attested evidence and uses canonical ID, never a legacy db",async()=>{
     const result=await lookupGateVerdict(check,false);
-    expect(mocks.proof).toHaveBeenCalledWith(check.extension,check.version,expect.any(Function),true);
+    expect(mocks.proof).toHaveBeenCalledWith(check.extension,check.version,expect.any(Function),true,session);
     expect(result).toMatchObject({verdict:"pass",scan_id:"current-scan",checked:{extension_id:"publisher.name",version:check.version,artifact_sha256:item.artifact_sha256,registry:"vs-marketplace",target_platform:"linux-x64"}});
   });
   it("does not invent a candidate platform from absent metadata",async()=>{
-    mocks.proof.mockResolvedValue({status:"found",item:{...item,artifact_identity:{registry:"vs-marketplace",sha256:item.artifact_sha256}}});
+    mocks.proof.mockResolvedValue({status:"found",generation:session.generation,item:{...item,artifact_identity:{registry:"vs-marketplace",sha256:item.artifact_sha256}}});
     const result=await lookupGateVerdict(check,false);
     expect(result.checked).not.toHaveProperty("target_platform");
   });
   it("distinguishes a proven unknown version from a broken attestation/backend",async()=>{
-    mocks.proof.mockResolvedValue({status:"missing"});
+    mocks.proof.mockResolvedValue({status:"missing",generation:session.generation});
     await expect(lookupGateVerdict(check,false)).resolves.toMatchObject({verdict:"unreviewed",scan_id:null});
     await expect(lookupGateVerdict(check,true)).resolves.toMatchObject({verdict:"fail",scan_id:null});
     mocks.proof.mockResolvedValue({status:"unavailable"});
@@ -96,7 +98,7 @@ describe("canonical exact gate lookup", () => {
     expect(mocks.notice).not.toHaveBeenCalled();
   });
   it("never accepts old or cross-release identity, even if a reader returned it",async()=>{
-    mocks.proof.mockResolvedValue({status:"found",item:{...item,version:"1.2.2"}});
+    mocks.proof.mockResolvedValue({status:"found",generation:session.generation,item:{...item,version:"1.2.2"}});
     await expect(lookupGateVerdict(check,false)).rejects.toBeInstanceOf(GateLookupUnavailableError);
     expect(mocks.notice).not.toHaveBeenCalled();
   });
@@ -111,21 +113,38 @@ describe("canonical exact gate lookup", () => {
     }
   });
   it("bulk disables compatibility and fails without explicit compact relationship clearance",async()=>{
-    mocks.proof.mockResolvedValue({status:"found",item:{...item,gate_relationship_review:undefined}});
+    const bulkSession={...session,allowCompatibilityReads:false};mocks.begin.mockResolvedValue(bulkSession);
+    mocks.proof.mockResolvedValue({status:"found",generation:session.generation,item:{...item,gate_relationship_review:undefined}});
     await expect(lookupGateVerdict(check,false,{allowCompatibilityReads:false})).resolves.toMatchObject({verdict:"fail"});
-    expect(mocks.proof).toHaveBeenCalledWith(check.extension,check.version,expect.any(Function),false);
+    expect(mocks.proof).toHaveBeenCalledWith(check.extension,check.version,expect.any(Function),false,bulkSession);
+  });
+  it("rechecks the pinned generation after the current notice lookup",async()=>{
+    mocks.notice.mockImplementation(async ({scan})=>{
+      mocks.current.mockResolvedValue(false);
+      return {scan:{...scan,report_notice_availability:"available",assessment_current:true}};
+    });
+    await expect(lookupGateVerdict(check,false)).rejects.toBeInstanceOf(GateLookupUnavailableError);
+    expect(mocks.current).toHaveBeenCalledWith(session);
+    expect(mocks.current.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.notice.mock.invocationCallOrder[0]);
+  });
+  it("rejects a mixed generation proof even from an otherwise allowed row",async()=>{
+    mocks.proof.mockResolvedValue({status:"found",generation:"other-generation",item});
+    await expect(lookupGateVerdict(check,false)).rejects.toBeInstanceOf(GateLookupUnavailableError);
+    expect(mocks.notice).not.toHaveBeenCalled();
   });
   it("rejects missing relation clearance and negative identity/provider evidence",async()=>{
     for(const change of [
       {gate_relationship_review:undefined},
       {gate_relationship_review:{declared:2,scanned:1,required:true}},
+      {gate_relationship_review:{declared:1,scanned:1,required:true}},
+      {gate_relationship_review:{declared:1,scanned:1,required:false}},
       {artifact_identity:{...item.artifact_identity,verified:false}},
       {artifact_identity:{...item.artifact_identity,sha256:"b".repeat(64)}},
       {artifact_identity:{...item.artifact_identity,signature:{metadata_matches_artifact:false}}},
       {required_providers_complete:false},
       {coverage_percent:99},
     ]){
-      mocks.proof.mockResolvedValue({status:"found",item:{...item,...change}});
+      mocks.proof.mockResolvedValue({status:"found",generation:session.generation,item:{...item,...change}});
       await expect(lookupGateVerdict(check,false)).resolves.toMatchObject({verdict:"fail"});
     }
   });

@@ -2,8 +2,7 @@ import { recordOperationalEvent } from "@/lib/admin/telemetry";
 import { NextResponse } from "next/server";
 import { rankAlternatives } from "@/lib/alternatives";
 import { isValidGateCheck, lookupGateVerdict } from "@/lib/gateLookup";
-import { getBadgeDecision, getPublicVersionSummary, getPublicAnalysisHistory, getPublicInventory, getPublishedVersionScanProduct, listCatalog } from "@/lib/productData";
-import { deriveTrustTier } from "@/lib/trustTiers";
+import { getPublicVersionSummary, getPublicAnalysisHistory, getPublicInventory, getPublishedVersionScanProduct, listCatalog } from "@/lib/productData";
 import { validBearerSecret } from "@/lib/internalRunnerAuth";
 import { runtimeEnv } from "@/lib/runtimeEnv";
 import { getActiveRuleCatalog } from "@/lib/activeRuleCatalog";
@@ -520,34 +519,18 @@ async function checkExtensionRisk(args: Record<string, unknown>, origin: string)
     });
   }
 
-  const decision = await getBadgeDecision(extension);
-  if (!decision.found || !decision.decision) {
-    return toolJson({
-      extension,
-      version: null,
-      verdict: "unreviewed",
-      decision: null,
-      severity: null,
-      public_outcome: null,
-      reason: "No completed public analysis exists for this extension. This is not an approval.",
-      report_url: `${origin}/extensions/${encodeURIComponent(extension)}`,
-      recommendation: "needs human review",
-    });
-  }
-  const tier = deriveTrustTier(decision);
+  // A versionless badge is not an exact current policy approval.
+  // Ask for the release explicitly instead of silently inferring a candidate.
   return toolJson({
     extension,
-    version: decision.version,
-    verdict: decision.decision === "allow" ? "pass" : "fail",
-    decision: decision.decision,
+    version: null,
+    verdict: "unreviewed",
+    decision: null,
     severity: null,
-    public_outcome: decision.public_outcome,
-    trust_tier: tier.tier,
-    trust_summary: tier.summary,
-    scanned_at: decision.scanned_at,
-    reason: `Latest completed public analysis of version ${decision.version} decided "${decision.decision}".`,
+    public_outcome: null,
+    reason: "Provide the exact installed extension version for a current policy gate. This is not an approval.",
     report_url: `${origin}/extensions/${encodeURIComponent(extension)}`,
-    recommendation: recommendation(decision.decision),
+    recommendation: "needs human review",
   });
 }
 

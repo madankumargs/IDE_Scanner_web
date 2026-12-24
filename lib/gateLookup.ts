@@ -1,5 +1,5 @@
-import { attachReportNotice } from "@/lib/admin/reportNotices";
-import { getCloudflareRegistryGateEvidence } from "@/lib/cloudflareRegistry";
+import { attachGateReportNotice } from "@/lib/admin/reportNotices";
+import { beginCloudflareGateRead, cloudflareGateGenerationStillCurrent, getCloudflareRegistryGateEvidence, type CloudflareGateReadSession } from "@/lib/cloudflareRegistry";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
 import { gateTargetPlatform, parseGateRelationshipReview, projectGateRelationshipReview } from "@/lib/gateRelationshipReview.mjs";
 import { reportVerdict } from "@/lib/reportVerdict";
@@ -31,7 +31,7 @@ const EXTENSION_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+$/;
 const VERSION_PATTERN = /^[\w.+-]{1,64}$/;
 
 export function isValidGateCheck(check: GateCheck): boolean {
-  return EXTENSION_PATTERN.test(check.extension) && VERSION_PATTERN.test(check.version);
+  return check.extension.length <= 256 && EXTENSION_PATTERN.test(check.extension) && VERSION_PATTERN.test(check.version);
 }
 
 /** Pure result shaping, kept separate from the DB fetch so it can be unit tested directly. */
@@ -74,18 +74,19 @@ export function formatGateResult(check: GateCheck, scan: ScanRow, failOnUnreview
     version,
     verdict,
     decision,
-    severity: scan.severity ?? null,
-    public_outcome: scan.public_outcome ?? null,
+    severity: typeof scan.severity === "string" && scan.severity.length<=64 ? scan.severity : null,
+    public_outcome: typeof scan.public_outcome === "string" && scan.public_outcome.length<=64 ? scan.public_outcome : null,
     coverage_percent: Number(scan.coverage_percent || 0),
     reason: noticeBlocks ? "The assessment has an active report notice or its current notice status could not be verified. Human review is required."
       : decision !== "allow" ? evaluated.reason
       : !review ? "Related-extension evidence could not be verified. Human review is required."
       : requiresRelationshipReview
-      ? "The parent release is allowed, but one or more declared related extensions lack completed exact-release evidence. The gate fails until each related release is reviewed."
+      ? "The parent release is allowed, but declared related extensions lack completed current exact-release policy evidence. Acquisition alone is not approval; separately review each related release."
       : "Current attested public analysis allows this exact release.",
     report: `/extensions/${encodeURIComponent(extension)}/versions/${encodeURIComponent(version)}/scans/${encodeURIComponent(String(scan.id))}`,
     scan_id: scan.id,
-    checked: { extension_id: scan.extension_id, version: scan.version, scanned_at: scan.scanned_at,
+    checked: { extension_id: scan.extension_id, version: scan.version,
+      ...(typeof scan.scanned_at === "string" && scan.scanned_at.length<=64 ? {scanned_at:scan.scanned_at} : {}),
       artifact_sha256: scan.artifact_sha256,
       ...(registry === "vs-marketplace" || registry === "openvsx" ? { registry } : {}),
       ...(platform ? { target_platform: platform } : {}),
@@ -102,17 +103,33 @@ export class GateLookupUnavailableError extends Error {
   constructor() { super("Current public analysis is unavailable."); }
 }
 
-/** All gate callers use exactly the same current attested public identity.
- * Missing release is not approval; unavailable attestation is an error, not
- * a miss. No Supabase/private/legacy/historical positive lookup is attempted. */
-export async function lookupGateVerdict(check: GateCheck, failOnUnreviewed: boolean, options: { allowCompatibilityReads?: boolean } = {}): Promise<GateResult> {
+export type GateLookupSession = CloudflareGateReadSession;
+export async function beginGateLookupSession(allowCompatibilityReads = true, bulk=false): Promise<GateLookupSession> {
+  const session=await beginCloudflareGateRead(hasAccuracyGateAttestation,allowCompatibilityReads,bulk);
+  if(!session)throw new GateLookupUnavailableError();
+  return session;
+}
+export async function assertGateLookupSessionCurrent(session:GateLookupSession):Promise<void> {
+  if(!await cloudflareGateGenerationStillCurrent(session))throw new GateLookupUnavailableError();
+}
+
+/** Every lookup is bound to one attested generation, and a standalone verdict
+ * rechecks its pointer after current notice status has been resolved. Bulk
+ * callers recheck once after the entire pinned batch, before any response. */
+export async function lookupGateVerdict(check: GateCheck, failOnUnreviewed: boolean,
+  options: { allowCompatibilityReads?: boolean; session?: GateLookupSession } = {},
+): Promise<GateResult> {
   if (!isValidGateCheck(check)) throw new Error("Invalid gate check.");
-  const proof = await getCloudflareRegistryGateEvidence(check.extension, check.version, hasAccuracyGateAttestation, options.allowCompatibilityReads !== false);
-  if (proof.status === "unavailable") throw new GateLookupUnavailableError();
-  if (proof.status === "missing") return formatGateResult(check, null, failOnUnreviewed);
+  const ownsSession=!options.session;
+  const session=options.session||await beginGateLookupSession(options.allowCompatibilityReads!==false);
+  if(options.allowCompatibilityReads===false&&session.allowCompatibilityReads)throw new GateLookupUnavailableError();
+  const proof = await getCloudflareRegistryGateEvidence(check.extension, check.version, hasAccuracyGateAttestation, session.allowCompatibilityReads, session);
+  if (proof.status === "unavailable" || proof.generation !== session.generation) throw new GateLookupUnavailableError();
+  if (proof.status === "missing") {
+    if(ownsSession)await assertGateLookupSessionCurrent(session);
+    return formatGateResult(check, null, failOnUnreviewed);
+  }
   const item = proof.item;
-  // Preserve contradictory provider-completion flags. The catalog's current
-  // registry is never used to infer the analyzed artifact's origin.
   const storedCoverage = objectValue(item.analysis_coverage);
   const requiredComplete = storedCoverage.required_providers_complete === false || item.required_providers_complete === false
     ? false : storedCoverage.required_providers_complete ?? item.required_providers_complete;
@@ -124,9 +141,11 @@ export async function lookupGateVerdict(check: GateCheck, failOnUnreviewed: bool
     scanned_at: item.scanned_at, gate_relationship_review: item.gate_relationship_review,
     analysis_coverage: { ...storedCoverage, required_providers_complete: requiredComplete },
   };
-  if (typeof scan.id !== "string" || !scan.id || String(scan.extension_id).toLowerCase() !== check.extension.toLowerCase() ||
+  if (typeof scan.id !== "string" || !scan.id || scan.id.length>128 || String(scan.extension_id).toLowerCase() !== check.extension.toLowerCase() ||
     scan.version !== check.version || !/^[a-f0-9]{64}$/i.test(String(scan.artifact_sha256 || ""))) throw new GateLookupUnavailableError();
-  const product = await attachReportNotice({ scan });
+  try{session.budget.charge(1024,1);}catch{throw new GateLookupUnavailableError();}
+  const product = await attachGateReportNotice({ scan });
   if (!product?.scan || typeof product.scan !== "object" || Array.isArray(product.scan)) throw new GateLookupUnavailableError();
+  if(ownsSession)await assertGateLookupSessionCurrent(session);
   return formatGateResult(check, product.scan as ScanRow, failOnUnreviewed);
 }
