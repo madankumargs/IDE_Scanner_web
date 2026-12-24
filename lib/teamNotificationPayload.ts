@@ -14,18 +14,26 @@ export function genericWebhookMessage(alert: Alert) {
   };
 }
 
+/** The same exact Slack webhook contract applies at registration and send time. */
+export function isSlackWebhookUrl(value: string): boolean {
+  return value === value.trim() && /^https:\/\/hooks\.slack\.com\/services\/[A-Z0-9]+\/[A-Z0-9]+\/[A-Za-z0-9]+$/.test(value);
+}
+
 export function isSafeWebhookUrl(value: string): boolean {
   try {
     const url = new URL(value);
     if (url.protocol !== "https:" || url.username || url.password || !url.hostname || url.port) return false;
-    if (url.hostname === "localhost" || url.hostname.endsWith(".localhost") || url.hostname.endsWith(".local")) return false;
-    return !isPrivateAddress(url.hostname);
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
+    // WHATWG URL exposes IPv6 literals with brackets, which isIP does not
+    // recognize; conservatively disallow literal IPv6 webhook destinations.
+    if (host.startsWith("[") || host.endsWith("]")) return false;
+    if (!host.includes(".") || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".localdomain") || host.endsWith(".internal") || host === "home.arpa" || host.endsWith(".home.arpa")) return false;
+    return !isPrivateAddress(host);
   } catch { return false; }
 }
 
 function isPrivateAddress(host: string): boolean {
-  if (!isIP(host)) return false;
-  if (host === "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:" )) return true;
+  if (isIP(host) !== 4) return false;
   const [first, second] = host.split(".").map(Number);
-  return first === 10 || first === 127 || first === 0 || first === 169 && second === 254 || first === 172 && second >= 16 && second <= 31 || first === 192 && second === 168;
+  return first === 10 || first === 127 || first === 0 || first === 100 && second >= 64 && second <= 127 || first >= 224 || first === 169 && second === 254 || first === 172 && second >= 16 && second <= 31 || first === 192 && second === 168;
 }

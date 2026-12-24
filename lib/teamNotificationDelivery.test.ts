@@ -11,7 +11,7 @@ vi.mock("@/lib/emailNotification", async () => {
   >("@/lib/emailNotification");
   return { ...actual, emailDeliveryConfigured: mocks.emailConfigured };
 });
-import { deliverTeamChannelTest } from "@/lib/teamNotificationDelivery";
+import { deliverTeamChannelTest, deliverTeamChannelTestTarget } from "@/lib/teamNotificationDelivery";
 
 describe("provider test delivery", () => {
   beforeEach(() => {
@@ -57,6 +57,22 @@ describe("provider test delivery", () => {
       delivered_at: expect.any(String),
     });
     expect(JSON.stringify(result)).not.toContain("hooks.slack.com");
+  });
+
+  it.each([
+    ["slack_webhook", "https://127.0.0.1/services/A/B/token"],
+    ["slack_webhook", "https://hooks.slack.com/services/A/B/token?x=1"],
+    ["generic_webhook", "https://[::1]/hook"],
+    ["generic_webhook", "https://user:pass@example.com/hook"],
+    ["email_resend", "not-an-email"],
+  ])("rejects unsafe %s test targets without fetch", async (kind, target) => {
+    await expect(deliverTeamChannelTestTarget({ kind, target })).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("does not expose provider response body in a test error", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ message: "fixture-secret" }), { status: 429 })));
+    await expect(deliverTeamChannelTestTarget({ kind: "generic_webhook", target: "https://example.com/hook" })).rejects.toThrow("Webhook returned HTTP 429.");
   });
 
   it("turns a provider rejection into an actionable error", async () => {

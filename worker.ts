@@ -172,6 +172,7 @@ const worker = {
   ): Promise<void> {
     const scanData = env.ABSCISSA_SCAN_DATA || env.ABSCISSA_REGISTRY;
     if (!scanData) return;
+    const notificationEncryptionKey = typeof env.MONITORING_ENCRYPTION_KEY === "string" ? env.MONITORING_ENCRYPTION_KEY : "";
     if (controller.cron === "*/5 * * * *") {
       if (env.MULTI_SCAN_ENABLED === "true") {
         try {
@@ -189,12 +190,9 @@ const worker = {
         console.error("[scheduled-deep-scan] dispatch failed: " + classifyD1ScanQueueError(error));
       }
       try {
-        await deliverCloudflareNotifications(scanData as unknown as PrivateDatabase);
-      } catch (error) {
-        console.error(
-          "[scheduled-notifications] delivery failed",
-          error instanceof Error ? error.message : String(error),
-        );
+        await deliverCloudflareNotifications(scanData as unknown as PrivateDatabase, undefined, undefined, notificationEncryptionKey);
+      } catch {
+        console.error("[scheduled-notifications] delivery failed or encryption unavailable");
       }
       try { await publishScheduledPosts(scanData as unknown as PrivateDatabase, env); } catch { console.error("[admin-publishing] scheduled operation failed"); }
       try { await evaluateAdminHealth(scanData as unknown as PrivateDatabase, env); } catch { console.error("[admin-health] evaluation failed"); }
@@ -202,7 +200,8 @@ const worker = {
     }
     try { await cleanupAnalytics(scanData as unknown as PrivateDatabase); }
     catch { console.error("[scheduled-analytics] retention cleanup failed"); }
-    await reconcileCloudflareBadgeHealth(scanData);
+    try { await reconcileCloudflareBadgeHealth(scanData, undefined, notificationEncryptionKey); }
+    catch { throw new Error("[scheduled-badge-health] reconciliation failed"); }
   },
 };
 

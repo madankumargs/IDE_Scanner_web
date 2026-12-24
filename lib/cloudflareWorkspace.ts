@@ -1,4 +1,6 @@
 import "server-only";
+import { sealCloudflareTarget } from "@/lib/notificationTargetEnvelope";
+import { runtimeEnv } from "@/lib/runtimeEnv";
 
 import { privateDb, jsonValue, newId, nowIso, saveWorkspaceState, workspaceStateWithSnapshot, type AppAuthUser } from "@/lib/cloudflarePrivate";
 import { getCloudflareRegistryProduct } from "@/lib/cloudflareRegistry";
@@ -78,7 +80,7 @@ export async function extensionForWatchlist(extensionId: string): Promise<Record
 
 export async function enqueueWebhookDelivery(teamId: string, payload: Record<string, unknown>, kind: string, target: string): Promise<void> {
   const now = nowIso();
-  await privateDb().prepare("INSERT INTO app_notification_deliveries(id,team_id,kind,target,payload_json,status,attempts,next_attempt_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(newId(), teamId, kind, target, JSON.stringify(payload), "pending", 0, now, now).run();
+  await privateDb().prepare("INSERT INTO app_notification_deliveries(id,team_id,kind,target,payload_json,status,attempts,next_attempt_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(newId(), teamId, kind, sealCloudflareTarget(target, runtimeEnv("MONITORING_ENCRYPTION_KEY")), JSON.stringify(payload), "pending", 0, now, now).run();
 }
 
 function array(value: unknown): Array<Record<string, unknown>> {

@@ -1,6 +1,6 @@
-import { emailDeliveryConfigured } from "@/lib/emailNotification";
+import { emailDeliveryConfigured, isNotificationEmail } from "@/lib/emailNotification";
 import { jiraAuthorization, jiraIssuePayload, parseJiraTarget } from "@/lib/jiraNotification";
-import { isSafeWebhookUrl } from "@/lib/teamNotificationPayload";
+import { isSafeWebhookUrl, isSlackWebhookUrl } from "@/lib/teamNotificationPayload";
 import { runtimeEnv } from "@/lib/runtimeEnv";
 
 type JsonObject = Record<string, unknown>;
@@ -34,7 +34,7 @@ export function cloudflareNotificationRequest(
   const provider = kind || "generic_webhook";
   const input = object(payload);
   if (provider === "slack_webhook") {
-    if (!isSlackWebhook(target)) throw new Error("The stored Slack target is no longer allowed.");
+    if (!isSlackWebhookUrl(target)) throw new Error("The stored Slack target is no longer allowed.");
     return {
       destination: target,
       payload: input.text ? withoutProvider(input) : { text: releaseText(input) },
@@ -55,7 +55,7 @@ export function cloudflareNotificationRequest(
   }
   if (provider === "email_resend") {
     if (!emailDeliveryConfigured()) throw new Error("Email delivery is not configured by the service operator.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target) || target.length > 254) throw new Error("The stored notification email is invalid.");
+    if (!isNotificationEmail(target)) throw new Error("The stored notification email is invalid.");
     return {
       destination: "https://api.resend.com/emails",
       payload: emailPayload(input, target),
@@ -119,11 +119,3 @@ function object(value: unknown): JsonObject {
   return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
-function isSlackWebhook(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname === "hooks.slack.com" && /^\/services\/[A-Z0-9]+\/[A-Z0-9]+\/[A-Za-z0-9]+$/.test(url.pathname);
-  } catch {
-    return false;
-  }
-}

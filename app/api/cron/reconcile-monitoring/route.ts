@@ -12,7 +12,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const scanDb = privateDb() as unknown as D1Database;
-    const result = await reconcileCloudflareBadgeHealth(scanDb);
+    const result = await reconcileCloudflareBadgeHealth(scanDb, undefined, runtimeEnv("MONITORING_ENCRYPTION_KEY"));
     return NextResponse.json({ storage: "cloudflare_d1", ...result });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Monitoring reconciliation failed." }, { status: 500 });

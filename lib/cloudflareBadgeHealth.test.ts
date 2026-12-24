@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { revealCloudflareTarget } from "./notificationTargetEnvelope";
 import { reconcileCloudflareBadgeHealth } from "./cloudflareBadgeHealth";
 
 const NOW = "2026-09-16T10:00:00.000Z";
@@ -17,6 +18,7 @@ function database({
   teams?: Array<{ team_id: string; state_json: string }>;
 } = {}) {
   const teamRows = teams ?? [{ team_id: "team-1", state_json: rawState ?? JSON.stringify({ watchlist, release_events: [], audit: [] }) }];
+  const deliveries: unknown[][] = [];
   const updates: Array<{ team: string; state: { watchlist: Array<Record<string, unknown>>; release_events: Array<Record<string, unknown>>; audit: Array<Record<string, unknown>>; monitoring: Record<string, unknown> } }> = [];
   const db = {
     prepare: vi.fn((query: string) => ({
@@ -24,13 +26,14 @@ function database({
         all: vi.fn().mockResolvedValue({ results: query.includes("FROM app_team_state") ? teamRows : [] }),
         first: vi.fn().mockResolvedValue(null),
         run: vi.fn(async () => {
+          if (query.startsWith("INSERT OR IGNORE INTO app_notification_deliveries")) deliveries.push(values);
           if (query.startsWith("UPDATE app_team_state")) updates.push({ team: String(values[2]), state: JSON.parse(String(values[0])) });
           return { success: true, meta: { changes: 1 } };
         }),
       })),
     })),
   } as unknown as D1Database;
-  return { db, updates };
+  return { db, updates, deliveries };
 }
 
 function marketplaceResponse(input: RequestInfo | URL, init: RequestInit | undefined, version: string) {
@@ -66,6 +69,35 @@ describe("Cloudflare badge health reconciliation", () => {
     const second = database({ rawState: JSON.stringify(state) });
     await expect(reconcileCloudflareBadgeHealth(second.db, LATER)).resolves.toMatchObject({ releases_detected: 0 });
     expect(second.updates[0].state.release_events).toHaveLength(1);
+  });
+
+  it("seals newly queued release targets and does not advance the watch if a key is unavailable", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => marketplaceResponse(input, init, "1.2.4")));
+    const rawState = JSON.stringify({ watchlist: [watch()], channels: [{ id: "channel-1", kind: "generic_webhook", target: "https://example.com/fake-hook" }] });
+    const { db, updates, deliveries } = database({ rawState });
+    await expect(reconcileCloudflareBadgeHealth(db, NOW)).resolves.toMatchObject({ releases_detected: 0 });
+    expect(updates[0].state.watchlist[0]).toMatchObject({ last_observed_version: "1.2.3", pending_observed_version: "1.2.4" });
+    expect(updates[0].state.monitoring).toMatchObject({ status: "degraded", deferred_notification_target_count: 1 });
+    expect(deliveries).toHaveLength(0);
+    await expect(reconcileCloudflareBadgeHealth(db, NOW, "fake-badge-test-key")).resolves.toMatchObject({ releases_detected: 1 });
+    expect(deliveries).toHaveLength(1);
+    expect(String(deliveries[0][3])).not.toContain("fake-hook");
+    expect(revealCloudflareTarget(String(deliveries[0][3]), "fake-badge-test-key")).toBe("https://example.com/fake-hook");
+  });
+
+  it("does not let a malformed notification envelope block another workspace's release observation", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => marketplaceResponse(input, init, "1.2.4")));
+    const { db, updates, deliveries } = database({ teams: [
+      { team_id: "affected", state_json: JSON.stringify({ watchlist: [watch()], channels: [{ id: "bad", kind: "generic_webhook", target: "gr-target:v2.fixture-secret" }] }) },
+      { team_id: "healthy", state_json: JSON.stringify({ watchlist: [watch()], channels: [{ id: "good", kind: "generic_webhook", target: "https://example.com/good" }] }) },
+    ] });
+    await expect(reconcileCloudflareBadgeHealth(db, NOW, "fake-badge-test-key")).resolves.toMatchObject({ teams_checked: 2, releases_detected: 1 });
+    expect(updates.find(row => row.team === "affected")?.state.watchlist[0]).toMatchObject({ last_observed_version: "1.2.3", pending_observed_version: "1.2.4" });
+    expect(updates.find(row => row.team === "affected")?.state.monitoring).toMatchObject({ status: "degraded", deferred_notification_target_count: 1 });
+    expect(JSON.stringify(updates.find(row => row.team === "affected")?.state.monitoring)).not.toContain("fixture-secret");
+    expect(updates.find(row => row.team === "healthy")?.state.watchlist[0]).toMatchObject({ last_observed_version: "1.2.4" });
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0][1]).toBe("healthy");
   });
 
   it("records a healthy metadata check for an unchanged upstream version without a release event", async () => {

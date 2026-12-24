@@ -8,6 +8,7 @@ vi.mock("next/cache", () => ({ unstable_cache: (read: unknown) => read }));
 
 import { POST as reconcile } from "@/app/api/cron/reconcile-monitoring/route";
 import { getCloudflareAuthorizedScanProduct, getCloudflareScanProduct } from "./cloudflareDeepScan";
+import { revealCloudflareTarget } from "./notificationTargetEnvelope";
 import { sessionHash } from "./cloudflarePrivate";
 import { getCloudflareRegistrySection } from "./cloudflareRegistry";
 
@@ -116,6 +117,7 @@ describe("isolated catalog and scan database bindings", () => {
       .run("team", "Example", "example", "owner", now);
     db.prepare("INSERT INTO app_team_state VALUES(?,?,?)").run("team", state, now);
     runtime.env.NOTIFICATION_CRON_SECRET = "fixture-cron-secret";
+    runtime.env.MONITORING_ENCRYPTION_KEY = "fixture-notification-key";
     const result = await reconcile(new Request("https://example.test/api/cron/reconcile-monitoring", {
       method: "POST",
       headers: { Authorization: "Bearer fixture-cron-secret" },
@@ -130,9 +132,11 @@ describe("isolated catalog and scan database bindings", () => {
         watchlist: [{ baseline_version: "1.0.0", last_observed_version: "3.0.0" }],
         release_events: [{ extension_id: extension, registry: "vs-marketplace", target_version: "3.0.0", state: "release_detected" }],
       });
-    const deliveries = db.prepare("SELECT status,payload_json FROM app_notification_deliveries WHERE team_id='team'").all();
+    const deliveries = db.prepare("SELECT status,payload_json,target FROM app_notification_deliveries WHERE team_id='team'").all();
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0].status).toBe("pending");
+    expect(String(deliveries[0].target)).not.toContain("https://example.test/webhook");
+    expect(revealCloudflareTarget(String(deliveries[0].target), "fixture-notification-key")).toBe("https://example.test/webhook");
     expect(JSON.parse(String(deliveries[0].payload_json))).toMatchObject({
       extension_id: extension, registry: "vs-marketplace", baseline_version: "1.0.0", target_version: "3.0.0",
     });
