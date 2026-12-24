@@ -268,6 +268,7 @@ function reportLinkParity(previous,legacy,inventory){
       }
     }
   }
+  counts.valid=counts.valid&&counts.invalid_notice_links===0&&counts.invalid_quality_case_links===0&&counts.invalid_review_pointers===0;
   return counts;
 }
 
