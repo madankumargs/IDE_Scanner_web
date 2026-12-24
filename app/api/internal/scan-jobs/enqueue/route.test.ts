@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const from = vi.fn();
+const d1 = vi.hoisted(() => ({ available: vi.fn(), enqueue: vi.fn() }));
+vi.mock("@/lib/cloudflareDeepScan", () => ({ cloudflarePrivateAvailable: d1.available, enqueueCloudflareCanonicalJobs: d1.enqueue }));
 vi.mock("@/lib/supabase", () => ({ serviceDb: () => ({ from }) }));
 import { POST } from "./route";
 
@@ -17,6 +19,17 @@ describe("canonical scan enqueue endpoint", () => {
   beforeEach(() => {
     process.env.SCAN_RUNNER_SECRET = "runner-secret";
     from.mockReset();
+    d1.available.mockReturnValue(false);
+    d1.enqueue.mockReset();
+  });
+
+  it("refuses to advertise a queued job when D1 has no storage headroom", async () => {
+    d1.available.mockReturnValue(true);
+    d1.enqueue.mockRejectedValue(new Error("D1_ERROR: Exceeded maximum DB size; private detail"));
+    const response = await POST(request("runner-secret", [{ extension_id: "publisher.extension", version: "1.0.0", scan_purpose: "public_intelligence", scanner_build: scannerBuild }]));
+    expect(response.status).toBe(507);
+    expect(await response.json()).toMatchObject({ code: "scan_storage_capacity_exceeded" });
+    expect(from).not.toHaveBeenCalled();
   });
 
   it("rejects invalid runner credentials before touching the database", async () => {

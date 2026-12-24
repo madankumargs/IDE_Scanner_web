@@ -78,6 +78,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 26e873c5d55e5e386df482c9dbe8bcd7
+          # This account is verified Workers Free. Documented limit is 500 MB
+          # (decimal bytes); operators can explicitly configure another budget
+          # when changing storage tiers. Never infer a paid plan automatically.
+          D1_SCAN_CAPACITY_BYTES: ${{ vars.D1_SCAN_CAPACITY_BYTES || '500000000' }}
         run: |
           source scripts/lib/cloudflare-d1-errors.sh
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
@@ -105,8 +109,28 @@ jobs:
             # Never forward Wrangler's status as our internal quota sentinel.
             return 1
           }
-          echo "available=true" >> "$GITHUB_OUTPUT"
           database=abscissa-scan-data
+          capacity="${D1_SCAN_CAPACITY_BYTES:-500000000}"
+          if ! [[ "$capacity" =~ ^[1-9][0-9]{0,12}$ ]]; then
+            echo "::error::Invalid D1 scan capacity budget." >&2
+            exit 1
+          fi
+          # Wrangler reports database_size in bytes in JSON (file_size on the
+          # D1 metadata API). No read/write query or capacity canary is needed.
+          # https://developers.cloudflare.com/workers/wrangler/commands/d1/
+          if info=$(npx --yes wrangler@4.136.1 d1 info "$database" --json 2>/dev/null) &&
+             bytes=$(node -e 'try { const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const n=d.database_size ?? d.file_size; if (!Number.isSafeInteger(n) || n < 0) process.exit(1); process.stdout.write(String(n)); } catch { process.exit(1); }' <<< "$info"); then
+            echo "D1 capacity: $database $bytes / $capacity bytes."
+            if (( bytes >= capacity )); then
+              echo "available=false" >> "$GITHUB_OUTPUT"
+              echo "reason=storage_capacity" >> "$GITHUB_OUTPUT"
+              echo "::error::D1 scan storage reached its configured capacity; migration and scanner dispatch intentionally blocked pending operator remediation." >&2
+              exit 1
+            fi
+          else
+            echo "::warning::D1 size metadata unavailable; retaining the migration error gate."
+          fi
+          echo "available=true" >> "$GITHUB_OUTPUT"
           if apply_migrations "$database"; then
             status=0
           else

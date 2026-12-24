@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { validRunnerSecret } from "@/lib/internalRunnerAuth";
 import { serviceDb } from "@/lib/supabase";
 import { benchmarkRows } from "@/lib/websiteBenchmarkRows";
+import { classifyD1ScanQueueError, scanQueueFailureResponse } from "@/lib/d1ScanQueueError";
 import { cloudflarePrivateAvailable, enqueueCloudflareCanonicalJobs } from "@/lib/cloudflareDeepScan";
 
 export const runtime = "nodejs";
@@ -42,7 +43,10 @@ export async function POST(request: Request) {
       const queued = await enqueueCloudflareCanonicalJobs(normalized);
       return NextResponse.json({ jobs: queued });
     } catch (error) {
-      return NextResponse.json({ error: error instanceof Error ? error.message : "Canonical scan jobs could not be queued." }, { status: 503 });
+      const failure = classifyD1ScanQueueError(error);
+      console.error("Cloudflare scan enqueue failed: " + failure);
+      const response = scanQueueFailureResponse(failure);
+      return NextResponse.json(response.body, { status: response.status, headers: response.headers });
     }
   }
 

@@ -13,8 +13,8 @@ const migration = workflow.slice(workflow.indexOf(start), workflow.indexOf(end))
   .map((line) => line.slice(10))
   .join("\n");
 
-function runMigration(output, exitCode = 1) {
-  const mock = 'npx() { printf "migration args: %s\\n" "$*" >&2; printf "%s\\n" "$MOCK_D1_ERROR" >&2; return "$MOCK_D1_EXIT_CODE"; }';
+function runMigration(output, exitCode = 1, info = '{"database_size":123}', infoExitCode = 0, capacity = "500000000") {
+  const mock = 'npx() { if [[ "$*" == *" d1 info "* ]]; then printf "%s\\n" "$MOCK_D1_INFO"; return "$MOCK_D1_INFO_EXIT_CODE"; fi; printf "migration args: %s\\n" "$*" >&2; printf "%s\\n" "$MOCK_D1_ERROR" >&2; return "$MOCK_D1_EXIT_CODE"; }';
   const dir = mkdtempSync(join(tmpdir(), "d1-recovery-test-"));
   const githubOutput = join(dir, "github-output");
   try {
@@ -22,7 +22,7 @@ function runMigration(output, exitCode = 1) {
     const result = runBash(["-e", "-o", "pipefail", "-c", mock + "\n" + migration], {
       cwd: new URL("../", import.meta.url),
       encoding: "utf8",
-      env: { ...process.env, CLOUDFLARE_API_TOKEN: "unused-test-token", GITHUB_OUTPUT: githubOutput, MOCK_D1_ERROR: output, MOCK_D1_EXIT_CODE: String(exitCode) },
+      env: { ...process.env, CLOUDFLARE_API_TOKEN: "unused-test-token", GITHUB_OUTPUT: githubOutput, MOCK_D1_ERROR: output, MOCK_D1_EXIT_CODE: String(exitCode), MOCK_D1_INFO: info, MOCK_D1_INFO_EXIT_CODE: String(infoExitCode), D1_SCAN_CAPACITY_BYTES: capacity },
     });
     return { ...result, githubOutput: readFileSync(githubOutput, "utf8") };
   } finally {
@@ -38,6 +38,45 @@ describe("D1 migration failure in publication recovery", { timeout: 30_000 }, ()
       "migration args: --yes wrangler@4.136.1 d1 migrations apply abscissa-scan-data --remote",
     ]);
     expect(result.githubOutput).toContain("available=true");
+  });
+
+  it("blocks known byte capacity before migration or scanner dispatch", () => {
+    const result = runMigration("", 0, '{"database_size":500000000}');
+    expect(result.status).toBe(1);
+    expect(result.githubOutput).toContain("available=false");
+    expect(result.githubOutput).toContain("reason=storage_capacity");
+    expect(result.stderr).toContain("intentionally blocked");
+    expect(result.stdout).not.toContain("migration args:");
+  });
+
+  it("accepts a valid explicit budget and the D1 API file_size format", () => {
+    const result = runMigration("", 0, '{"file_size":500200000}', 0, "1000000000");
+    expect(result.status).toBe(0);
+    expect(result.githubOutput).toContain("available=true");
+    expect(result.stdout).toContain("migration args:");
+  });
+
+  it.each(['{"database_size":"500 MB"}', '{"database_size":-1}', "malformed metadata", "{}"])(
+    "does not trust malformed size metadata and keeps the migration failure gate (%s)", info => {
+      const result = runMigration("Exceeded maximum DB size [code: 7500]", 1, info);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("size metadata unavailable");
+      expect(result.stderr).toContain("D1 storage capacity exceeded");
+    }
+  );
+
+  it("retains the migration gate when metadata is unavailable", () => {
+    const result = runMigration("", 0, "", 1);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("size metadata unavailable");
+    expect(result.stdout).toContain("migration args:");
+  });
+
+  it("rejects an invalid capacity budget rather than silently dispatching", () => {
+    const result = runMigration("", 0, '{"database_size":100}', 0, "not-a-number");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Invalid D1 scan capacity budget");
+    expect(result.stdout).not.toContain("migration args:");
   });
 
   it("fails visibly when D1 cannot create the index due to database capacity", () => {
