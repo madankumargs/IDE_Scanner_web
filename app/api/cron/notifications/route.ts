@@ -55,11 +55,11 @@ export async function POST(request: Request) {
       const db = privateDb();
       const now = nowIso();
       const encryptionKey = runtimeEnv("MONITORING_ENCRYPTION_KEY");
-      if (!encryptionKey) return NextResponse.json({ error: "Outbound notification encryption is not configured." }, { status: 503 });
+      if (!encryptionKey.trim()) return NextResponse.json({ error: "Outbound notification encryption is not configured." }, { status: 503 });
       const digest = await queueCloudflareTeamDigests(db, now, encryptionKey);
       const delivery = await deliverCloudflareNotifications(db, now, (kind, target, payload) =>
         cloudflareNotificationRequest(cloudflareNotificationProvider(kind, target, payload), target, payload), encryptionKey);
-      return NextResponse.json({ ...delivery, skipped: 0, queued_digests: digest.queued, storage: "cloudflare_d1" });
+      return NextResponse.json({ ...delivery, skipped: 0, queued_digests: digest.queued, deferred_digest_targets: digest.deferred_invalid_targets, storage: "cloudflare_d1" });
     } catch (error) {
       if (isD1DailyReadLimitError(error)) {
         const retryAfter = secondsUntilUtcReset();
