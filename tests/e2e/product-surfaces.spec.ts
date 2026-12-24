@@ -161,7 +161,9 @@ test("release comparison discloses when no analyzed baseline exists", async ({ p
 
 test("signed-out published release APIs compare both exact versions and export original evidence", async ({ request }) => {
   const base = "/api/extensions/e2e.compare-fixture";
-  const from = await request.get(base + "/versions/1.0.0/scans/e2e-published-v1");
+  // CI occasionally loses this first localhost transport connection before HTTP.
+  // Retry one ECONNRESET only; Playwright never retries an HTTP error here.
+  const from = await request.get(base + "/versions/1.0.0/scans/e2e-published-v1", { maxRetries: 1 });
   expect(from.ok()).toBe(true);
   expect((await from.json()).scan.id).toBe("e2e-published-v1");
   const comparison = await request.get(base + "/compare?from=1.0.0&to=2.0.0&fromScanId=e2e-published-v1&toScanId=e2e-published-v2");
