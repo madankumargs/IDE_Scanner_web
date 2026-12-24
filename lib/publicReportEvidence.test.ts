@@ -131,3 +131,22 @@ it.each([
   const projected = { ...s, provider_coverage: undefined, artifact_inventory: undefined, analysis_coverage: compactPublicCoverage(s) };
   expect(reportVerdict(projected, id, version, extension.registry).decision).toBe("incomplete");
 });
+
+it("does not downgrade an explicitly nonempty, data-only theme with zero executable candidates", () => {
+  const s = scan("allow", {
+    executable_candidates: [], analyzed_executable_files: [], discovered_files: 8,
+    declared_entrypoints: [], missing_entrypoints: [],
+  });
+  expect(reportVerdict(s, id, version, extension.registry, 8)).toMatchObject({ decision: "allow", complete: true });
+  const compact = buildAsset(s).product.scans[0].scan;
+  expect(reportVerdict(compact, id, version, extension.registry)).toMatchObject({ decision: "allow", complete: true });
+  for (const contradict of [
+    { executable_candidates: undefined }, { executable_candidates: ["index.js"] },
+    { discovered_files: 0 }, { declared_entrypoints: ["index.js"] }, { missing_entrypoints: ["index.js"] },
+  ]) {
+    const invalid = { ...s, analysis_coverage: { ...s.analysis_coverage, ...contradict } };
+    expect(reportVerdict(invalid, id, version, extension.registry).decision).toBe("incomplete");
+    const compactInvalid = { ...invalid, analysis_coverage: compactPublicCoverage(invalid) };
+    expect(reportVerdict(compactInvalid, id, version, extension.registry).decision).toBe("incomplete");
+  }
+});
