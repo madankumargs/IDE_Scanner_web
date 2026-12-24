@@ -254,6 +254,7 @@ function buildVersion(item, extension, isLatest) {
 function normalizeInventory(item, extension) {
   const scan = item.scan;
   const assessment = object(scan.capability_assessment);
+  const analysisCoverage = compactPublicCoverage(scan);
   return {
     scan_id: String(scan.id),
     extension_id: item.extensionId,
@@ -272,7 +273,8 @@ function normalizeInventory(item, extension) {
     expected_profile_id: String(assessment.profile_id || ""),
     capability_assessment: assessment,
     scanned_at: String(scan.scanned_at || ""),
-    required_providers_complete: compactPublicCoverage(scan).required_providers_complete,
+    analysis_coverage: analysisCoverage,
+    required_providers_complete: analysisCoverage.required_providers_complete,
     coverage_percent: Number(scan.coverage_percent || 0),
     decision_reason: String(scan.decision_reason || "Open the exact artifact evidence."),
     risk_score: Number(scan.risk_score || 0),
