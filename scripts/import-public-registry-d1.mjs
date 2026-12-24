@@ -54,6 +54,7 @@ export function validateRegistrySnapshot(snapshot) {
   return snapshot;
 }
 
+/** @param {{ generatedAt?: string, createdAt?: string, publicationId?: string }} [options] */
 export function buildRegistryImportSql(snapshot, {
   generatedAt = String(snapshot.generated_at || new Date().toISOString()),
   createdAt = new Date().toISOString(),
