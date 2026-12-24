@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { realpathSync, statSync } from "node:fs";
+import { realpathSync, statSync, readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
@@ -99,9 +99,12 @@ function tableInventory(db) {
       // SQLite's autoindex identifiers are implementation names; compare the
       // constrained columns and partial-index predicate, not those names.
       const quotedIndex='"'+String(i.name).replaceAll('"','""')+'"';
-      const cols=db.prepare(`PRAGMA index_info(${quotedIndex})`).all().map(c=>c.name);
-      const definition=Number(i.partial)===1 ? db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name=?").get(i.name)?.sql || "" : "";
-      return JSON.stringify({cols,partial:Number(i.partial),predicate:definition.split(/\bWHERE\b/i).slice(1).join("WHERE").replace(/\s+/g," ").trim()});
+      const cols=db.prepare(`PRAGMA index_xinfo(${quotedIndex})`).all()
+        .filter(c=>Number(c.key)===1).map(c=>({name:c.name,cid:Number(c.cid),descending:Number(c.desc),collation:c.coll}));
+      const definition=db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name=?").get(i.name)?.sql || "";
+      // Explicit expression/collation/order constraints are not interchangeable
+      // just because PRAGMA index_info lists the same column names.
+      return JSON.stringify({cols,partial:Number(i.partial),definition:normalizeDefinition(definition)});
     }).sort();
     const rows=Number(db.prepare(`SELECT COUNT(*) AS count FROM ${quoted}`).get().count);
     result.set(table,{columns,foreignKeys,uniqueIndexes,rows,definition:normalizeDefinition(sql)});
@@ -135,6 +138,15 @@ function schemaMismatch(source,target) {
     if(missing||changed||mandatoryNew||missingFK||missingUnique||newFK||newUnique||definitionChanged)mismatches.push({table,kind:"table_contract",missing_columns:missing,changed_column_contracts:changed,new_required_columns:mandatoryNew,missing_foreign_keys:missingFK,missing_unique_indexes:missingUnique,new_foreign_keys:newFK,new_unique_indexes:newUnique,table_definition_changed:definitionChanged});
   }
   return mismatches;
+}
+function ordinarySchemaBaseline(){
+  // Trusted checked-in schema only; no source data and no target writes.
+  const db=new DatabaseSync(":memory:");
+  try{
+    const root=new URL("../d1/migrations/",import.meta.url);
+    for(const file of readdirSync(root).filter(name=>name.endsWith(".sql")).sort())db.exec(readFileSync(new URL(file,root),"utf8"));
+    return tableInventory(db);
+  }finally{db.close()}
 }
 function overlaps(previous,legacy,table,identityColumns){
   const columns=identityColumns.join(",");
@@ -286,7 +298,8 @@ function keyUsageParity(db,inventory){
   return {valid:orphaned===0,total:Number(row.total),orphaned};
 }
 
-export function planFreshScanGeneration(previous,legacy,fresh){
+export function planFreshScanGeneration(previous,legacy,fresh,{schemaMode="full"}={}){
+  if(schemaMode!=="full"&&schemaMode!=="core_fixture")throw new Error("Unsupported preflight schema mode.");
   const readOnlyChecks={previous:Number(previous.prepare("PRAGMA query_only").get().query_only)===1,legacy:Number(legacy.prepare("PRAGMA query_only").get().query_only)===1,fresh:Number(fresh.prepare("PRAGMA query_only").get().query_only)===1};
   if(!Object.values(readOnlyChecks).every(Boolean))throw new Error("Preflight requires query-only snapshot connections.");
   const prev=tableInventory(previous),old=tableInventory(legacy),target=tableInventory(fresh);
@@ -294,6 +307,11 @@ export function planFreshScanGeneration(previous,legacy,fresh){
   const inventory=[...allNames].sort().map(table=>({table,classification:classification(table),previous_rows:prev.get(table)?.rows??null,legacy_rows:old.get(table)?.rows??null,fresh_rows:target.get(table)?.rows??null}));
   const unknown=inventory.filter(row=>row.classification==="operator_classification_required");
   const mismatches=schemaMismatch(prev,target);
+  const baseline=schemaMode==="full"?ordinarySchemaBaseline():null;
+  const fullSchemaMismatches=baseline?[
+    ...schemaMismatch(baseline,prev).map(row=>({...row,source:"previous"})),
+    ...schemaMismatch(baseline,target).map(row=>({...row,source:"fresh"})),
+  ]:[];
   const missing={previous:required.filter(t=>!prev.has(t)),legacy:required.filter(t=>!old.has(t)),fresh:required.filter(t=>!target.has(t))};
   const readyTables=Object.values(missing).every(list=>list.length===0);
   const neededColumns={
@@ -325,6 +343,7 @@ export function planFreshScanGeneration(previous,legacy,fresh){
   if(unknown.length)blockers.push("Unknown metadata table classifications require operator review.");
   if(operatorReviews.length)blockers.push("Sensitive credentials, archive routing, admin/retention or external-action state require explicit operator disposition.");
   if(mismatches.length||!contractsReady)blockers.push("Missing or mismatched source/fresh schema contracts.");
+  if(fullSchemaMismatches.length)blockers.push("Current and fresh snapshots must independently contain the full checked-in ordinary schema; matching incomplete subsets are not sufficient.");
   if(Object.values(fkViolations).some(n=>n===null||n>0))blockers.push("Foreign key parity violations or unavailable checks require resolution.");
   if(scans?.total||jobs?.total)blockers.push("Overlapping report/job IDs require explicit collision reconciliation; matching metadata alone is not proof of equal report or ACL.");
   if(subscribers?.unresolved_legacy_subscribers||subscribers?.ambiguous_legacy_subscribers)blockers.push("Unresolved historical subscriber identities require explicit review, never email matching.");
@@ -339,7 +358,9 @@ export function planFreshScanGeneration(previous,legacy,fresh){
   if(nonempty.length)blockers.push("Fresh target is not empty; refuse automatic overwrite or duplicate copy.");
   if(!rollback.valid)blockers.push("Current active release and exact members are not a verified rollback pointer.");
   return {
-    status:blockers.length?"BLOCKED":"READY_FOR_OPERATOR_REVIEW",activation_authorized:false,read_only_snapshot_checks:readOnlyChecks,
+    status:blockers.length?"BLOCKED":schemaMode==="core_fixture"?"CORE_FIXTURE_ONLY":"READY_FOR_OPERATOR_REVIEW",activation_authorized:false,read_only_snapshot_checks:readOnlyChecks,
+    schema_scope:schemaMode==="full"?"full_ordinary_schema":"core_fixture_only",full_schema_verified:Boolean(baseline&&!fullSchemaMismatches.length),
+    full_schema_expected_tables:baseline?.size??null,full_schema_mismatches:fullSchemaMismatches,
     table_counts:inventory,unknown_table_count:unknown.length,operator_review_tables:operatorReviews,schema_mismatches:mismatches,missing_required_tables:missing,missing_identity_contracts:missingContracts,
     foreign_key_violation_counts:fkViolations,collision_counts:{reports:scans,jobs},subscriber_mapping_counts:subscribers,guest_acl_counts:guest,
     queue_counts:queue,batch_queue_counts:batches,report_link_counts:reportLinks,key_usage_link_counts:keyUsage,fresh_schema_seeds:seeds,fresh_nonempty_tables:nonempty,rollback_pointer_fingerprints:{...rollback,previous_schema_sha256:schemaFingerprint(prev),legacy_schema_sha256:schemaFingerprint(old),fresh_schema_sha256:schemaFingerprint(target)},
