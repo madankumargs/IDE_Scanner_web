@@ -226,3 +226,17 @@ it("nonempty workspace JSON requires review even without relational notification
     for(const secret of ["fixture-secret-webhook","fixture-secret-invitation","scheduledDigest"])expect(output).not.toContain(secret);
   });
 });
+
+it("private badge grants and orphaned usage history need explicit retention/visibility disposition",()=>{
+  rehearsal((current,archive,target)=>{
+    current.prepare("INSERT INTO app_teams(id,name,slug,created_by,created_at) VALUES('fixture-badge-team','fixture','fixture-badges','fixture-current-user',?)").run(ts);
+    current.prepare("INSERT INTO app_team_badges(id,team_id,extension_id,badge_key,display_name,version,scan_id,scan_job_id,artifact_sha256,public_token,visibility,status,created_by,created_at,updated_at) VALUES('fixture-badge','fixture-badge-team','fixture.current','fixture-badge-key','fixture','1.0.0','fixture-current-scan','fixture-current-job',?,'fixture-hidden-badge-token','private','ready','fixture-current-user',?,?)").run(digest,ts,ts);
+    current.prepare("INSERT INTO app_api_key_usage(key_id,day,requests) VALUES('fixture-retired-key','2026-12-01',1)").run();
+    const plan=fullPlan(current,archive,target);
+    expect(plan.status).toBe("BLOCKED");
+    expect(plan.operator_review_tables).toContainEqual(expect.objectContaining({table:"app_team_badges",previous_rows:1}));
+    expect(plan.key_usage_link_counts.previous).toEqual({valid:false,total:1,orphaned:1});
+    expect(plan.blockers.join(" ")).toMatch(/unresolved key associations/);
+    expect(JSON.stringify(plan)).not.toMatch(/fixture-hidden-badge-token|fixture-retired-key/);
+  });
+});
