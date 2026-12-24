@@ -1,4 +1,5 @@
 import { chunkedCloudflareScanIds, hydrateCloudflareReportObjects, mergeChunkedCloudflareReports } from "./cloudflare-report-storage.mjs";
+import { isScanArchivePointer } from "./scan-archive-pointer-v1.mjs";
 
 // Dense metadata/object-pointer pages are cheap. Legacy chunk bodies may be
 // much larger, so fetch those in smaller groups and yield decoded rows one
@@ -6,7 +7,7 @@ import { chunkedCloudflareScanIds, hydrateCloudflareReportObjects, mergeChunkedC
 export const REPORT_METADATA_PAGE = 100;
 export const REPORT_CHUNK_GROUP = 8;
 
-export async function* hydrateReportRows(rows, fetchChunks, objectBucket) {
+export async function* hydrateReportRows(rows, fetchChunks, objectBucket, archiveReader) {
   if (!Array.isArray(rows) || rows.length > REPORT_METADATA_PAGE) throw new Error("Report metadata page is out of bounds.");
   const idsInPage = new Set();
   for (const row of rows) {
@@ -26,7 +27,10 @@ export async function* hydrateReportRows(rows, fetchChunks, objectBucket) {
       chunksByScan.set(key, entries);
     }
     for (const row of window) {
-      const hydrated = await hydrateCloudflareReportObjects([row], objectBucket);
+      const selected = isScanArchivePointer(row.report_json)
+        ? archiveReader ? await archiveReader(row) : { ...row, report_json: "" }
+        : row;
+      const hydrated = await hydrateCloudflareReportObjects([selected], objectBucket);
       const merged = mergeChunkedCloudflareReports(hydrated, chunksByScan.get(String(row.scan_id || "")) || []);
       yield merged[0];
     }
@@ -49,7 +53,7 @@ export function compareCursorTuples(left, right) {
   return 0;
 }
 
-export async function* pageReportRows(fetchPage, cursorFor, fetchChunks, objectBucket, compareCursor) {
+export async function* pageReportRows(fetchPage, cursorFor, fetchChunks, objectBucket, compareCursor, archiveReader) {
   if (typeof compareCursor !== "function") throw new Error("Report paging requires a cursor ordering contract.");
   let cursor = null;
   const seen = new Set();
@@ -67,7 +71,7 @@ export async function* pageReportRows(fetchPage, cursorFor, fetchChunks, objectB
       seen.add(id);
       next = current;
     }
-    for await (const row of hydrateReportRows(page, fetchChunks, objectBucket)) yield row;
+    for await (const row of hydrateReportRows(page, fetchChunks, objectBucket, archiveReader)) yield row;
     if (page.length < REPORT_METADATA_PAGE) return;
     cursor = next;
   }
