@@ -53,7 +53,7 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
     return `/registry${params.toString() ? `?${params.toString()}` : ""}`;
   };
   return <main className={styles.page} data-registry data-ui-controls>
-    <section className="gr:grid gr:lg:grid-cols-[4fr_5fr] gr:gap-8 gr:lg:gap-16 gr:items-center">
+    <section className={styles.registryHeader}>
       <div className={styles.heroCopy}>
         <span className={styles.eyebrow}>Extension registry</span>
         <h1>Find an extension security report.</h1>
@@ -66,8 +66,7 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
           <span>Popular</span>
           {popular.map(name => <Link key={name} href={`/registry?q=${encodeURIComponent(name)}`}>{name}</Link>)}
         </div>
-        <p className="gr:pt-4 gr:text-subtle gr:text-sm">Check the publisher when names are similar.</p>
-        <Link href="/registry/removed">VS Marketplace removal history <ArrowRight size={16}/></Link>
+        <div className={styles.searchNote}><p>Check the publisher when names are similar.</p><Link href="/registry/removed">VS Marketplace removal history <ArrowRight size={14}/></Link></div>
       </div>
     </section>
 
