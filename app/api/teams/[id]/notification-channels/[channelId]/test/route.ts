@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { revealCloudflareTarget } from "@/lib/notificationTargetEnvelope";
+import { runtimeEnv } from "@/lib/runtimeEnv";
 import { authenticated } from "@/lib/auth";
 import { requireTeamRole } from "@/lib/teams";
 import { serviceDb } from "@/lib/supabase";
@@ -25,13 +27,13 @@ export async function POST(request: Request, context: Context) {
       if (!channel) return NextResponse.json({ error: "Notification channel not found." }, { status: 404 });
       if (channel.enabled === false) return NextResponse.json({ error: "Enable this channel before sending a test." }, { status: 409 });
       try {
-        const result = await deliverTeamChannelTestTarget({ kind: String(channel.kind || ""), target: String(channel.target || "") });
+        const result = await deliverTeamChannelTestTarget({ kind: String(channel.kind || ""), target: revealCloudflareTarget(String(channel.target || ""), runtimeEnv("MONITORING_ENCRYPTION_KEY")) });
         channel.last_validated_at = result.delivered_at;
         channel.last_error = null;
         await saveState(id, state);
         return NextResponse.json({ ok: true, provider: result.provider, delivered_at: result.delivered_at });
-      } catch (cause) {
-        const message = cause instanceof Error ? cause.message : "The notification test could not be completed.";
+      } catch {
+        const message = "The notification test failed or target is unavailable.";
         channel.last_error = message;
         await saveState(id, state);
         return NextResponse.json({ error: message }, { status: 502 });
