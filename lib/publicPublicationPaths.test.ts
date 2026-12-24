@@ -134,7 +134,8 @@ describe("public publication boundaries", () => {
       { id: "published", extension_id: "p.ext", version: "1", decision: "allow", canonical_report: "secret", required_providers_complete: true, analysis_coverage: { analyzed_executable_files: ["private-path"] } },
     ]);
     const summary = await getPublicVersionSummary("p.ext", "1");
-    expect(summary?.scan).toMatchObject({ id: "published", decision: "allow", analysis_coverage: { required_providers_complete: true } });
+    expect(summary?.scan).toMatchObject({ id: "published", decision: "allow" });
+    expect(summary?.scan).not.toHaveProperty("analysis_coverage");
     expect(JSON.stringify(summary)).not.toContain("private-path");
     expect(JSON.stringify(summary)).not.toContain("secret");
     expect(harness.product).not.toHaveBeenCalled();
@@ -142,6 +143,19 @@ describe("public publication boundaries", () => {
     expect(harness.calls.some(c => c.table === "scan_job_results")).toBe(false);
     expect(harness.calls.find(c => c.table === "scans" && c.method === "select")?.args[0]).not.toMatch(/\*|canonical_report|artifact_inventory/);
   });
+  it("keeps compact attested contradiction evidence without disclosing raw paths", async () => {
+    harness.catalog.mockReset().mockResolvedValueOnce({ id: "p.ext", latest_version: "1", registry: "vs-marketplace" });
+    harness.publicDb.mockReturnValue(null);
+    harness.snapshot.mockResolvedValueOnce({ inventory: { publication: attestedRelease, items: [{
+      ...mirroredHistory, extension_id: "p.ext", version: "1", required_providers_complete: true,
+      analysis_coverage: { required_providers_complete: false, executable_file_coverage_percent: -1, discovered_files: 0, analyzed_executable_files: ["private-path"] },
+    }] } });
+    const summary = await getPublicVersionSummary("p.ext", "1");
+    expect(summary?.scan).toMatchObject({ analysis_coverage: { required_providers_complete: false, executable_file_coverage_percent: -1, discovered_files: 0 } });
+    expect(JSON.stringify(summary)).not.toContain("private-path");
+    harness.snapshot.mockReset().mockResolvedValue(null);
+  });
+
   it("does not expose live history when the active release is unattested", async () => {
     harness.snapshot.mockReset().mockResolvedValue({ history: [mirroredHistory] });
     configureDatabase(null, [], [{ id: "unpublished-1" }]);

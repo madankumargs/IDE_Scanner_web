@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { parseReportObjectMarker, REPORT_OBJECT_FORMAT, readReportObject } from "./cloudflare-report-object-storage.mjs";
 
 /** Rehydrate D1 report rows whose JSON body was split into ordered chunks. */
 export function mergeChunkedCloudflareReports(rows, chunks) {
@@ -12,6 +13,9 @@ export function mergeChunkedCloudflareReports(rows, chunks) {
   }
 
   return rows.map((row) => {
+    // Rows with object pointers must be hydrated explicitly using a private
+    // bucket, never interpreted as complete report JSON by existing tooling.
+    if (isReportObjectMarker(row?.report_json)) return { ...row, report_json: "" };
     const marker = chunkMarker(row?.report_json);
     if (!marker) return row;
     const scanId = String(row?.scan_id || "");
@@ -42,4 +46,21 @@ function chunkMarker(value) {
   } catch {
     return null;
   }
+}
+
+/** Hydrate pointer rows before invoking the existing chunk/inline reader. */
+export async function hydrateCloudflareReportObjects(rows, bucket) {
+  const hydrated = [];
+  for (const row of rows) {
+    if (!isReportObjectMarker(row?.report_json)) { hydrated.push(row); continue; }
+    const marker = parseReportObjectMarker(row.report_json);
+    const report = marker && row.scan_id && bucket ? await readReportObject(bucket, marker) : null;
+    hydrated.push({ ...row, report_json: report ?? "" });
+  }
+  return hydrated;
+}
+
+function isReportObjectMarker(value) {
+  try { return JSON.parse(String(value || ""))?.format === REPORT_OBJECT_FORMAT; }
+  catch { return false; }
 }

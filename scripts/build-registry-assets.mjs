@@ -1,3 +1,4 @@
+import { compactPublicCoverage } from "../lib/publicReportEvidence.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -30,7 +31,8 @@ export function buildRegistryAssets(snapshot, output) {
     // These lists are for the full report and downloads. Summary pages only need decision and access data.
     const summary=wrap({...product,scans:product.scans.map(({version,scan})=>{
       const fields={...scan};
-      for(const name of ["artifact_inventory","analysis_coverage","evidence","manifest","baseline_diff","dependencies"]) delete fields[name];
+      for(const name of ["artifact_inventory","analysis_coverage","provider_coverage","evidence","manifest","baseline_diff","dependencies"]) delete fields[name];
+      fields.analysis_coverage = compactPublicCoverage(scan);
       return {version,scan:fields,findings:[],files:[],dependencies:[]};
     })});
     largest=Math.max(largest,Buffer.byteLength(JSON.stringify(summary)));

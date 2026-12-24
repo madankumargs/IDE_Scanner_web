@@ -15,14 +15,16 @@ export default function ReleaseIdentity({
   id,
   version,
   label,
+  sourceLabel,
 }: {
   extension: Identity;
   id: string;
   version: string;
   label: string;
+  sourceLabel?: string;
 }) {
   const name = extension.display_name || id;
-  const source = extension.registry === "openvsx" ? "Open VSX" : "VS Marketplace";
+  const source = sourceLabel ?? (extension.registry === "openvsx" ? "Open VSX" : "VS Marketplace");
   return (
     <div className={ui.identity}>
       <ExtensionIcon

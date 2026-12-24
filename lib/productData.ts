@@ -162,7 +162,9 @@ async function fetchPublicInventory(limit = 240, offset = 0, retry = false, exte
         decision: normalizeDecision(row.decision), public_outcome: String(row.public_outcome || legacyPublicOutcome(row)), decision_basis: String(row.decision_basis || "legacy_scanner_result"),
         evidence_confidence: String(row.evidence_confidence || "none"), provenance_tier: String(row.provenance_tier || "unknown"), expected_profile_id: String(row.expected_profile_id || ""), capability_assessment: assessment,
         scanned_at: String(row.scanned_at), coverage_percent: Number(row.coverage_percent || 0), decision_reason: String(row.decision_reason || "Open the exact artifact evidence."),
-        ...(typeof row.required_providers_complete === "boolean" ? { required_providers_complete: row.required_providers_complete } : {}),
+        // Raw legacy SQL contains only the marker, not contradictions in provider/file evidence.
+        // Preserve negative evidence; do not promote an unverified positive marker to a compact approval.
+        ...(row.required_providers_complete === false ? { required_providers_complete: false } : {}),
         risk_score: Number(row.risk_score || 0), malware_score: Number(row.malware_score || 0), scanner_build: String(row.scanner_build || "unknown"), ruleset_version: String(row.ruleset_version || "unknown"), score_schema_version: String(row.score_schema_version || "1"),
       };
     });
@@ -543,7 +545,12 @@ async function getVersionScanProductWithoutNotice(id: string, version: string, s
       // 404. The scan ID must match the public product before this fallback
       // can expose anything.
       const storedReport = await getCloudflareScanProduct(id, version, scanId, false).catch(() => null);
-      if (storedReport) return storedReport;
+      const storedIdentity = objectValue(storedReport?.scan);
+      const snapshotDigest = String(scan.scan.artifact_sha256 || "");
+      if (storedReport && /^[a-f0-9]{64}$/i.test(snapshotDigest) &&
+        storedIdentity.id === scanId && storedIdentity.version === version &&
+        String(storedIdentity.extension_id || "").toLowerCase() === id.toLowerCase() &&
+        storedIdentity.artifact_sha256 === snapshotDigest) return storedReport;
       return {
         version: cloudflareProduct.versions?.find((item) => String(item.version || "") === version) || { extension_id: id, version },
         scan: scan.scan,
@@ -607,7 +614,15 @@ async function loadVersionScan(db: SupabaseClient, id: string, version: string, 
   if (!scan.data) return null;
   const available = new Map((previews.data || []).map((item) => [String(item.path), item]));
   const fileRows = (files.data || []).map((item) => ({ ...item, preview_available: available.has(String(item.path)), preview: available.get(String(item.path)) || null }));
-  return { version: versionRow, scan: scan.data, findings: findings.data || [], files: fileRows, dependencies: dependencies.data || [] };
+  // Older SQL records used 0 for both missing and measured scores.
+  const row = objectValue(scan.data);
+  const recorded = objectValue(objectValue(row.analysis_coverage).recorded_scores);
+  const result = options.compact ? scan.data : {
+    ...row,
+    risk_score: "risk_score" in recorded ? recorded.risk_score : row.risk_score === 0 ? null : row.risk_score,
+    malware_score: "malware_score" in recorded ? recorded.malware_score : row.malware_score === 0 ? null : row.malware_score,
+  };
+  return { version: versionRow, scan: result, findings: findings.data || [], files: fileRows, dependencies: dependencies.data || [] };
 }
 
 async function mirroredExtensionProduct(id: string): Promise<{ extension: CatalogExtension; versions: Array<Record<string, unknown>>; scan: Record<string, unknown> | null } | null> {

@@ -57,6 +57,7 @@ export default function DossierNavigation<T extends string>({
                 aria-current={active === item.id ? "location" : undefined}
                 title={item.label}
                 onClick={(event) => {
+                  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
                   onSelect(item.id);
                 }}

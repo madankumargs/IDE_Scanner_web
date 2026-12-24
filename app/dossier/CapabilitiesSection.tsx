@@ -69,7 +69,7 @@ export default function CapabilitiesSection({
         </dl>
       ) : (
         <div className="dossierEmpty">
-          <p>This scan did not record any capabilities.</p>
+          <p>This scan did not record any capability families. <a href="#alerts">Findings</a> may still describe behavior. <a href="#coverage">Check scan coverage</a>.</p>
         </div>
       )}
     </>

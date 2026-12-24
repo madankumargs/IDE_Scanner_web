@@ -2,7 +2,7 @@ import DossierSectionHead from "@/app/dossier/DossierSectionHead";
 import { coveragePresentation } from "@/lib/classificationContract";
 import type { ReportScan } from "@/lib/reportContract";
 
-export default function CoverageSection({ scan }: { scan: ReportScan }) {
+export default function CoverageSection({ scan, verdict }: { scan: ReportScan; verdict?: import("@/lib/reportVerdict").ReportVerdict }) {
   const providers = objectMap(scan.provider_coverage);
   const coverage = object(scan.analysis_coverage);
   const inventory = object(scan.artifact_inventory);
@@ -14,7 +14,7 @@ export default function CoverageSection({ scan }: { scan: ReportScan }) {
   return <>
     <DossierSectionHead eyebrow="Analysis boundary" title="Scan coverage" detail="See which files and analyzers completed. Coverage does not establish that an extension is safe." />
     <div className="coverageGrid coverageExplained">
-      <Fact label={presentation.label} value={`${presentation.percent}%`} detail={presentation.providerDetail} />
+      <Fact label={presentation.label} value={verdict?.coverageText ?? `${presentation.percent}%`} detail={verdict ? "Required analyzers: " + verdict.analyzerStatus : presentation.providerDetail} />
       <Fact label="Declared entrypoints" value={String(declared)} detail={declared ? "Declared by the extension manifest" : "No launch entrypoints were declared"} />
       <Fact label="Resolved entrypoints" value={String(resolved)} detail={resolved ? "Entrypoints found in this package" : "No declared entrypoint resolved to a file"} />
       <Fact label="Executable candidates" value={String(executable)} detail={executable ? "Files selected for executable analysis" : files ? "No executable candidate was recorded by this scanner" : "The scanner did not record a file inventory"} />

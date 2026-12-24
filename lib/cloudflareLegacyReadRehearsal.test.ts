@@ -11,7 +11,7 @@ vi.mock("@/lib/cloudflarePrivate", async (importOriginal) => ({
   legacyScanDb: binding.legacyScanDb,
 }));
 
-import { getCloudflareAuthorizedScanProduct, getCloudflarePublishedScanProduct, getCloudflareScanProduct } from "@/lib/cloudflareDeepScan";
+import { getCloudflareAuthorizedScanProduct, getCloudflarePublishedScanProduct, getCloudflareScanProduct, getCloudflareSourcePreview } from "@/lib/cloudflareDeepScan";
 import { sessionHash } from "@/lib/cloudflarePrivate";
 import { isPublicRoutePath } from "@/lib/publicRequestPolicy";
 
@@ -28,6 +28,7 @@ const migrations = [
   "0005_guest_deep_scan_trials.sql",
   "0012_scan_publication_releases.sql",
   "0013_publication_accuracy_gate.sql",
+  "0014_scan_report_previews.sql",
   "0015_scan_report_chunks.sql",
 ];
 // The app's pinned Node declarations predate the SQLite module that ships
@@ -56,10 +57,11 @@ function sqlite() {
   return db;
 }
 
+const queryLog: { db: FixtureDatabase; sql: string; values: string[] }[] = [];
 function readOnlyD1(db: FixtureDatabase) {
   return { prepare: (sql: string) => ({
     bind: (...values: string[]) => ({
-      first: async () => db.prepare(sql).get(...values) ?? null,
+      first: async () => { queryLog.push({ db, sql, values }); return db.prepare(sql).get(...values) ?? null; },
       all: async () => ({ results: db.prepare(sql).all(...values) }),
     }),
   }) };
@@ -103,6 +105,7 @@ let archive: FixtureDatabase;
 const accessArchive = vi.fn<() => ReturnType<typeof readOnlyD1>>();
 
 beforeEach(() => {
+  queryLog.length = 0;
   active = sqlite();
   archive = sqlite();
   user(active, "current-member", "member-subject", "new-address@fixture.invalid");
@@ -189,6 +192,18 @@ describe("synthetic legacy exact report cutover rehearsal", () => {
     expect(await getCloudflarePublishedScanProduct(extensionId, version, "wrong-member-hash")).toBeNull();
     expect(await getCloudflarePublishedScanProduct(extensionId, version, "private")).toBeNull();
     expect(await getCloudflarePublishedScanProduct(extensionId, version, "collision")).toBeNull();
+    const query = queryLog.find(item => item.sql.includes("release.activated_at") && item.db === archive)!;
+    const plan = query.db.prepare("EXPLAIN QUERY PLAN " + query.sql).all(...query.values);
+    expect(plan.some(row => String(row.detail).includes("SEARCH member") && String(row.detail).includes("release_id=? AND scan_id=?"))).toBe(true);
+    expect(plan.some(row => String(row.detail).includes("SCAN member"))).toBe(false);
+  });
+
+  it("only reads source previews for the authorized exact scan and digest, including the archive", async () => {
+    binding.legacyScanDb.mockImplementation(accessArchive);
+    expect(await getCloudflareSourcePreview(extensionId, version, "past-public", "fixture.txt", digest)).toMatchObject({ content: "omitted by the report reader" });
+    expect(await getCloudflareSourcePreview(extensionId, version, "past-public", "fixture.txt", wrongDigest)).toBeNull();
+    expect(await getCloudflareSourcePreview(extensionId, version, "collision", "fixture.txt", digest)).toBeNull();
+    expect(await getCloudflareSourcePreview(extensionId, version, "", "fixture.txt", digest)).toBeNull();
   });
 
   it("restores the legacy member and guest through the application reader only when configured", async () => {

@@ -6,7 +6,8 @@ import { assertAccuracyGate } from "./accuracy-gate.mjs";
 import { MAX_PUBLICATION_REPORTS, validatePublicationManifest } from "./publication-manifest.mjs";
 import { publicCanonicalMismatch, publicationRowMismatch, singleExtensionDetail } from "./publication-canonical.mjs";
 import { publicationRuntimeMismatch } from "./publication-runtime.mjs";
-import { chunkedCloudflareScanIds, mergeChunkedCloudflareReports } from "./cloudflare-report-storage.mjs";
+import { chunkedCloudflareScanIds, hydrateCloudflareReportObjects, mergeChunkedCloudflareReports } from "./cloudflare-report-storage.mjs";
+import { configuredReportObjectReader } from "./cloudflare-report-object-reader.mjs";
 
 const args = process.argv.slice(2);
 const scannerBuild = valueAfter("--scanner-build");
@@ -55,7 +56,7 @@ for (const scanIds of batches(chunkedCloudflareScanIds(inlineRows), 100)) {
   }));
   if (Array.isArray(chunkPayload?.[0]?.results)) chunkRows.push(...chunkPayload[0].results);
 }
-const rows = mergeChunkedCloudflareReports(inlineRows, chunkRows);
+const rows = mergeChunkedCloudflareReports(await hydrateCloudflareReportObjects(inlineRows, configuredReportObjectReader()), chunkRows);
 const selected = new Map();
 const failures = [];
 const quarantined = [];

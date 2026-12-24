@@ -1,3 +1,4 @@
+import { recordedScores } from "./reportScores";
 import { createHash } from "node:crypto";
 import { canonicalAnalysisStatus } from "@/lib/classificationContract";
 import { publicCanonicalError } from "@/lib/publicCanonicalContract";
@@ -33,6 +34,7 @@ export async function ingestScanBundle(jobId: string, bundle: Bundle, receiptId?
   const intelligenceDigest = String(object(intelligenceSnapshot.registry).sha256 || "");
   const identity = object(detail.artifact_identity);
   const coverage = object(detail.analysis_coverage);
+  const scores = recordedScores(detail);
   const inventory = object(detail.artifact_inventory);
   const provenance = object(detail.provenance);
   const capabilityAssessment = object(detail.capability_assessment);
@@ -93,10 +95,11 @@ export async function ingestScanBundle(jobId: string, bundle: Bundle, receiptId?
     score_schema_version: String(detail.score_schema_version || "1"),
     verdict: String(detail.verdict || "review"),
     severity: String(detail.severity || "INFO"),
-    risk_score: Number(detail.risk_score || 0),
-    malware_score: Number(detail.malware_score || 0),
+    // The legacy SQL columns are NOT NULL. Preserve the source measurements in coverage JSON.
+    risk_score: scores.risk_score ?? 0,
+    malware_score: scores.malware_score ?? 0,
     coverage_percent: Number(coverage.coverage_percent || 0),
-    analysis_coverage: coverage,
+    analysis_coverage: { ...coverage, recorded_scores: scores },
     provider_coverage: object(coverage.providers),
     security_dimensions: object(detail.security_dimensions),
     manifest: object(detail.manifest),
