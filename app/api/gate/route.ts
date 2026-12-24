@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { publicDb } from "@/lib/supabase";
-import { isValidGateCheck, lookupGateVerdict } from "@/lib/gateLookup";
+import { GateLookupUnavailableError, isValidGateCheck, lookupGateVerdict } from "@/lib/gateLookup";
 
 export const dynamic = "force-dynamic";
 
@@ -22,17 +21,15 @@ export async function GET(request: Request) {
       { status: 400 },
     );
   }
-  const db = publicDb();
-  if (!db) return NextResponse.json({ error: "Analysis backend is unavailable." }, { status: 503 });
   let result;
   try {
-    result = await lookupGateVerdict(db, check, failOnUnreviewed);
-  } catch {
-    return NextResponse.json({ error: "Gate lookup failed." }, { status: 502 });
+    result = await lookupGateVerdict(check, failOnUnreviewed);
+  } catch (error) {
+    return NextResponse.json({ error: "Gate lookup failed. No policy result was produced." }, { status: error instanceof GateLookupUnavailableError ? 503 : 502, headers: gateHeaders() });
   }
   return NextResponse.json(result, { status: result.verdict === "fail" ? 422 : 200, headers: gateHeaders() });
 }
 
 function gateHeaders() {
-  return { "Cache-Control": "public, max-age=60, s-maxage=300" };
+  return { "Cache-Control": "no-store" };
 }

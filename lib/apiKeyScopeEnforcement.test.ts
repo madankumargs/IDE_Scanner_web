@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   legacyInsert: vi.fn(),
   publicDb: vi.fn(),
   lookup: vi.fn(),
+  beginGate:vi.fn(),assertGate:vi.fn(),
   authenticated: vi.fn(),
   requireTeamRole: vi.fn(),
   entitlement: vi.fn(),
@@ -28,7 +29,8 @@ vi.mock("@/lib/entitlements", () => ({ EntitlementError: mocks.EntitlementError,
 vi.mock("@/lib/supabase", () => ({ serviceDb: mocks.serviceDb, publicDb: mocks.publicDb }));
 vi.mock("@/lib/teams", () => ({ requireTeamRole: mocks.requireTeamRole }));
 vi.mock("@/lib/teamApiError", () => ({ teamApiError: () => ({ status: 503, error: "Unavailable" }) }));
-vi.mock("@/lib/gateLookup", () => ({ isValidGateCheck: () => true, lookupGateVerdict: mocks.lookup }));
+vi.mock("@/lib/gateLookup", () => ({ isValidGateCheck: () => true, lookupGateVerdict: mocks.lookup,
+  beginGateLookupSession:mocks.beginGate,assertGateLookupSessionCurrent:mocks.assertGate,GateLookupUnavailableError:class extends Error{} }));
 vi.mock("@/lib/cloudflareWorkspace", () => ({ getWorkspaceState: mocks.workspaceState, saveState: mocks.save }));
 
 import { parseScopes } from "./cloudflareApiKeys";
@@ -60,6 +62,7 @@ beforeEach(() => {
   mocks.batch.mockResolvedValue([successfulWrite, successfulWrite]);
   mocks.publicDb.mockReturnValue({});
   mocks.lookup.mockResolvedValue({ verdict: "pass" });
+  mocks.beginGate.mockResolvedValue({generation:"fixture-generation"});mocks.assertGate.mockResolvedValue(undefined);
   mocks.authenticated.mockResolvedValue({ user: { id: "fixture-user" }, provider: "cloudflare" });
   mocks.requireTeamRole.mockResolvedValue(undefined);
   mocks.entitlement.mockResolvedValue({ plan: "team" });
@@ -80,6 +83,7 @@ describe("stored machine scopes enforce actual gate and collector routes", () =>
     expect(mocks.serviceDb).not.toHaveBeenCalled();
     expect(mocks.batch).not.toHaveBeenCalled();
     expect(mocks.lookup).not.toHaveBeenCalled();
+    expect(mocks.beginGate).not.toHaveBeenCalled();
     expect(mocks.save).not.toHaveBeenCalled();
   });
 

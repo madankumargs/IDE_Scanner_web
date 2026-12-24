@@ -15,6 +15,25 @@ export async function attachReportNotice(product:Record<string,unknown>|null):Pr
  try{const notice=await reportNotice(scanId);return{...product,scan:{...scan,report_notice:notice,report_notice_availability:'available',assessment_current:!notice||notice.state==='resolved'}};}
  catch{return{...product,scan:{...scan,report_notice_availability:'unavailable'}};}
 }
+
+// Gate decisions need only current exact notice identity/state. Avoid loading
+// public_note or any other content in bulk policy checks; SQL caps UTF-8 bytes
+// before returning fields. A malformed row remains a blocking notice.
+export async function attachGateReportNotice(product:Record<string,unknown>):Promise<Record<string,unknown>> {
+ const scan=product.scan as Record<string,unknown>,scanId=String(scan.id||'');
+ const correction=publishedReportCorrection(scanId);
+ if(correction)return{...product,scan:{...scan,report_notice:{scan_id:correction.scan_id,extension_id:correction.extension_id,version:correction.version,artifact_sha256:correction.artifact_sha256,state:correction.state},report_notice_availability:'available',assessment_current:false}};
+ try{
+   const notice=await privateDb().prepare(`SELECT
+     CASE WHEN length(CAST(scan_id AS BLOB))<=128 THEN scan_id ELSE NULL END AS scan_id,
+     CASE WHEN length(CAST(extension_id AS BLOB))<=256 THEN extension_id ELSE NULL END AS extension_id,
+     CASE WHEN length(CAST(version AS BLOB))<=64 THEN version ELSE NULL END AS version,
+     CASE WHEN length(CAST(artifact_sha256 AS BLOB))<=64 THEN artifact_sha256 ELSE NULL END AS artifact_sha256,
+     CASE WHEN length(CAST(state AS BLOB))<=32 THEN state ELSE NULL END AS state
+     FROM app_report_notices WHERE scan_id=? LIMIT 1`).bind(scanId).first<Record<string,unknown>>();
+   return{...product,scan:{...scan,report_notice:notice,report_notice_availability:'available',assessment_current:!notice||notice.state==='resolved'}};
+ } catch{return{...product,scan:{...scan,report_notice_availability:'unavailable'}};}
+}
 export async function saveNotice(b:Record<string,unknown>,actor:string,identity:{id:string;extension_id:string;version:string;artifact_sha256:string}) {
  const state=requiredText(b,'state',40),note=requiredText(b,'public_note',2500),reason=requiredText(b,'reason',1000),now=new Date().toISOString();
  if(!['under_review','corrected','withdrawn','resolved'].includes(state))throw new OperationError('Invalid notice state.');

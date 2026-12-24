@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { authenticatedByApiKey } from "@/lib/apiKeyAuth";
 import { AuthenticationError } from "@/lib/auth";
 import { EntitlementError } from "@/lib/entitlements";
-import { isValidGateCheck, lookupGateVerdict, type GateCheck } from "@/lib/gateLookup";
-import { publicDb } from "@/lib/supabase";
+import { GateLookupUnavailableError, beginGateLookupSession, assertGateLookupSessionCurrent, isValidGateCheck, lookupGateVerdict, type GateCheck, type GateResult } from "@/lib/gateLookup";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +16,7 @@ export const dynamic = "force-dynamic";
 // /api/gate endpoint, which relies on the HTTP status for `curl -fsS`).
 
 const MAX_CHECKS_PER_REQUEST = 200;
-const MAX_CONCURRENT_LOOKUPS = 8;
+const MAX_CONCURRENT_LOOKUPS = 4;
 
 export async function POST(request: Request) {
   let auth;
@@ -50,16 +49,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const db = publicDb();
-  if (!db) return NextResponse.json({ error: "Analysis backend is unavailable." }, { status: 503 });
-
   let results;
   try {
-    results = await lookupGateChecks(db, checks, failOnUnreviewed);
-  } catch {
+    results = await lookupGateChecks(checks, failOnUnreviewed);
+  } catch (error) {
     return NextResponse.json(
       { error: "Bulk gate lookup failed. No policy result was produced; retry after the analysis backend recovers." },
-      { status: 502, headers: { "Cache-Control": "no-store", "Retry-After": "30" } },
+      { status: error instanceof GateLookupUnavailableError ? 503 : 502, headers: { "Cache-Control": "no-store", "Retry-After": "30" } },
     );
   }
   const summary = results.reduce(
@@ -73,14 +69,27 @@ export async function POST(request: Request) {
 }
 
 async function lookupGateChecks(
-  db: NonNullable<ReturnType<typeof publicDb>>,
   checks: GateCheck[],
   failOnUnreviewed: boolean,
 ) {
-  const results = [];
-  for (let index = 0; index < checks.length; index += MAX_CONCURRENT_LOOKUPS) {
-    const batch = checks.slice(index, index + MAX_CONCURRENT_LOOKUPS);
-    results.push(...await Promise.all(batch.map((check) => lookupGateVerdict(db, check, failOnUnreviewed))));
+  // Pin one generation and one cumulative budget before any gate read.
+  const session=await beginGateLookupSession(false,true);
+  const key=(check:GateCheck)=>JSON.stringify([check.extension.toLowerCase(),check.version]);
+  const unique=new Map<string,GateCheck>();
+  for(const check of checks)if(!unique.has(key(check)))unique.set(key(check),check);
+  const entries=[...unique.entries()], results=new Map<string,GateResult>();
+  for (let index=0;index<entries.length;index+=MAX_CONCURRENT_LOOKUPS) {
+    const batch=entries.slice(index,index+MAX_CONCURRENT_LOOKUPS);
+    const values=await Promise.all(batch.map(async ([id,check])=>
+      [id,await lookupGateVerdict(check,failOnUnreviewed,{allowCompatibilityReads:false,session})] as const));
+    for(const [id,result] of values)results.set(id,result);
   }
-  return results;
+  // A pointer switch during ANY relationship or notice read invalidates the
+  // entire batch, including earlier positives.
+  await assertGateLookupSessionCurrent(session);
+  return checks.map(check=>{
+    const result=results.get(key(check));
+    if(!result)throw new GateLookupUnavailableError();
+    return {...result,extension:check.extension,version:check.version};
+  });
 }
