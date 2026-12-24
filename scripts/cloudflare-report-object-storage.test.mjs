@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { gzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
 import {
   decodeReportObject,
   encodeReportObject,
@@ -84,3 +85,35 @@ describe("content addressed private scan report storage", () => {
     expect(arrayBuffer).not.toHaveBeenCalled();
   });
 });
+
+// Workerd reserves decompression output in blocks. Exercise the exact codec
+// in the local compatibility runtime rather than assuming Node parity.
+it("decodes bounded gzip in the actual Cloudflare Worker compatibility runtime", async () => {
+  const { Miniflare, convertV4MiniflareOptions } = await import("miniflare");
+  const source = readFileSync(new URL("./cloudflare-report-object-storage.mjs", import.meta.url), "utf8");
+  const script = source.replace(/^export /gm, "") + `
+    export default { fetch() {
+      const sizes = [3, 56000, 65536, 1048576, MAX_REPORT_BYTES];
+      const results = sizes.map(bytes => {
+        const json = JSON.stringify("a".repeat(bytes - 2));
+        const { marker, body } = encodeReportObject(json);
+        return decodeReportObject(marker, body) === json;
+      });
+      const { marker } = encodeReportObject(JSON.stringify("small"));
+      const bomb = gzipSync(Buffer.from("x".repeat(2 * 1024 * 1024)));
+      return Response.json({ results, rejectedBomb: decodeReportObject(marker, bomb) === null });
+    }};
+  `;
+  const opts = await convertV4MiniflareOptions({
+    modules: true, script, compatibilityDate: "2026-09-10",
+    compatibilityFlags: ["nodejs_compat", "allow_importable_env", "global_fetch_strictly_public"],
+  });
+  const mf = new Miniflare(opts);
+  try {
+    const response = await mf.dispatchFetch("http://fixture");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ results: [true, true, true, true, true], rejectedBomb: true });
+  } finally {
+    await mf.dispose();
+  }
+}, 30_000);
