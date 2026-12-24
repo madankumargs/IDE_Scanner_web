@@ -61,7 +61,7 @@ export function createSqliteDurableArchiveFixture(options = {}) {
         return archive.putReportObject(key, body);
       },
     };
-    fixture = { db, archive, rpc, size };
+    fixture = { db, storage, archive, rpc, size };
     shards.set(name, fixture);
     return fixture;
   }

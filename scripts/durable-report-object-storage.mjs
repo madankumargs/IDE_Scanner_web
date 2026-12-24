@@ -15,6 +15,7 @@ export const DURABLE_REPORT_SHARD_COUNT = 16;
 export const DURABLE_REPORT_SHARD_PAYLOAD_CAP = 200_000_000;
 export const DURABLE_REPORT_SHARD_PHYSICAL_CAP = 250_000_000;
 export const DURABLE_REPORT_CHUNK_BYTES = 2 * 1024 * 1024;
+export const DURABLE_REPORT_SHARD_OBJECT_CAP = 10_000;
 const PREFIX = "report-archive-v1-";
 const KEY_PATTERN = /^reports\/v1\/([a-f0-9]{64})\.json\.gz$/;
 const HEX = /^[a-f0-9]{64}$/;
@@ -111,6 +112,7 @@ export function createDurableReportShard(storage, shardName, {
   const first = (statement, ...values) => rows(statement, ...values)[0] ?? null;
   const capacityRow = () => first("SELECT payload_bytes,object_count FROM report_archive_capacity WHERE singleton=1");
 
+  let expectedLedger = null;
   // A brand-new shard initializes its ledger. Never reset a missing ledger
   // from a nonempty shard; that would allow an unsafe capacity underestimate.
   storage.transactionSync(() => {
@@ -119,6 +121,20 @@ export function createDurableReportShard(storage, shardName, {
       && !first("SELECT object_key FROM report_objects LIMIT 1")
       && !first("SELECT object_key FROM report_object_chunks LIMIT 1")) {
       sql.exec("INSERT INTO report_archive_capacity(singleton,payload_bytes,object_count) VALUES(1,0,0)");
+    }
+    // Reconcile at most cap+1 metadata rows on object initialization.
+    // The indexed header scan never materializes evidence bodies. Do not
+    // silently repair a disagreement; leave existing reads available.
+    const ledger = capacityRow();
+    const measured = first(`SELECT COUNT(*) AS object_count,
+        COALESCE(SUM(CASE WHEN compressed_bytes BETWEEN 1 AND ? THEN compressed_bytes ELSE 0 END),0) AS payload_bytes,
+        COALESCE(SUM(CASE WHEN compressed_bytes BETWEEN 1 AND ? THEN 0 ELSE 1 END),0) AS invalid_count
+      FROM (SELECT compressed_bytes FROM report_objects LIMIT ?)`, MAX_COMPRESSED_BYTES, MAX_COMPRESSED_BYTES, DURABLE_REPORT_SHARD_OBJECT_CAP + 1);
+    if (ledger && measured && Number.isSafeInteger(ledger.payload_bytes) && ledger.payload_bytes >= 0
+      && Number.isSafeInteger(ledger.object_count) && ledger.object_count >= 0
+      && measured.invalid_count === 0 && measured.object_count <= DURABLE_REPORT_SHARD_OBJECT_CAP
+      && ledger.object_count === measured.object_count && ledger.payload_bytes === measured.payload_bytes) {
+      expectedLedger = { payloadBytes: ledger.payload_bytes, objectCount: ledger.object_count };
     }
   });
 
@@ -140,13 +156,14 @@ export function createDurableReportShard(storage, shardName, {
       || !Number.isSafeInteger(row.chunk_count) || row.chunk_count < 0) reject();
     let body;
     if (row.chunk_count === 0) {
-      if (row.compressed_bytes > DURABLE_REPORT_CHUNK_BYTES) reject();
+      if (row.compressed_bytes > DURABLE_REPORT_CHUNK_BYTES
+        || first("SELECT chunk_index FROM report_object_chunks WHERE object_key=? LIMIT 1", key)) reject();
       body = checkedBody(row.body);
     } else {
       const expectedCount = Math.ceil(row.compressed_bytes / DURABLE_REPORT_CHUNK_BYTES);
       if (row.body !== null || row.compressed_bytes <= DURABLE_REPORT_CHUNK_BYTES
         || row.chunk_count !== expectedCount || expectedCount > Math.ceil(MAX_COMPRESSED_BYTES / DURABLE_REPORT_CHUNK_BYTES)) reject();
-      const chunks = rows("SELECT chunk_index,body FROM report_object_chunks WHERE object_key=? ORDER BY chunk_index", key);
+      const chunks = rows("SELECT chunk_index,body FROM report_object_chunks WHERE object_key=? ORDER BY chunk_index LIMIT ?", key, expectedCount + 1);
       if (chunks.length !== expectedCount) reject();
       const parts = chunks.map((chunk, index) => {
         const expectedBytes = Math.min(DURABLE_REPORT_CHUNK_BYTES, row.compressed_bytes - index * DURABLE_REPORT_CHUNK_BYTES);
@@ -200,8 +217,13 @@ export function createDurableReportShard(storage, shardName, {
         }
 
         const previous = capacity();
+        if (!expectedLedger || previous.payloadBytes !== expectedLedger.payloadBytes
+          || previous.objectCount !== expectedLedger.objectCount) {
+          reject("Private archive capacity ledger mismatch; new writes blocked.");
+        }
         const projected = previous.payloadBytes + candidate.compressed.length;
-        if (projected > maxPayloadBytes || previous.physicalBytes >= maxPhysicalBytes) {
+        if (projected > maxPayloadBytes || previous.physicalBytes >= maxPhysicalBytes
+          || previous.objectCount >= DURABLE_REPORT_SHARD_OBJECT_CAP) {
           throw new DurableReportArchiveError("Private archive shard capacity exhausted; existing evidence preserved.", 507);
         }
         const chunkCount = candidate.compressed.length > DURABLE_REPORT_CHUNK_BYTES
@@ -224,12 +246,13 @@ export function createDurableReportShard(storage, shardName, {
         }
         const stored = load(key);
         if (!stored || stored.rawBytes !== candidate.rawBytes || !stored.body.equals(candidate.compressed)) reject();
-        return true;
+        return { payloadBytes: projected, objectCount: previous.objectCount + 1 };
       });
+      if (created) expectedLedger = created;
       // A failing sync leaves no published D1 pointer. A later exact retry
       // can reuse a durably verified object rather than overwrite it.
       await storage.sync();
-      return { created };
+      return { created: Boolean(created) };
     },
 
     // Only for a trusted local/staging operator, not a public API.

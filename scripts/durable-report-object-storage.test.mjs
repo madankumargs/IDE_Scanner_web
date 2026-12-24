@@ -5,7 +5,7 @@ import {
   decodeReportObject, encodeReportObject, readReportObject, stageReportObject,
 } from "./cloudflare-report-object-storage.mjs";
 import {
-  DURABLE_REPORT_CHUNK_BYTES, DURABLE_REPORT_SHARD_PAYLOAD_CAP, durableReportShardName,
+  DURABLE_REPORT_CHUNK_BYTES, DURABLE_REPORT_SHARD_PAYLOAD_CAP, durableReportShardName, createDurableReportShard,
 } from "./durable-report-object-storage.mjs";
 import { createSqliteDurableArchiveFixture } from "./durable-report-object-storage.fixture.mjs";
 
@@ -77,6 +77,35 @@ describe("private SQLite-backed Durable Object bucket rehearsal", () => {
     await expect(readReportObject(bucket, marker)).rejects.toThrow(/integrity/i);
     await expect(bucket.put(marker.key, body)).rejects.toThrow(/integrity/i);
     expect(Buffer.from(db.prepare("SELECT body FROM report_objects WHERE object_key=?").get(marker.key).body)).toEqual(corrupted);
+  });
+
+  it("rejects an inline object with an unexpected chunk and preserves bytes", async () => {
+    const { bucket, getShard } = local();
+    const { marker, body } = encodeReportObject(JSON.stringify({ fixture: "inline" }));
+    await bucket.put(marker.key, body);
+    const { db } = getShard(durableReportShardName(marker.key));
+    db.prepare("INSERT INTO report_object_chunks(object_key,chunk_index,body) VALUES(?,?,?)").run(marker.key, 0, Buffer.from("extra"));
+    await expect(bucket.get(marker.key)).rejects.toThrow(/integrity/i);
+    await expect(bucket.put(marker.key, body)).rejects.toThrow(/integrity/i);
+  });
+
+  it("blocks new writes with undercounted ledger in memory and after cold start", async () => {
+    const { bucket, getShard } = local();
+    const original = encodeReportObject(JSON.stringify({ fixture: "prior" }));
+    await bucket.put(original.marker.key, original.body);
+    const name = durableReportShardName(original.marker.key);
+    const { db, storage } = getShard(name);
+    db.exec("UPDATE report_archive_capacity SET payload_bytes=0,object_count=0");
+    let other;
+    for (let i=0;i<100;i++) {
+      const candidate=encodeReportObject(JSON.stringify({ other: i }));
+      if (durableReportShardName(candidate.marker.key)===name) { other=candidate; break; }
+    }
+    expect(other).toBeDefined();
+    await expect(bucket.put(other.marker.key,other.body)).rejects.toThrow(/ledger mismatch/);
+    const restarted=createDurableReportShard(storage,name);
+    await expect(restarted.putReportObject(other.marker.key,other.body)).rejects.toThrow(/ledger mismatch/);
+    expect(await readReportObject(bucket,original.marker)).toBe(JSON.stringify({ fixture: "prior" }));
   });
 
   it("fails closed on the logical payload guardrail and keeps existing evidence readable", async () => {

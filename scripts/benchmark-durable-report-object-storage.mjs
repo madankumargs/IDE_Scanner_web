@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { reportStorageFixture } from "./benchmark-report-object-storage.mjs";
 import { encodeReportObject, readReportObject, stageReportObject } from "./cloudflare-report-object-storage.mjs";
 import {
-  DURABLE_REPORT_SHARD_COUNT, DURABLE_REPORT_SHARD_PAYLOAD_CAP, DURABLE_REPORT_SHARD_PHYSICAL_CAP,
+  DURABLE_REPORT_SHARD_COUNT, DURABLE_REPORT_SHARD_PAYLOAD_CAP, DURABLE_REPORT_SHARD_PHYSICAL_CAP, DURABLE_REPORT_SHARD_OBJECT_CAP,
 } from "./durable-report-object-storage.mjs";
 import { createSqliteDurableArchiveFixture } from "./durable-report-object-storage.fixture.mjs";
 
@@ -68,7 +68,7 @@ export async function benchmarkDurableArchive(samples = 100) {
       measuredCompressedPayloadBytes:payloadBytes, measuredSQLitePhysicalBytes:physicalBytes,
       measuredSQLiteOverheadPct:Number((100*(physicalBytes/payloadBytes-1)).toFixed(2)),
       shards, highestMeasuredShardPhysicalBytes:maxObservedShard,
-      guardrails:{shards:DURABLE_REPORT_SHARD_COUNT,logicalPerShardBytes:DURABLE_REPORT_SHARD_PAYLOAD_CAP,physicalPerShardBytes:DURABLE_REPORT_SHARD_PHYSICAL_CAP,
+      guardrails:{shards:DURABLE_REPORT_SHARD_COUNT,logicalPerShardBytes:DURABLE_REPORT_SHARD_PAYLOAD_CAP,physicalPerShardBytes:DURABLE_REPORT_SHARD_PHYSICAL_CAP,objectsPerShard:DURABLE_REPORT_SHARD_OBJECT_CAP,
         aggregatePhysicalGuardrailBytes:DURABLE_REPORT_SHARD_COUNT*DURABLE_REPORT_SHARD_PHYSICAL_CAP},
       projectedSingleRelease10000:{
         gzipPayloadBytes:Math.round(payloadBytes*scale),sqlitePhysicalBytes:Math.round(physicalBytes*scale),
