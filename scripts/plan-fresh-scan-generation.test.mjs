@@ -118,7 +118,8 @@ function fullPlan(current,archive,target){
   return planFreshScanGeneration(current,archive,target);
 }
 function leaseBatch(conn,userId){
-  conn.prepare("INSERT INTO app_scan_jobs(id,extension_id,version,scan_purpose,status,created_at,updated_at) VALUES('fixture-queued-job','fixture.queue','1.0.0','user_request','queued',?,?)").run(ts,ts);
+  conn.prepare("INSERT INTO app_scan_jobs(id,extension_id,version,scan_purpose,status,requested_by,created_at,updated_at) VALUES('fixture-queued-job','fixture.queue','1.0.0','user_request','queued',?,?,?)").run(userId,ts,ts);
+  conn.prepare("INSERT INTO app_scan_job_subscribers(job_id,user_id,created_at) VALUES('fixture-queued-job',?,?)").run(userId,ts);
   conn.prepare("INSERT INTO app_scan_batches(id,user_id,idempotency_key,request_hash,status,total_items,created_at,updated_at) VALUES('fixture-batch',?,'fixture-request','fixture-request-hash','running',1,?,?)").run(userId,ts,ts);
   conn.prepare("INSERT INTO app_scan_batch_items(id,batch_id,extension_id,version,registry,position,status,attempt_count) VALUES('fixture-item','fixture-batch','fixture.queue','1.0.0','vs-marketplace',1,'reserved',1)").run();
   conn.prepare("INSERT INTO app_scan_batch_attempts(id,batch_item_id,attempt_number,scan_job_id,creates_job,status,created_at) VALUES('fixture-attempt','fixture-item',1,'fixture-queued-job',1,'reserved',?)").run(ts);
@@ -272,5 +273,47 @@ it("identical incomplete current and fresh snapshots still fail the independent 
       expect.objectContaining({source:"previous",table:"app_team_state",kind:"missing_target_table"}),
       expect.objectContaining({source:"fresh",table:"app_team_state",kind:"missing_target_table"}),
     ]));
+  });
+});
+
+it("rejects unrecognized current job status even when no job is queued or running",()=>{
+  rehearsal((current,archive,target)=>{
+    current.prepare("INSERT INTO app_scan_jobs(id,extension_id,version,scan_purpose,status,created_at,updated_at) VALUES('fixture-unknown-job','fixture.unknown','1.0.0','user_request','unknown',?,?)").run(ts,ts);
+    const plan=fullPlan(current,archive,target);
+    expect(plan.status).toBe("BLOCKED");
+    expect(plan.queue_counts).toMatchObject({previous_queued:0,previous_running:0,previous_unrecognized_status:1});
+    expect(plan.blockers.join(" ")).toMatch(/outside the known queued\/running\/complete\/failed/);
+  });
+});
+
+function terminalBatch(conn,matchIdentity,authorized){
+  report(conn,"fixture-batch-scan","fixture-batch-job","fixture.batch","user_request");
+  conn.prepare("UPDATE app_scan_jobs SET requested_by='fixture-current-user',target_platform='linux-x64' WHERE id='fixture-batch-job'").run();
+  if(authorized)conn.prepare("INSERT INTO app_scan_job_subscribers(job_id,user_id,created_at) VALUES('fixture-batch-job','fixture-current-user',?)").run(ts);
+  conn.prepare("INSERT INTO app_scan_batches(id,user_id,idempotency_key,request_hash,status,total_items,completed_items,created_at,updated_at) VALUES('fixture-terminal-batch','fixture-current-user','fixture-terminal-request','fixture-hash','completed',1,1,?,?)").run(ts,ts);
+  conn.prepare("INSERT INTO app_scan_batch_items(id,batch_id,extension_id,version,registry,position,status,analysis_status,report_status,result_source,scan_id,attempt_count) VALUES('fixture-terminal-item','fixture-terminal-batch',?,?,'vs-marketplace',1,'completed','complete','ready','new','fixture-batch-scan',1)").run(matchIdentity?"fixture.batch":"fixture.other",matchIdentity?"1.0.0":"2.0.0");
+  conn.prepare("INSERT INTO app_scan_batch_attempts(id,batch_item_id,attempt_number,scan_job_id,creates_job,scan_id,status,created_at) VALUES('fixture-terminal-attempt','fixture-terminal-item',1,'fixture-batch-job',1,'fixture-batch-scan','completed',?)").run(ts);
+  conn.prepare("UPDATE app_scan_batch_items SET current_attempt_id='fixture-terminal-attempt' WHERE id='fixture-terminal-item'").run();
+}
+
+it("blocks terminal batch identity/ACL contradictions despite intact physical foreign keys",()=>{
+  rehearsal((current,archive,target)=>{
+    terminalBatch(current,false,false);
+    const plan=fullPlan(current,archive,target);
+    expect(plan.status).toBe("BLOCKED");
+    expect(plan.foreign_key_violation_counts.previous).toBe(0);
+    expect(plan.batch_queue_counts.previous).toMatchObject({active_items:0,active_attempts:0,occupied_slots:0});
+    expect(plan.batch_identity_counts.previous).toMatchObject({valid:false,invalid_items:1,invalid_attempts:1,invalid_ready_acl:1,report_identity_review_required:1,platform_link_review_required:1});
+    expect(JSON.stringify(plan)).not.toContain("fixture-terminal-item");
+  });
+});
+
+it("does not infer exact registry/platform proof from otherwise consistent relational batch links",()=>{
+  rehearsal((current,archive,target)=>{
+    terminalBatch(current,true,true);
+    const plan=fullPlan(current,archive,target);
+    expect(plan.status).toBe("BLOCKED");
+    expect(plan.batch_identity_counts.previous).toMatchObject({valid:true,invalid_items:0,invalid_attempts:0,invalid_ready_acl:0,report_identity_review_required:1,platform_link_review_required:1});
+    expect(plan.blockers.join(" ")).toMatch(/registry and target-platform artifact identity/);
   });
 });
