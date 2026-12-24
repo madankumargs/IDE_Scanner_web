@@ -3,7 +3,6 @@ import { validBearerSecret } from "@/lib/internalRunnerAuth";
 import { runtimeEnv } from "@/lib/runtimeEnv";
 import { privateDb } from "@/lib/cloudflarePrivate";
 import { reconcileCloudflareBadgeHealth } from "@/lib/cloudflareBadgeHealth";
-import { registryDb } from "@/lib/cloudflareRegistry";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +12,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const scanDb = privateDb() as unknown as D1Database;
-    const result = await reconcileCloudflareBadgeHealth(scanDb, undefined, registryDb() ?? scanDb);
+    const result = await reconcileCloudflareBadgeHealth(scanDb);
     return NextResponse.json({ storage: "cloudflare_d1", ...result });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Monitoring reconciliation failed." }, { status: 500 });

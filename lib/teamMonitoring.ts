@@ -23,3 +23,11 @@ export function materiality(input: { analysis_status?: unknown; decision?: unkno
   if ((input.added_capabilities || []).length || input.decision === "review") return "review_recommended";
   return "informational";
 }
+
+export type MonitoringRegistry = "vs-marketplace" | "openvsx";
+
+/** Do not assume Marketplace for an unbound or ambiguous legacy watch. */
+export function monitoringRegistry(value: unknown): MonitoringRegistry | null {
+  if (value === "vs-marketplace" || value === "marketplace") return "vs-marketplace";
+  return value === "openvsx" ? "openvsx" : null;
+}
