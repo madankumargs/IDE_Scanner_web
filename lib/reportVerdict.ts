@@ -1,4 +1,4 @@
-import { analyzerCompletion } from "./publicReportEvidence.mjs";
+import { analyzerCompletion, missingFileEvidence } from "./publicReportEvidence.mjs";
 
 type RecordData = Record<string, unknown>;
 
@@ -31,9 +31,7 @@ export function reportVerdict(scan: RecordData, id: string, version: string, reg
     && signature.metadata_matches_artifact !== false
     && object(signature.package_integrity).matched !== false);
   const coverage = object(scan.analysis_coverage);
-  const analyzed = coverage.analyzed_executable_files;
-  const empty = files === 0 || coverage.discovered_files === 0 || object(scan.artifact_inventory).file_count === 0
-    || (Array.isArray(analyzed) && analyzed.length === 0);
+  const empty = missingFileEvidence(scan, coverage, files);
   const measurements = [coverage.executable_file_coverage_percent, scan.coverage_percent, coverage.coverage_percent]
     .filter(value => value != null);
   const percent = measurements.length && measurements.every(value => typeof value === "number" && value >= 0 && value <= 100)
