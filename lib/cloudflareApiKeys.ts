@@ -72,8 +72,8 @@ export async function lookupCloudflareApiKey(raw: string, requiredScope?: ApiKey
 
   // Confirm both writes under the exact same still-active credential. A
   // concurrent revocation/scope edit or partial accounting result is not auth.
-  const guard = "id=? AND key_hash=? AND revoked_at IS NULL AND expires_at IS ? AND scopes_json IS ?";
-  const values = [id,hash,row.expires_at,row.scopes_json];
+  const guard = "id=? AND team_id=? AND key_hash=? AND revoked_at IS NULL AND expires_at IS ? AND scopes_json IS ? AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))";
+  const values = [id,teamId,hash,row.expires_at,row.scopes_json];
   const results = await db.batch([
     db.prepare("UPDATE app_workspace_api_keys SET last_used_at=? WHERE " + guard).bind(now,...values),
     db.prepare("INSERT INTO app_api_key_usage(key_id,day,requests) SELECT id,?,1 FROM app_workspace_api_keys WHERE " + guard + " ON CONFLICT(key_id,day) DO UPDATE SET requests=requests+1").bind(now.slice(0,10),...values),
