@@ -8,7 +8,12 @@ describe("Cloudflare publication validation boundary", () => {
     expect(source).toContain("join app_scan_jobs j on j.id = r.job_id");
     expect(source).toContain("j.scan_purpose in ('public_intelligence','benchmark')");
     expect(source).toContain("j.expected_scanner_build");
-    expect(source).toContain("mergeChunkedCloudflareReports");
+    expect(source).toContain("pageReportRows(");
+    expect(source).toContain("from app_scan_report_chunks");
+    expect(source).toContain("for await (const row of rows)");
+    const pages = readFileSync(new URL("./cloudflare-report-pages.mjs", import.meta.url), "utf8");
+    expect(pages).toContain("mergeChunkedCloudflareReports");
+    expect(pages).toContain("hydrateCloudflareReportObjects");
   });
 
   it("requires the shared controlled-runtime publication contract", () => {

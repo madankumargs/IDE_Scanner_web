@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { assertAccuracyGate } from "./accuracy-gate.mjs";
 import { validatePublicationManifest } from "./publication-manifest.mjs";
 import { cloudflarePublicationMismatches } from "./cloudflare-publication-revalidation.mjs";
-import { chunkedCloudflareScanIds, hydrateCloudflareReportObjects, mergeChunkedCloudflareReports } from "./cloudflare-report-storage.mjs";
+import { hydrateReportRows } from "./cloudflare-report-pages.mjs";
 import { configuredReportObjectReader } from "./cloudflare-report-object-reader.mjs";
 
 const args = process.argv.slice(2);
@@ -70,43 +70,48 @@ const freshSince = publicationFreshSince(process.env.PUBLICATION_FRESH_SINCE);
 if ((report.fresh_since || null) !== freshSince) throw new Error("Publication freshness cutoff does not match the validation report.");
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 if (apply) {
-  const scanIds = extensions.map((item) => String(item.scan_id || "")).filter(Boolean);
-  const sql = `
-    select r.scan_id,r.extension_id,r.version,r.artifact_sha256,r.report_json,
-           j.status as job_status,j.scan_purpose,j.expected_scanner_build,
-           j.extension_id as job_extension_id,j.version as job_version
-    from app_scan_reports r
-    join app_scan_jobs j on j.id=r.job_id
-    where r.scan_id in (${scanIds.map(quote).join(",")})
-      ${freshSince ? `and r.created_at>=${quote(freshSince)}` : ""}
-  `;
-  const raw = execFileSync("npx", ["wrangler", "d1", "execute", scanDatabase, "--remote", "--command", sql, "--json"], {
-    encoding: "utf8",
-    maxBuffer: 128 * 1024 * 1024,
-  });
-  let payload;
-  try {
-    payload = JSON.parse(raw);
-  } catch (error) {
-    throw new Error(`Cloudflare activation could not parse the remote D1 revalidation response: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  const inlineRows = Array.isArray(payload?.[0]?.results) ? payload[0].results : [];
-  const chunkRows = [];
-  for (const scanIds of batches(chunkedCloudflareScanIds(inlineRows), 100)) {
-    const chunkSql = `
-      select scan_id,chunk_index,content
-      from app_scan_report_chunks
-      where scan_id in (${scanIds.map(quote).join(",")})
-      order by scan_id,chunk_index
+  const objectReader = configuredReportObjectReader();
+  const mismatches = [];
+  // Revalidate every manifest member but never put thousands of scan IDs
+  // into one SQL statement or thousands of decoded bodies into memory.
+  for (const members of batches(extensions, 16)) {
+    const scanIds = members.map((item) => String(item.scan_id || "")).filter(Boolean);
+    const sql = `
+      select r.scan_id,r.extension_id,r.version,r.artifact_sha256,r.report_json,
+             j.status as job_status,j.scan_purpose,j.expected_scanner_build,
+             j.extension_id as job_extension_id,j.version as job_version
+      from app_scan_reports r
+      join app_scan_jobs j on j.id=r.job_id
+      where r.scan_id in (${scanIds.map(quote).join(",")})
+        ${freshSince ? `and r.created_at>=${quote(freshSince)}` : ""}
     `;
-    const chunkPayload = JSON.parse(execFileSync("npx", ["wrangler", "d1", "execute", scanDatabase, "--remote", "--command", chunkSql, "--json"], {
+    const raw = execFileSync("npx", ["wrangler", "d1", "execute", scanDatabase, "--remote", "--command", sql, "--json"], {
       encoding: "utf8",
       maxBuffer: 128 * 1024 * 1024,
-    }));
-    if (Array.isArray(chunkPayload?.[0]?.results)) chunkRows.push(...chunkPayload[0].results);
+    });
+    let payload;
+    try {
+      payload = JSON.parse(raw);
+    } catch (error) {
+      throw new Error(`Cloudflare activation could not parse the remote D1 revalidation response: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const inlineRows = Array.isArray(payload?.[0]?.results) ? payload[0].results : [];
+    const rows = [];
+    for await (const row of hydrateReportRows(inlineRows, ids => {
+      const chunkSql = `
+        select scan_id,chunk_index,content
+        from app_scan_report_chunks
+        where scan_id in (${ids.map(quote).join(",")})
+        order by scan_id,chunk_index
+      `;
+      const chunkPayload = JSON.parse(execFileSync("npx", ["wrangler", "d1", "execute", scanDatabase, "--remote", "--command", chunkSql, "--json"], {
+        encoding: "utf8",
+        maxBuffer: 128 * 1024 * 1024,
+      }));
+      return Array.isArray(chunkPayload?.[0]?.results) ? chunkPayload[0].results : [];
+    }, objectReader)) rows.push(row);
+    mismatches.push(...cloudflarePublicationMismatches({ extensions: members, rows, scannerBuild }));
   }
-  const rows = mergeChunkedCloudflareReports(await hydrateCloudflareReportObjects(inlineRows, configuredReportObjectReader()), chunkRows);
-  const mismatches = cloudflarePublicationMismatches({ extensions, rows, scannerBuild });
   if (mismatches.length) throw new Error(`Cloudflare activation revalidation failed:\n- ${mismatches.join("\n- ")}`);
 }
 const releaseId = `d1-${Date.now()}-${scannerBuild.slice(0, 12)}-${randomUUID().slice(0, 8)}`;
