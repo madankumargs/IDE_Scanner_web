@@ -23,6 +23,7 @@ vi.mock("@/lib/marketplace", () => ({
 }));
 vi.mock("@/lib/cloudflareRegistry", () => ({
   getCloudflareRegistryCatalogExtension: harness.catalog,
+  getCloudflareRegistryExtensionMetadata: vi.fn(async () => ({ source: "legacy", metadata: null })),
   getCloudflareRegistryProduct: vi.fn(async () => null),
   getCloudflareRegistrySection: vi.fn(async () => null),
 }));
