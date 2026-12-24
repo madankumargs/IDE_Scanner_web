@@ -69,7 +69,7 @@ describe("formatGateResult", () => {
 describe("canonical exact gate lookup", () => {
   const check={extension:"Publisher.Name",version:"1.2.3"};
   const item={scan_id:"current-scan",extension_id:"publisher.name",version:check.version,artifact_sha256:"a".repeat(64),
-    registry:"vs-marketplace",artifact_identity:{registry:"vs-marketplace",sha256:"a".repeat(64),verified:true},
+    registry:"vs-marketplace",artifact_identity:{registry:"vs-marketplace",sha256:"a".repeat(64),verified:true,target_platform:"linux-x64"},
     decision:"allow",coverage_percent:100,analysis_coverage:{required_providers_complete:true},
     gate_relationship_review:{declared:0,scanned:0,required:false}};
   beforeEach(()=>{
@@ -80,7 +80,12 @@ describe("canonical exact gate lookup", () => {
   it("passes only exact current attested evidence and uses canonical ID, never a legacy db",async()=>{
     const result=await lookupGateVerdict(check,false);
     expect(mocks.proof).toHaveBeenCalledWith(check.extension,check.version,expect.any(Function),true);
-    expect(result).toMatchObject({verdict:"pass",scan_id:"current-scan",checked:{extension_id:"publisher.name",version:check.version}});
+    expect(result).toMatchObject({verdict:"pass",scan_id:"current-scan",checked:{extension_id:"publisher.name",version:check.version,artifact_sha256:item.artifact_sha256,registry:"vs-marketplace",target_platform:"linux-x64"}});
+  });
+  it("does not invent a candidate platform from absent metadata",async()=>{
+    mocks.proof.mockResolvedValue({status:"found",item:{...item,artifact_identity:{registry:"vs-marketplace",sha256:item.artifact_sha256}}});
+    const result=await lookupGateVerdict(check,false);
+    expect(result.checked).not.toHaveProperty("target_platform");
   });
   it("distinguishes a proven unknown version from a broken attestation/backend",async()=>{
     mocks.proof.mockResolvedValue({status:"missing"});

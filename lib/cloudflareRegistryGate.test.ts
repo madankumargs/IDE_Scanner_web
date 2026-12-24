@@ -12,7 +12,7 @@ const headerRow={active_publication_id:"generation-1",attestation_chunk_index:0,
 const item={scan_id:"current",extension_id:"publisher.name",version:"1.2.3",artifact_sha256:"b".repeat(64),
  decision:"allow",coverage_percent:100,required_providers_complete:true,analysis_coverage:{required_providers_complete:true},
  registry:"vs-marketplace",artifact_identity:{registry:"vs-marketplace",sha256:"b".repeat(64)}};
-const fullScan={...item,id:item.scan_id,analysis_status:"complete",
+const fullScan={...item,id:item.scan_id,analysis_status:"complete",artifact_identity:{...item.artifact_identity,target_platform:"linux-x64"},
  artifact_inventory:{extension_relationship_inventory:{entries:[{extension_id:"other.child",relationship:"extension_dependency"}],
  resolution:[{extension_id:"other.child",relationship:"extension_dependency",status:"scanned",resolved_version:"2.0.0",resolved_artifact_sha256:"c".repeat(64)}]}}};
 const review={declared:1,scanned:1,required:false};
@@ -68,7 +68,7 @@ describe("current gate generation proof",()=>{
   });
   it("bounded compatibility reads the same active legacy v2 inventory/product and exact relationship evidence",async()=>{
     db({active:[{...headerRow,metadata_chunk_index:null,metadata_payload:null}]});
-    await expect(getCloudflareRegistryGateEvidence(item.extension_id,item.version,attested)).resolves.toMatchObject({status:"found",item:{scan_id:item.scan_id,gate_relationship_review:review}});
+    await expect(getCloudflareRegistryGateEvidence(item.extension_id,item.version,attested)).resolves.toMatchObject({status:"found",item:{scan_id:item.scan_id,gate_relationship_review:review,artifact_identity:{target_platform:"linux-x64"}}});
   });
   it("missing projection can only be derived from exact current product; mismatch, unconfirmed provider, or oversized product supplies no clearance",async()=>{
     const old=chunk(metadata([item]));
@@ -85,6 +85,11 @@ describe("current gate generation proof",()=>{
       expect(proof).not.toHaveProperty("item.gate_relationship_review");
     }
   });
+  it("does not accept contradictory explicit platform in full product compatibility",async()=>{
+    db({shard:chunk(metadata([{...item,artifact_identity:{...item.artifact_identity,target_platform:"win32-x64"}}]))});
+    const proof=await getCloudflareRegistryGateEvidence(item.extension_id,item.version,attested);
+    expect(proof).not.toHaveProperty("item.gate_relationship_review");
+  });
   it("bulk compact-only proof never reads unbounded legacy products/inventory",async()=>{
     const prepare=db({shard:chunk(metadata([item]))});
     const proof=await getCloudflareRegistryGateEvidence(item.extension_id,item.version,attested,false);
@@ -98,7 +103,7 @@ describe("current gate generation proof",()=>{
   it("projects exact compact relationship evidence without raw child data and rejects malformed projections",()=>{
     const sections=buildExtensionMetadataSections({products:{[item.extension_id]:product(fullScan)},inventory:{items:[item]},catalog:[]});
     const shard=sections[1][1] as {items:Array<Record<string,unknown>>};
-    expect(shard.items[0]).toMatchObject({gate_relationship_review:review});
+    expect(shard.items[0]).toMatchObject({gate_relationship_review:review,artifact_identity:{target_platform:"linux-x64"}});
     expect(JSON.stringify(shard)).not.toContain("other.child");
     expect(parseExtensionMetadata(shard,item.extension_id)).toMatchObject({items:[{gate_relationship_review:review}]});
     expect(parseExtensionMetadata(metadata([{...item,gate_relationship_review:{declared:1,scanned:0,required:false}}]),item.extension_id)).toBeNull();

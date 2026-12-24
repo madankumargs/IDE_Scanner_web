@@ -1,7 +1,7 @@
 import { attachReportNotice } from "@/lib/admin/reportNotices";
 import { getCloudflareRegistryGateEvidence } from "@/lib/cloudflareRegistry";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
-import { parseGateRelationshipReview, projectGateRelationshipReview } from "@/lib/gateRelationshipReview.mjs";
+import { gateTargetPlatform, parseGateRelationshipReview, projectGateRelationshipReview } from "@/lib/gateRelationshipReview.mjs";
 import { reportVerdict } from "@/lib/reportVerdict";
 
 export type GateCheck = { extension: string; version: string };
@@ -66,6 +66,9 @@ export function formatGateResult(check: GateCheck, scan: ScanRow, failOnUnreview
   const noticeBlocks=scan.report_notice_availability!=="available"||scan.assessment_current===false||
     !noticeMatches||(noticePresent&&notice.state!=="resolved");
   const verdict = decision === "allow" && !requiresRelationshipReview && !noticeBlocks ? "pass" : "fail";
+  const identity=objectValue(scan.artifact_identity);
+  const registry=identity.registry ?? scan.registry;
+  const platform=gateTargetPlatform(identity.target_platform);
   return {
     extension,
     version,
@@ -82,7 +85,11 @@ export function formatGateResult(check: GateCheck, scan: ScanRow, failOnUnreview
       : "Current attested public analysis allows this exact release.",
     report: `/extensions/${encodeURIComponent(extension)}/versions/${encodeURIComponent(version)}/scans/${encodeURIComponent(String(scan.id))}`,
     scan_id: scan.id,
-    checked: { extension_id: scan.extension_id, version: scan.version, scanned_at: scan.scanned_at },
+    checked: { extension_id: scan.extension_id, version: scan.version, scanned_at: scan.scanned_at,
+      artifact_sha256: scan.artifact_sha256,
+      ...(registry === "vs-marketplace" || registry === "openvsx" ? { registry } : {}),
+      ...(platform ? { target_platform: platform } : {}),
+    },
     relationship_review: relationshipReview,
   };
 }

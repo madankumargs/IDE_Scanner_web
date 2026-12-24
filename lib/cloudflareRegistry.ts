@@ -1,6 +1,6 @@
 import { extensionMetadataSection, MAX_EXTENSION_METADATA_CHUNKS, REGISTRY_METADATA_CHUNK_CHARS, REGISTRY_EXTENSION_METADATA_INDEX, parseExtensionMetadata, projectLegacyExtensionMetadata, validateExtensionMetadataIndex } from "./publicRegistryExtensionMetadata.mjs";
 import { compactRegistryPublicationHeader, MAX_REGISTRY_PUBLICATION_HEADER_BYTES } from "./registryPublicationHeader.mjs";
-import { parseGateRelationshipReview, projectGateRelationshipReview } from "./gateRelationshipReview.mjs";
+import { gateTargetPlatform, parseGateRelationshipReview, projectGateRelationshipReview } from "./gateRelationshipReview.mjs";
 import { reportVerdict } from "./reportVerdict";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { unstable_cache } from "next/cache";
@@ -444,8 +444,17 @@ export async function getCloudflareRegistryGateEvidence(
       if (String(productExtension?.id || "").toLowerCase() === id && candidates.length === 1) {
         const scan = candidates[0].scan as Record<string, unknown>;
         const review = projectGateRelationshipReview(scan);
-        if (review && reportVerdict(scan, id, version, item.registry).decision === "allow") {
+        const itemIdentity = item.artifact_identity && typeof item.artifact_identity === "object" && !Array.isArray(item.artifact_identity)
+          ? item.artifact_identity as Record<string, unknown> : {};
+        const scanIdentity = scan.artifact_identity && typeof scan.artifact_identity === "object" && !Array.isArray(scan.artifact_identity)
+          ? scan.artifact_identity as Record<string, unknown> : {};
+        const expectedPlatform=gateTargetPlatform(itemIdentity.target_platform), observedPlatform=gateTargetPlatform(scanIdentity.target_platform);
+        if (review && (!expectedPlatform || !observedPlatform || expectedPlatform === observedPlatform)
+          && reportVerdict(scan, id, version, item.registry).decision === "allow") {
           item.gate_relationship_review = review;
+          // An older metadata shard may omit platform. Only copy the explicit
+          // value from this exact matching attested product, never a catalog.
+          if (!expectedPlatform && observedPlatform) item.artifact_identity = { ...itemIdentity, target_platform: observedPlatform };
         }
       }
     }
