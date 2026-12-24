@@ -18,7 +18,7 @@ const stagingWorker = {
       response = new Response(null, { status: 404 });
     } else if (oauth) {
       response = await app.fetch(...args);
-    } else if (!await stagingSession(request, env.ABSCISSA_SCAN_DATA, env.ABSCISSA_ADMIN_USER_IDS)) {
+    } else if (!await stagingSession(request, env.ABSCISSA_SCAN_DATA, env.ABSCISSA_ADMIN_USER_IDS, env.STAGING_REVIEWER_GITHUB_IDS)) {
       response = stagingSignIn(url);
     } else if (path.startsWith("/_next/static/") || /\.(?:css|js|png|svg|jpe?g|ico|webp|avif|woff2?|mp4|webm|txt)$/i.test(path) && !path.startsWith("/api/")) {
       response = await (env.ASSETS as { fetch(req: Request): Promise<Response> }).fetch(request);

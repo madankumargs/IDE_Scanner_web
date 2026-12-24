@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import ts from "typescript";
+import { stagingGithubSubjects } from "../lib/stagingGithubIds.mjs";
 
 const source = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 const parsed = ts.parseConfigFileTextToJson("wrangler.jsonc", source);
@@ -13,7 +14,7 @@ const agentData = "f021b3d9-b049-4458-8a39-6f132a83a893";
 // Explicit allowlist. Do not copy production vars, jobs, mail or service bindings.
 export function stagingConfig(input) {
   const { STAGING_REGISTRY_ID: registry, STAGING_SCAN_DATA_ID: data,
-    STAGING_ADMIN_USER_IDS: admins, STAGING_GITHUB_CLIENT_ID: client, GITHUB_SHA: revision } = input;
+    STAGING_ADMIN_USER_IDS: admins, STAGING_REVIEWER_GITHUB_IDS: reviewers = "", STAGING_GITHUB_CLIENT_ID: client, GITHUB_SHA: revision } = input;
   const ids = [registry, data, agentData];
   if (!ids.every(id => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))) {
     throw new Error("Configure the staging D1 database IDs");
@@ -22,7 +23,9 @@ export function stagingConfig(input) {
   if (new Set(ids.map(id => id.toLowerCase())).size !== ids.length || ids.some(id => blocked.includes(id.toLowerCase()))) {
     throw new Error("Separate staging D1 databases are required");
   }
-  if (!/^github:[1-9][0-9]*$/.test(admins?.trim() || "") || !client?.trim() || client.trim() === production.vars.GITHUB_OAUTH_CLIENT_ID) {
+  const owner = typeof admins === "string" ? admins.trim() : "";
+  const subjects = stagingGithubSubjects(owner, reviewers);
+  if (!subjects || !client?.trim() || client.trim() === production.vars.GITHUB_OAUTH_CLIENT_ID) {
     throw new Error("Set staging administrators and a separate GitHub OAuth app");
   }
   if (!/^[0-9a-f]{40}$/.test(revision)) throw new Error("Expected a Git revision");
@@ -41,7 +44,8 @@ export function stagingConfig(input) {
     ],
     vars: {
       NEXT_PUBLIC_SITE_URL: "https://" + host,
-      ABSCISSA_ADMIN_USER_IDS: admins.trim(),
+      ABSCISSA_ADMIN_USER_IDS: owner,
+      STAGING_REVIEWER_GITHUB_IDS: subjects.slice(1).join(","),
       ABSCISSA_ANALYTICS_ENABLED: "false",
       GITHUB_OAUTH_CLIENT_ID: client.trim(),
       STAGING_REVISION: revision,

@@ -146,6 +146,34 @@ export async function upsertGithubUser(input: {
   return upsertExternalUser({ ...input, provider: "github", idPrefix: "github" });
 }
 
+// Staging reviewers must never inherit another app account via the generic
+// provider/email merge path. Insert/update only the same GitHub ID/subject;
+// an email/subject collision on another account is a database constraint
+// error and cannot issue a session for that account.
+export async function upsertStagingGithubUser(input: {
+  subject: string;
+  email: string;
+  displayName: string;
+}): Promise<AppAuthUser> {
+  if (!/^[1-9][0-9]{0,19}$/.test(input.subject) || !Number.isSafeInteger(Number(input.subject))) throw new Error("Invalid staging GitHub identity.");
+  const db = privateDb();
+  const id = "github:" + input.subject;
+  const now = nowIso();
+  await db.prepare(
+    `INSERT INTO app_users(id,email,display_name,provider,provider_subject,created_at,updated_at)
+     VALUES(?,?,?,'github',?,?,?)
+     ON CONFLICT(id) DO UPDATE SET email=excluded.email,display_name=excluded.display_name,updated_at=excluded.updated_at
+     WHERE app_users.provider='github' AND app_users.provider_subject=excluded.provider_subject`,
+  ).bind(id,input.email,input.displayName,input.subject,now,now).run();
+  const user = await db.prepare(
+    "SELECT id,email,display_name,provider,provider_subject FROM app_users WHERE id=? AND provider='github' AND provider_subject=? LIMIT 1",
+  ).bind(id,input.subject).first<AppUser>();
+  if (!user || user.id !== id || user.provider !== "github" || user.provider_subject !== input.subject) {
+    throw new Error("Staging GitHub identity conflict.");
+  }
+  return toAuthUser(user);
+}
+
 export async function upsertGoogleUser(input: {
   subject: string;
   email: string;

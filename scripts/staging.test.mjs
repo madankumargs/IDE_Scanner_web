@@ -22,6 +22,8 @@ describe("testui deployment", () => {
     const stage = stagingConfig(settings);
     expect(stage.keep_vars).toBeUndefined();
     expect(stage.vars.ABSCISSA_ADMIN_USER_IDS).toBe(settings.STAGING_ADMIN_USER_IDS);
+    expect(stage.vars.STAGING_REVIEWER_GITHUB_IDS).toBe("");
+    expect(prod.vars).not.toHaveProperty("STAGING_REVIEWER_GITHUB_IDS");
   });
   it("isolates the staging website and admin data", () => {
     const config = stagingConfig(settings);
@@ -132,4 +134,14 @@ describe("testui deployment", () => {
     await expect(check(callback.replace("testui.",""))).rejects.toThrow();
     await expect(check(callback,200)).rejects.toThrow();
   });
+});
+
+it("configures reviewer subjects separately, never app-admin privileges; malformed config fails closed", () => {
+  const config = stagingConfig({ ...settings, STAGING_REVIEWER_GITHUB_IDS: "200, 300,200" });
+  expect(config.vars.ABSCISSA_ADMIN_USER_IDS).toBe("github:100");
+  expect(config.vars.STAGING_REVIEWER_GITHUB_IDS).toBe("200,300");
+  expect(stagingConfig({ ...settings, STAGING_REVIEWER_GITHUB_IDS: "" }).vars.STAGING_REVIEWER_GITHUB_IDS).toBe("");
+  for (const malformed of ["200,", "200,username", "github:200", "001", "0", Array.from({length:21},(_,i)=>String(i+200)).join(",")]) {
+    expect(() => stagingConfig({ ...settings, STAGING_REVIEWER_GITHUB_IDS: malformed })).toThrow();
+  }
 });

@@ -8,6 +8,7 @@ import {
   safeNext,
   sessionCookie,
   upsertGithubUser,
+  upsertStagingGithubUser,
 } from "@/lib/cloudflarePrivate";
 import { runtimeEnv } from "@/lib/runtimeEnv";
 
@@ -44,7 +45,9 @@ export async function GET(request: Request) {
     const profile = await profileResponse.json() as GithubUser;
     const subject = String(profile.id || "").trim();
     if (!subject) return redirectError(url, "missing_identity");
-    if (url.hostname === "testui.abscissa.dev" && !allowedStagingUser(runtimeEnv("ABSCISSA_ADMIN_USER_IDS"), subject)) {
+    const staging = url.hostname === "testui.abscissa.dev";
+    if (staging && typeof profile.id === "number" && !Number.isSafeInteger(profile.id)) return redirectError(url, "missing_identity", next);
+    if (staging && !allowedStagingUser(runtimeEnv("ABSCISSA_ADMIN_USER_IDS"), subject, runtimeEnv("STAGING_REVIEWER_GITHUB_IDS"))) {
       return redirectError(url, "denied");
     }
     let email = typeof profile.email === "string" ? profile.email.trim().toLowerCase() : "";
@@ -58,7 +61,8 @@ export async function GET(request: Request) {
     }
     if (!email) return redirectError(url, "missing_email", next);
     const displayName = String(profile.name || profile.login || email.split("@")[0]).trim().slice(0, 120);
-    const user = await upsertGithubUser({ subject, email, displayName });
+    const user = await (staging ? upsertStagingGithubUser : upsertGithubUser)({ subject, email, displayName });
+    if (staging && user.id !== "github:" + subject) return redirectError(url, "denied", next);
     const session = await createSession(user.id);
     const response = NextResponse.redirect(new URL(next, url.origin));
     const secure = requestIsSecure(request);
@@ -80,7 +84,11 @@ function timingSafe(left: string, right: string): boolean {
   return createHash("sha256").update(left).digest("hex") === createHash("sha256").update(right).digest("hex");
 }
 
-function redirectError(url: URL, code: string, next = "/workspace"): NextResponse {
+type GithubCallbackError = "invalid_state" | "missing_code" | "provider_unavailable" | "provider_denied" | "missing_identity" | "denied" | "missing_email";
+function redirectError(url: URL, code: GithubCallbackError, next = "/workspace"): NextResponse {
+  // Only the fixed stage-specific category is logged, never callback URLs,
+  // authorization codes, tokens, provider identity, or configuration.
+  if (url.hostname === "testui.abscissa.dev") console.warn("[staging-auth] callback failed: " + code);
   const destination = new URL("/account", url.origin);
   destination.searchParams.set("error", code);
   if (next !== "/workspace") destination.searchParams.set("next", safeNext(next));
