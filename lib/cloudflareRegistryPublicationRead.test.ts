@@ -187,3 +187,14 @@ it("does not fall back to a v1 or remote product on an authoritative active-gene
   expect(queries.some(query => query.sql.includes("FROM registry_product_chunks WHERE"))).toBe(false);
   expect(remote).not.toHaveBeenCalled();
 });
+
+it.each(["wrong.extension", 123])("does not expose a shard whose embedded extension identity disagrees (%s)", wrongId => {
+  importFixture("active");
+  const product = { ...fixtureProduct("active"), extension: { id: wrongId } };
+  db.prepare("UPDATE registry_product_chunks_v2 SET payload=? WHERE publication_id=? AND extension_id=?").run(JSON.stringify(product), "active", id);
+  bindFixture();
+  return getPublicRegistryProduct(id).then(result => {
+    expect(result).toBeNull();
+    expect(remote).not.toHaveBeenCalled();
+  });
+});
