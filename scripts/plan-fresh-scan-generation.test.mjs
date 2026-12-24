@@ -34,8 +34,8 @@ describe("read-only fresh generation preflight",()=>{
   it("refuses writable connections, then counts only and fingerprints a valid rollback manifest",()=>{
     expect(()=>planFreshScanGeneration(previous,legacy,fresh)).toThrow(/query-only/);
     lock();
-    const plan=planFreshScanGeneration(previous,legacy,fresh);
-    expect(plan).toMatchObject({status:"READY_FOR_OPERATOR_REVIEW",activation_authorized:false,unknown_table_count:0,schema_mismatches:[],collision_counts:{reports:{total:0},jobs:{total:0}},subscriber_mapping_counts:{legacy_acl_rows:1,unresolved_legacy_subscribers:0},rollback_pointer_fingerprints:{valid:true,active_releases:1,expected_members:1,actual_members:1}});
+    const plan=planFreshScanGeneration(previous,legacy,fresh,{schemaMode:"core_fixture"});
+    expect(plan).toMatchObject({status:"CORE_FIXTURE_ONLY",schema_scope:"core_fixture_only",full_schema_verified:false,activation_authorized:false,unknown_table_count:0,schema_mismatches:[],collision_counts:{reports:{total:0},jobs:{total:0}},subscriber_mapping_counts:{legacy_acl_rows:1,unresolved_legacy_subscribers:0},rollback_pointer_fingerprints:{valid:true,active_releases:1,expected_members:1,actual_members:1}});
     expect(plan.rollback_pointer_fingerprints.manifest_sha256).toMatch(/^[a-f0-9]{64}$/);
     const text=JSON.stringify(plan);
     for(const secret of ["current-private-id","legacy-private-id","current-secret@example.invalid","legacy-secret@example.invalid","same-provider-subject","legacy-private-scan","private-release-id","fixture.private"])expect(text).not.toContain(secret);
@@ -53,7 +53,7 @@ describe("read-only fresh generation preflight",()=>{
     previous.prepare("UPDATE app_scan_jobs SET status='running' WHERE id='current-job'").run();
     user(fresh,"target-existing","target-subject","target@example.invalid");
     lock();
-    const plan=planFreshScanGeneration(previous,legacy,fresh);
+    const plan=planFreshScanGeneration(previous,legacy,fresh,{schemaMode:"core_fixture"});
     expect(plan.status).toBe("BLOCKED");
     expect(plan.activation_authorized).toBe(false);
     expect(plan.unknown_table_count).toBe(1);
@@ -67,13 +67,29 @@ describe("read-only fresh generation preflight",()=>{
   it("blocks an active release whose manifest count or artifact identity no longer matches",()=>{
     previous.prepare("UPDATE app_scan_publication_release_reports SET artifact_sha256=?").run("b".repeat(64));
     lock();
-    const plan=planFreshScanGeneration(previous,legacy,fresh);
+    const plan=planFreshScanGeneration(previous,legacy,fresh,{schemaMode:"core_fixture"});
     expect(plan.status).toBe("BLOCKED");
     expect(plan.rollback_pointer_fingerprints).toMatchObject({valid:false,actual_members:1,invalid_members:1});
   });
 });
 
 
+
+it("core-only fixtures cannot accidentally claim full-schema readiness",()=>{
+  lock();
+  const full=planFreshScanGeneration(previous,legacy,fresh);
+  expect(full).toMatchObject({status:"BLOCKED",schema_scope:"full_ordinary_schema",full_schema_verified:false,activation_authorized:false});
+  expect(full.full_schema_mismatches.some(row=>row.table==="app_admin_members"&&row.kind==="missing_target_table")).toBe(true);
+});
+
+it("checks explicit unique index collation rather than column names only",()=>{
+  previous.exec("CREATE UNIQUE INDEX fixture_unique ON app_users(email COLLATE NOCASE)");
+  fresh.exec("CREATE UNIQUE INDEX fixture_unique ON app_users(email COLLATE BINARY)");
+  lock();
+  const plan=planFreshScanGeneration(previous,legacy,fresh,{schemaMode:"core_fixture"});
+  expect(plan.status).toBe("BLOCKED");
+  expect(plan.schema_mismatches).toContainEqual(expect.objectContaining({table:"app_users",missing_unique_indexes:1,new_unique_indexes:1}));
+});
 // All checked-in D1 migrations, not just the original scanner subset. The
 // separate fresh-generation script is indexes only and intentionally adds no
 // account state. Every database and identity below is synthetic and in memory.
@@ -120,7 +136,7 @@ describe("full schema migration disposition",()=>{
       // Archive residue must not be revived as current writer work.
       leaseBatch(archive,"fixture-archive-user");
       const plan=fullPlan(current,archive,target);
-      expect(plan).toMatchObject({status:"READY_FOR_OPERATOR_REVIEW",activation_authorized:false,unknown_table_count:0,schema_mismatches:[],operator_review_tables:[],fresh_nonempty_tables:[],fresh_schema_seeds:{present:true,accepted:true,rows:2,schema_valid:true},batch_queue_counts:{previous:{valid:true,occupied_slots:0,slot_count:2},legacy:{valid:true,occupied_slots:1,running_batches:1}}});
+      expect(plan).toMatchObject({status:"READY_FOR_OPERATOR_REVIEW",schema_scope:"full_ordinary_schema",full_schema_verified:true,full_schema_expected_tables:57,activation_authorized:false,unknown_table_count:0,schema_mismatches:[],operator_review_tables:[],fresh_nonempty_tables:[],fresh_schema_seeds:{present:true,accepted:true,rows:2,schema_valid:true},batch_queue_counts:{previous:{valid:true,occupied_slots:0,slot_count:2},legacy:{valid:true,occupied_slots:1,running_batches:1}}});
       expect(plan.table_counts).toContainEqual(expect.objectContaining({table:"registry_sections",legacy_rows:1,classification:"retain_public_registry_archive_separate_binding"}));
       expect(plan.table_counts).toContainEqual(expect.objectContaining({table:"feedback_submissions",legacy_rows:1,classification:"retain_private_feedback_archive_operator_review"}));
       const output=JSON.stringify(plan);
@@ -238,5 +254,23 @@ it("private badge grants and orphaned usage history need explicit retention/visi
     expect(plan.key_usage_link_counts.previous).toEqual({valid:false,total:1,orphaned:1});
     expect(plan.blockers.join(" ")).toMatch(/unresolved key associations/);
     expect(JSON.stringify(plan)).not.toMatch(/fixture-hidden-badge-token|fixture-retired-key/);
+  });
+});
+
+it("identical incomplete current and fresh snapshots still fail the independent ordinary-schema baseline",()=>{
+  rehearsal((current,archive,target)=>{
+    for(const conn of [current,target]){
+      conn.exec("DROP TABLE app_sessions");
+      conn.exec("DROP TABLE app_team_state");
+    }
+    const plan=fullPlan(current,archive,target);
+    expect(plan.status).toBe("BLOCKED");
+    expect(plan.full_schema_verified).toBe(false);
+    expect(plan.full_schema_mismatches).toEqual(expect.arrayContaining([
+      expect.objectContaining({source:"previous",table:"app_sessions",kind:"missing_target_table"}),
+      expect.objectContaining({source:"fresh",table:"app_sessions",kind:"missing_target_table"}),
+      expect.objectContaining({source:"previous",table:"app_team_state",kind:"missing_target_table"}),
+      expect.objectContaining({source:"fresh",table:"app_team_state",kind:"missing_target_table"}),
+    ]));
   });
 });
