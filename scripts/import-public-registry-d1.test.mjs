@@ -19,6 +19,7 @@ function snapshot() {
         accuracy_gate_sha256: "b".repeat(64),
       },
       items: [{
+        scan_id: "fixture-scan",
         extension_id: "publisher.extension",
         version: "1.0.0",
         decision: "allow",
