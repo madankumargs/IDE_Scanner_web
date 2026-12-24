@@ -321,7 +321,7 @@ it.each([false, true])("metadata read binds the original generation even after p
     if (remove) db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id='meta-a' AND section=?").run("extension-meta:" + id);
   });
   return getCloudflareRegistryExtensionMetadata<Record<string, unknown>>(id, hasAccuracyGateAttestation).then(result => {
-    expect(result.source).toBe("metadata");
+    expect(result.source).toBe(remove ? "denied" : "metadata");
     expect(result.metadata === null).toBe(remove);
     expect(queries.find(query => query.args.includes("extension-meta:" + id))?.args).toEqual(["meta-a", "extension-meta:" + id]);
     expect(queries.some(query => query.args.includes("inventory") || query.args.includes("catalog"))).toBe(false);
@@ -335,4 +335,26 @@ it("invalid present metadata marker denies the scoped summary without a large fa
   await expect(getPublicVersionSummary(id, "1.0.0")).resolves.toBeNull();
   expect(queries.some(query => query.args.includes("inventory") || query.args.includes("catalog"))).toBe(false);
   expect(remote).not.toHaveBeenCalled();
+});
+
+it("header-only generation fallback pins both old catalog and inventory across pointer rotation", async () => {
+  importFixture("header-a");
+  db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND (section='extension-meta-index' OR section LIKE 'extension-meta:%')").run("header-a");
+  importFixture("header-b", 1, false);
+  bindFixture(() => {
+    db.prepare("UPDATE registry_publication_state SET publication_id='header-b' WHERE state_key='active'").run();
+  });
+  const result = await getCloudflareRegistryExtensionMetadata<Record<string, unknown>>(id, hasAccuracyGateAttestation);
+  expect(result.source).toBe("metadata");
+  expect(result.metadata).not.toBeNull();
+  expect(queries.filter(query => query.args.includes("catalog") || query.args.includes("inventory")).map(query => query.args))
+    .toEqual([["header-a", "catalog"], ["header-a", "inventory"]]);
+});
+
+it("an unchanged active generation's unpublished ID is an authoritative metadata miss, not an inventory load", async () => {
+  importFixture("meta-current");
+  bindFixture();
+  const result = await getCloudflareRegistryExtensionMetadata("fixture.unpublished", hasAccuracyGateAttestation);
+  expect(result).toEqual({ source: "metadata", metadata: null });
+  expect(queries.some(query => query.args.includes("catalog") || query.args.includes("inventory"))).toBe(false);
 });
