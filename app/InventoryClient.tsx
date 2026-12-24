@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { reportSummary } from "@/app/registry/reportSummary";
+import { selectPublishedSpotlight } from "@/app/registry/registrySpotlight";
 import { ArrowUpRight, BadgeCheck, CalendarClock, CheckCircle2, Search, ShieldAlert, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import ExtensionIcon from "@/app/ExtensionIcon";
@@ -96,12 +97,15 @@ function RegistryCard({item,onAdd,signedIn}:{item:PublicInventoryItem;onAdd:()=>
   const tier = deriveTrustTier({ decision: item.decision === "incomplete" ? null : item.decision, analysis_status: "complete" });
   const decision = tier.tier === "unanalyzed" ? labels.incomplete : title(tier.label);
   const profileHref = item.registry === "openvsx" ? `/extensions/open-vsx/${encodeURIComponent(item.extension_id)}` : `/extensions/${encodeURIComponent(item.extension_id)}`;
+  // Published Marketplace rows can open the exact immutable scan. Open VSX
+  // still uses its marketplace-specific profile; do not infer a cross-registry report URL.
+  const exactReport = item.registry === "openvsx" ? null : selectPublishedSpotlight([item]);
   return <article className={styles.card}>
-    <header><Link href={profileHref} aria-label={`Open ${item.display_name} extension profile`}><ExtensionIcon iconUrl={item.icon_url} publisher={item.publisher} name={item.display_name}/><div><strong>{item.display_name}{item.publisher_verified?<BadgeCheck aria-label="Verified publisher"/>:null}</strong><span>{item.publisher} · {item.extension_id}</span></div></Link><ArrowUpRight/></header>
+    <header><Link href={profileHref} aria-label={`Open ${item.display_name} extension profile`}><ExtensionIcon iconUrl={item.icon_url} publisher={item.publisher} name={item.display_name}/><div><strong title={item.display_name}>{item.display_name}{item.publisher_verified?<BadgeCheck aria-label="Verified publisher"/>:null}</strong><span>{item.publisher} · {item.extension_id}</span></div></Link><ArrowUpRight aria-hidden="true"/></header>
     <div className={`${styles.outcome} ${styles[item.decision]}`}><span>{item.decision === "allow" ? <CheckCircle2/> : <ShieldAlert/>}{decision}</span><small>{title(item.severity)} severity</small></div>
     <p>{reportSummary(item.decision_reason) || item.description}</p>
     <div className={styles.cardFacts}><span><CalendarClock/> Analyzed {shortDate(item.scanned_at)}</span><span><b>{item.coverage_percent}%</b> scan coverage</span></div>
-    <footer><span>Version <code>{item.version}</code></span><Link href={profileHref}>View extension <ArrowUpRight/></Link></footer>
+    <footer><span>Version <code>{item.version}</code></span><Link href={exactReport?.href ?? profileHref}>{exactReport ? "View exact report" : "View extension"} <ArrowUpRight aria-hidden="true"/></Link></footer>
     <button type="button" className={styles.addToBatch} onClick={onAdd}>{signedIn ? "Add to batch" : "Sign in to add to batch"}</button>
   </article>;
 }
