@@ -1,3 +1,5 @@
+export type VersionEvidence = { version?: string; scan_state?: string; latest_scan_id?: string | null };
+
 type Version = { version?: string };
 
 // Only order valid SemVer strings. A registry may contain other schemes, and
@@ -44,4 +46,41 @@ export function chooseBaselineVersion(versions: Version[], preferred: string, ta
     if (!best || compareVersion(candidate.parsed, best.parsed) > 0) best = { value: candidate.value, parsed: candidate.parsed };
   }
   return best?.value || "";
+}
+
+const scanIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export type ReportedEvidence = {
+  kind: "complete" | "unavailable" | "unknown" | "pinned";
+  label: string;
+  scanId?: string;
+};
+
+/** Catalog metadata is a hint, never the comparison's final evidence. */
+export function reportedEvidence(version?: VersionEvidence, pinnedScanId = ""): ReportedEvidence {
+  if (pinnedScanId) {
+    return {
+      kind: "pinned",
+      label: "Requested scan · verification required",
+      ...(scanIdPattern.test(pinnedScanId) ? { scanId: pinnedScanId } : {}),
+    };
+  }
+  if (version?.scan_state === "complete") {
+    return version.latest_scan_id && scanIdPattern.test(version.latest_scan_id)
+      ? { kind: "complete", label: "Completed scan listed", scanId: version.latest_scan_id }
+      : { kind: "unknown", label: "Completed scan ID not reported" };
+  }
+  if (version?.scan_state === "not_scanned") return { kind: "unavailable", label: "No scan listed" };
+  if (version?.scan_state === "incomplete") return { kind: "unavailable", label: "Incomplete scan listed" };
+  if (version?.scan_state === "failed") return { kind: "unavailable", label: "Failed scan listed" };
+  if (["pending", "queued", "running"].includes(version?.scan_state || "")) return { kind: "unavailable", label: "Scan not complete" };
+  return { kind: "unknown", label: "Scan status not reported" };
+}
+
+/** Default only to an earlier release with completed scan metadata. An explicit
+ * choice is still sent to the server for exact evidence verification. */
+export function chooseEvidenceBaseline(versions: VersionEvidence[], preferred: string, target: string): string {
+  if (preferred) return chooseBaselineVersion(versions, preferred, target);
+  return chooseBaselineVersion(versions.filter((item) =>
+    item.version === target || reportedEvidence(item).kind === "complete"), "", target);
 }
