@@ -75,13 +75,29 @@ describe("Cloudflare badge health reconciliation", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => marketplaceResponse(input, init, "1.2.4")));
     const rawState = JSON.stringify({ watchlist: [watch()], channels: [{ id: "channel-1", kind: "generic_webhook", target: "https://example.com/fake-hook" }] });
     const { db, updates, deliveries } = database({ rawState });
-    await expect(reconcileCloudflareBadgeHealth(db, NOW)).rejects.toThrow("not configured");
-    expect(updates).toHaveLength(0);
+    await expect(reconcileCloudflareBadgeHealth(db, NOW)).resolves.toMatchObject({ releases_detected: 0 });
+    expect(updates[0].state.watchlist[0]).toMatchObject({ last_observed_version: "1.2.3", pending_observed_version: "1.2.4" });
+    expect(updates[0].state.monitoring).toMatchObject({ status: "degraded", deferred_notification_target_count: 1 });
     expect(deliveries).toHaveLength(0);
     await expect(reconcileCloudflareBadgeHealth(db, NOW, "fake-badge-test-key")).resolves.toMatchObject({ releases_detected: 1 });
     expect(deliveries).toHaveLength(1);
     expect(String(deliveries[0][3])).not.toContain("fake-hook");
     expect(revealCloudflareTarget(String(deliveries[0][3]), "fake-badge-test-key")).toBe("https://example.com/fake-hook");
+  });
+
+  it("does not let a malformed notification envelope block another workspace's release observation", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => marketplaceResponse(input, init, "1.2.4")));
+    const { db, updates, deliveries } = database({ teams: [
+      { team_id: "affected", state_json: JSON.stringify({ watchlist: [watch()], channels: [{ id: "bad", kind: "generic_webhook", target: "gr-target:v2.fixture-secret" }] }) },
+      { team_id: "healthy", state_json: JSON.stringify({ watchlist: [watch()], channels: [{ id: "good", kind: "generic_webhook", target: "https://example.com/good" }] }) },
+    ] });
+    await expect(reconcileCloudflareBadgeHealth(db, NOW, "fake-badge-test-key")).resolves.toMatchObject({ teams_checked: 2, releases_detected: 1 });
+    expect(updates.find(row => row.team === "affected")?.state.watchlist[0]).toMatchObject({ last_observed_version: "1.2.3", pending_observed_version: "1.2.4" });
+    expect(updates.find(row => row.team === "affected")?.state.monitoring).toMatchObject({ status: "degraded", deferred_notification_target_count: 1 });
+    expect(JSON.stringify(updates.find(row => row.team === "affected")?.state.monitoring)).not.toContain("fixture-secret");
+    expect(updates.find(row => row.team === "healthy")?.state.watchlist[0]).toMatchObject({ last_observed_version: "1.2.4" });
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0][1]).toBe("healthy");
   });
 
   it("records a healthy metadata check for an unchanged upstream version without a release event", async () => {
