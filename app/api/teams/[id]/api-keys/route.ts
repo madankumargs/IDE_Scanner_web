@@ -71,7 +71,7 @@ export async function POST(request: Request, context: Context) {
       if (await countActiveCloudflareApiKeys(id) >= MAX_KEYS_PER_TEAM) return NextResponse.json({ error: `This workspace already has ${MAX_KEYS_PER_TEAM} active API keys. Revoke one before creating another.` }, { status: 403 });
       const { raw, prefix, hash } = generateApiKey();
       const apiKey = await createCloudflareApiKey({ teamId: id, label, keyPrefix: prefix, keyHash: hash, scopes, createdBy: user.id });
-      return NextResponse.json({ api_key: { ...apiKey, key: raw } }, { status: 201 });
+      return NextResponse.json({ api_key: { ...apiKey, key: raw } }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
     }
     const db = serviceDb();
     const { count, error: countError } = await db
@@ -93,7 +93,7 @@ export async function POST(request: Request, context: Context) {
       .insert({ team_id: id, label, key_prefix: prefix, key_hash: hash, created_by: user.id })
       .select("id,label,key_prefix,created_at")
       .single();
-    if (error) throw error;
+    if (error || !data) throw new Error("API key issuance could not be confirmed.");
     return NextResponse.json({ api_key: { ...data, scopes: [...LEGACY_API_KEY_SCOPES], key: raw } }, { status: 201 });
   } catch (error) {
     const failure = teamApiError(error, "API keys are temporarily unavailable.");
