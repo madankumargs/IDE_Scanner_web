@@ -76,7 +76,7 @@ function seedReports(db: Sqlite) {
   db.prepare("INSERT INTO app_scan_publication_release_reports VALUES(?,?,?,?,?)").run("release", "public", extension, "1.0.0", digest);
 }
 
-afterEach(() => { runtime.env = {}; });
+afterEach(() => { runtime.env = {}; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("isolated catalog and scan database bindings", () => {
   it("loads exact reports with their existing access rules after the catalog is separated", async () => {
@@ -96,9 +96,20 @@ describe("isolated catalog and scan database bindings", () => {
     await expect(authorized("guest", undefined, "incorrect")).resolves.toBeNull();
   });
 
-  it("reconciles watches against the catalog binding and saves the event in the scan binding", async () => {
+  it("observes the bound upstream release and saves the release event and delivery only in the private scan binding", async () => {
     const db = split();
-    const state = JSON.stringify({ watchlist: [{ extension_id: extension, baseline_version: "1.0.0" }] });
+    const catalog = runtime.env.ABSCISSA_REGISTRY as { prepare(sql: string): unknown };
+    const catalogPrepare = vi.spyOn(catalog, "prepare");
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toContain("marketplace.visualstudio.com");
+      expect(JSON.parse(String(init?.body)).filters[0].criteria).toContainEqual({ filterType: 7, value: extension });
+      return { ok: true, json: async () => ({ results: [{ extensions: [{ publisher: { publisherName: "example" }, extensionName: "extension", versions: [{ version: "3.0.0" }] }] }] }) };
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const state = JSON.stringify({
+      watchlist: [{ extension_id: extension, registry: "vs-marketplace", baseline_version: "1.0.0" }],
+      channels: [{ id: "fixture-channel", kind: "generic_webhook", target: "https://example.test/webhook", enabled: true }],
+    });
     db.prepare("INSERT INTO app_users(id,email,provider_subject,created_at,updated_at) VALUES(?,?,?,?,?)")
       .run("owner", "owner@example.test", "owner", now, now);
     db.prepare("INSERT INTO app_teams(id,name,slug,created_by,created_at) VALUES(?,?,?,?,?)")
@@ -111,7 +122,28 @@ describe("isolated catalog and scan database bindings", () => {
     }));
     expect(result.status).toBe(200);
     await expect(result.json()).resolves.toMatchObject({ teams_changed: 1, releases_detected: 1 });
+    expect(catalogPrepare).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(db.prepare("SELECT state_json FROM app_team_state WHERE team_id='team'").get()?.state_json)))
-      .toMatchObject({ monitoring: { status: "healthy" }, release_events: [{ target_version: "2.0.0" }] });
+      .toMatchObject({
+        monitoring: { status: "healthy", checked_count: 1 },
+        watchlist: [{ baseline_version: "1.0.0", last_observed_version: "3.0.0" }],
+        release_events: [{ extension_id: extension, registry: "vs-marketplace", target_version: "3.0.0", state: "release_detected" }],
+      });
+    const deliveries = db.prepare("SELECT status,payload_json FROM app_notification_deliveries WHERE team_id='team'").all();
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0].status).toBe("pending");
+    expect(JSON.parse(String(deliveries[0].payload_json))).toMatchObject({
+      extension_id: extension, registry: "vs-marketplace", baseline_version: "1.0.0", target_version: "3.0.0",
+    });
+    // The published catalog is still exactly the previous report version;
+    // monitoring must neither read it as freshness nor write to it.
+    await expect(getCloudflareRegistrySection("catalog")).resolves.toEqual([{ id: extension, latest_version: "2.0.0" }]);
+    const next = await reconcile(new Request("https://example.test/api/cron/reconcile-monitoring", {
+      method: "POST",
+      headers: { Authorization: "Bearer fixture-cron-secret" },
+    }));
+    await expect(next.json()).resolves.toMatchObject({ releases_detected: 0 });
+    expect(db.prepare("SELECT id FROM app_notification_deliveries WHERE team_id='team'").all()).toHaveLength(1);
   });
 });
