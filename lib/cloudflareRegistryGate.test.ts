@@ -5,7 +5,7 @@ vi.mock("next/cache",()=>({unstable_cache:(fn: (...args: never[])=>unknown)=>fn}
 import { beginCloudflareGateRead, cloudflareGateGenerationStillCurrent, getCloudflareRegistryGateEvidence } from "@/lib/cloudflareRegistry";
 import { GateReadBudget } from "@/lib/gateReadBudget";
 import { projectGateRelationshipReview } from "@/lib/gateRelationshipReview.mjs";
-import { buildExtensionMetadataSections, parseExtensionMetadata } from "@/lib/publicRegistryExtensionMetadata.mjs";
+import { buildExtensionMetadataSections, parseExtensionMetadata, projectLegacyExtensionMetadata } from "@/lib/publicRegistryExtensionMetadata.mjs";
 
 const header={release_id:"rel",policy_version:"p",ruleset_version:"r",score_schema_version:"s",scanner_build:"1".repeat(40),
  accuracy_gate_corpus_id:"corpus",accuracy_gate_corpus_version:"v1",accuracy_gate_sha256:"a".repeat(64)};
@@ -168,6 +168,33 @@ describe("current gate generation proof",()=>{
       required_providers_complete:false},fullScan))[1][1];
     expect(negative).toMatchObject({items:[{artifact_identity:{verified:false},required_providers_complete:false}]});
     expect(negative).not.toHaveProperty("items.0.gate_relationship_review");
+  });
+  it("preserves raw inventory analyzer failures against a conflicting complete Allow product",()=>{
+    const noChildren={...fullScan,artifact_inventory:{extension_relationship_inventory:{entries:[],resolution:[]}}};
+    const variants=[
+      {analysis_coverage:{...item.analysis_coverage,status:"incomplete"}},
+      {analysis_coverage:{...item.analysis_coverage,providers:{required:{status:"failed"}}}},
+      {provider_coverage:{required:{status:"complete",error_count:1}}},
+      {analysis_coverage:{...item.analysis_coverage,required_providers:["ast","semgrep"],completed_required_providers:["ast"]}},
+      {analysis_coverage:{...item.analysis_coverage,required_providers:["ast"],providers:{ast:{status:"not_run"}}}},
+      {analysis_status:"failed"},
+    ];
+    for(const change of variants){
+      const inventory={...item,...change};
+      const snapshot={products:{[item.extension_id]:product(noChildren)},inventory:{items:[inventory]},catalog:[]};
+      const projected=buildExtensionMetadataSections(snapshot)[1][1];
+      expect(projected).toMatchObject({items:[{required_providers_complete:false,analysis_coverage:{required_providers_complete:false}}]});
+      expect(projected).not.toHaveProperty("items.0.gate_relationship_review");
+      expect(projectLegacyExtensionMetadata(null,{items:[inventory]},item.extension_id)).toMatchObject({items:[{required_providers_complete:false}]});
+      const parsed=parseExtensionMetadata(metadata([{...inventory,gate_relationship_review:{declared:0,scanned:0,required:false}}]),item.extension_id);
+      expect(parsed).toMatchObject({items:[{required_providers_complete:false}]});
+      expect(parsed).not.toHaveProperty("items.0.gate_relationship_review");
+    }
+    const absent={...item,required_providers_complete:undefined,analysis_coverage:{}};
+    const unconfirmed=buildExtensionMetadataSections({products:{[item.extension_id]:product(noChildren)},inventory:{items:[absent]},catalog:[]})[1][1];
+    expect(unconfirmed).not.toHaveProperty("items.0.gate_relationship_review");
+    const confirmed=buildExtensionMetadataSections({products:{[item.extension_id]:product(noChildren)},inventory:{items:[item]},catalog:[]})[1][1];
+    expect(confirmed).toMatchObject({items:[{gate_relationship_review:{declared:0,scanned:0,required:false}}]});
   });
   it("projects exact compact relationship evidence without raw child data and rejects malformed projections",()=>{
     const sections=buildExtensionMetadataSections({products:{[item.extension_id]:product(fullScan)},inventory:{items:[item]},catalog:[]});
