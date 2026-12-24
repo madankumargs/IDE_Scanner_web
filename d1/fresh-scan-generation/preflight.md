@@ -8,7 +8,7 @@ Only after the owner explicitly approves the scope of a local export, an authori
 
 1. The current writable scan-data database snapshot.
 2. The existing historical registry/legacy scan database snapshot.
-3. An empty fresh metadata database initialized with ordinary application schema migrations and the reviewed fresh-generation indexes.
+3. A fresh metadata database initialized with ordinary application schema migrations and the reviewed fresh-generation indexes. It must be empty apart from the two exact idle `app_scan_batch_slots` schema seeds, when migration 0021 exists.
 
 The snapshots can contain private account/session/team/job metadata. Store them in an access-restricted local workspace, never upload or share them, never include them in logs or Git. This tool outputs only table names, counts and rollback integrity fingerprints, never emails, account IDs, scan IDs, token hashes, report bodies or source code contents.
 
@@ -25,11 +25,48 @@ Test entirely synthetic data with `npm test -- scripts/plan-fresh-scan-generatio
 
 ## What to resolve
 
-- **Tables and constraints:** unknown `app_*` tables require explicit classification. Compare target columns/defaults, primary keys, unique indexes and foreign keys; missing or newly stricter constraints, nonempty target rows or unavailable FK checks block copying. Do not reconstruct schema with CREATE TABLE AS SELECT.
+- **Tables and constraints:** inventory all non-SQLite-internal tables, including registry and feedback tables. Unknowns (including provider-managed tracking tables, if present) block review rather than being silently copied or ignored. Compare target columns/defaults, table definitions (including CHECK, COLLATE and STRICT), primary keys, unique indexes and foreign keys. A nonempty target blocks except for the two exact idle schema-initialized batch slots (same default timestamp, no lease fields). Do not reconstruct schema with CREATE TABLE AS SELECT.
 - **Report/job collisions:** overlapping stable IDs require explicit reconciliation. Matching metadata alone does not prove identical payload or entitlement. Preserve already issued IDs and refuse ambiguous mapping.
 - **Access:** match historical subscribers by provider + subject only; count every unmatched or ambiguous identity. Preserve guest ACL hashes and current account state without treating an old email as current identity.
-- **Queue:** record queued/running counts. Stop new current writer intake only when an approved cutover is scheduled; current running jobs must finish or be explicitly reconciled. Do not revive historical writer jobs.
+- **Queue:** record current and historical queued/running counts, batch items, attempts and occupied slots. Stop intake only when authorized. Current queued or running jobs, nonterminal batches/attempts, occupied slots and unexpected slot configuration block until reconciled. Expired leases are not safe to replay. Historical writer jobs and leases remain archive-only.
 - **Rollback:** record physical database identities and exact deployed release/snapshot pointers separately in an authorized operator record. Verify the preflight's current active release identity and ordered manifest SHA-256 against the cutover source; its expected and actual membership must agree, with exact artifact identity and valid accuracy attestation. Keep both historical datasets read-only and intact.
+
+## Explicit full-schema disposition
+
+A classification describes the *proposed* treatment, not permission to export, copy, invalidate, publish, notify or change an account. If sensitive state is populated, the planner records only table/count-level operator-review blockers. No flags bypass those blockers. Keep historical sources read-only; only the current writable generation supplies authoritative current account/control state.
+
+| Tables | Proposed disposition and prerequisites |
+| --- | --- |
+| `app_admin_members` | Current admin ACL only; exact user ID, role and active flag. Require operator review. Never inherit historical admin roles or infer roles from email. |
+| `app_admin_audit` | Preserve current immutable audit records and historical source, authorized retention/access review; no regenerated audit entries or replay. |
+| `app_admin_incidents` | Preserve current acknowledgement and notification/deduplication state; operator settles pending/sending notifications before cutover. Never replay historical incidents. |
+| `app_admin_sso_tickets`, `app_oauth_authorization_codes`, `app_email_auth_codes`, `app_email_auth_challenges` | One-time credentials; explicitly decide drain/expire/invalidate with authorized operator. Never revive used/expired codes or copy historical challenges. SSO tickets are consumed by DELETE RETURNING, OAuth codes by a one-time used-at update. |
+| `app_oauth_clients` | Preserve current registered clients and exact redirect policy; authorized review before moving identity-bound OAuth state. |
+| `app_oauth_access_tokens`, `app_oauth_refresh_tokens`, `app_sessions`, `app_team_invitations` | Credential/grant scope: preserve exact current hashes, resource/scopes, expiry, used/revoked status and stable user/team/client references **only if explicitly approved**; otherwise settle/invalidate with a separately approved user-impact plan. Historical tokens must never be accepted as current. |
+| `app_workspace_api_keys` | Current team-scoped credentials; preserve key ID, hash, scopes, expiry/revocation and creator reference only after operator approval. No new keys, raw keys, copied secrets or privilege expansion. |
+| `app_api_key_usage` | Current usage accounting by existing key ID/day; preserve reporting/retention policy, not credentials. Do not synthesize missing keys or treat missing history as zero. |
+| `app_agent_reports`, `app_agent_report_chunks` | Opaque agent evidence, separate from extension scan metadata. Retain current and historical bodies/chunks unchanged. Nonempty state in either source blocks until authorized storage/read-path parity is specified. The current agent report reader uses privateDb; it does not automatically read both historical bindings. |
+| `app_analytics_events` | User/session-linked telemetry: retention/access review before copying current records. Archive history read-only under approved retention; no raw telemetry export. |
+| `app_analytics_limits` | Preserve current rate-limit windows/counters or let them expire under an explicit operator plan; no accidental reset or legacy recreation. |
+| `app_blog_posts` | Current authoritative published/draft content, stable slug, version and timestamps; review private drafts/retention; no republish action. |
+| `app_llm_pricing`, `app_llm_usage` | Preserve current configuration and usage/pricing snapshots exactly, retain history under existing retention policy. Do not recalculate past cost, issue charges or change billing. |
+| `app_product_facts` | Current fact revisions, approvals, withdrawal and expiry; operator review; no reapproval or publishing. |
+| `app_quality_cases`, `app_quality_reviews` | Preserve current exact-report judgments and append-only review history after authorized rationale/access review. Verify report ID + extension/version, case-to-review pointer, physical case FK. |
+| `app_report_notices` | Preserve current correction/withdrawal and revision for exact scan ID + extension/version + artifact SHA-256. Resolve each to exactly one current or archived report; no correction dropped or replayed as an approval. |
+| `app_social_posts` | Retain current drafts, approval hashes, schedules, remote identifiers, attempt/lease state. Operator reconcile pending/processing/publishing/unknown state; do not resume or retry external publishing from a historical snapshot. |
+| `app_scan_batches`, `app_scan_batch_items`, `app_scan_batch_attempts` | Preserve current IDs, owner/idempotency state, exact item/current-attempt/scan/job links and terminal records only after queue reconciliation. Never restart historical attempts or infer current ownership. |
+| `app_scan_batch_usage` | Preserve exact current UTC per-user usage/bonus counters; no quota reset or historical user-ID remap. |
+| `app_scan_batch_slots` | Fresh target must contain exactly slot IDs 1 and 2, all four lease fields null, same valid default SQLite UTC timestamp, exact 0021 table definition. Do not copy claimed or custom slots; current active/custom configuration needs operator reconciliation. |
+| `feedback_submissions` (also historical `app_feedback_submissions`) | Retain private messages/contact/status in source, explicit operator retention review for current rows. Current feedback route uses Supabase service data; do not infer D1 history is automatically routed or resend old feedback. |
+| `registry_sections`, `registry_section_chunks`, `registry_product_chunks`, `registry_publications`, `registry_publication_state`, `registry_section_chunks_v2`, `registry_product_chunks_v2` | Public registry generations/pointers stay separate from fresh private metadata. Preserve historical rows as read-only archive; nonempty current scan-data registry tables require operator determination of authoritative binding. Verify actual ABSCISSA_REGISTRY and historical source IDs; classification does not install read routing or promote an old publication. |
+
+### Dependency and cutover order
+
+- Preserve identity first: current `app_users` stable IDs, provider + subject, profiles and current team creator/member roles. Current teams precede team-state, badges, delivery and invitation records; credentials depend on those same users/teams. OAuth clients and users precede token/code rows if (and only if) an approved policy permits them.
+- Jobs precede subscribers/events and report metadata. Existing scan IDs, artifact SHA-256, source generation and exact report/preview digests remain immutable. Release manifest members depend on exact reports and release pointers. Guest ACL hashes and subscriber links must remain tied to the same job and owner/subject, not a matching email.
+- Current batch owners/jobs/reports precede batch attempt/report links. Items and attempts have a circular composite FK on current_attempt_id; a staged import needs a transaction with checked deferred FK ordering or an explicitly verified temporary null pointer restored before commit. Never disable constraints, rewrite IDs or leave a partial pointer. Verify exact counts, links, quota counters and zero current active leases.
+- Quality reviews depend on their cases; case-to-last-review and report-notice links are also logical references without a report FK, so the planner checks exact identities rather than assuming FK checks cover them. Workspace key usage depends logically on key ID; historical billing/telemetry rows are not authentication authorities.
+- Archive each old source unchanged. A preflight READY_FOR_OPERATOR_REVIEW is not an approved copy order or guarantee of route/binding parity. Historical credentials, admin memberships, old registry pointers and scheduled external actions must not be reactivated from archives.
 
 ## Go/no-go after isolated staging rehearsal
 
