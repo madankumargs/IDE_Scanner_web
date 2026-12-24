@@ -191,7 +191,7 @@ test("Abscissa saves a public investigation and restores it to the same agent in
       expect(await client.signIn(tab, target)).toBe(expected);
       if (expected === "signed_in") {
         await expect(
-          tab.getByRole("heading", { name: "Reading list" }),
+          tab.getByRole("heading", { name: "Investigations" }),
         ).toBeVisible();
       } else {
         await tab.goto(origin + "/workspace");
