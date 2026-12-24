@@ -1,4 +1,4 @@
-import { emailDeliveryConfigured, emailPayload } from "@/lib/emailNotification";
+import { emailDeliveryConfigured, emailPayload, isNotificationEmail } from "@/lib/emailNotification";
 import {
   jiraAuthorization,
   jiraIssuePayload,
@@ -9,6 +9,7 @@ import { runtimeEnv } from "@/lib/runtimeEnv";
 import {
   genericWebhookMessage,
   isSafeWebhookUrl,
+  isSlackWebhookUrl,
 } from "@/lib/teamNotificationPayload";
 
 export type DeliverableTeamChannel = {
@@ -28,6 +29,7 @@ export async function deliverTeamChannelTestTarget(channel: { kind: string; targ
   let authorization: string | null = null;
 
   if (channel.kind === "slack_webhook") {
+    if (!isSlackWebhookUrl(target)) throw new Error("The stored Slack target is no longer allowed.");
     payload = slackTestMessage();
   } else if (channel.kind === "generic_webhook") {
     if (!isSafeWebhookUrl(target))
@@ -43,6 +45,7 @@ export async function deliverTeamChannelTestTarget(channel: { kind: string; targ
     payload = jiraIssuePayload(alert, jira.project_key);
     authorization = jiraAuthorization(jira);
   } else if (channel.kind === "email_resend") {
+    if (!isNotificationEmail(target)) throw new Error("The stored notification email is invalid.");
     if (!emailDeliveryConfigured())
       throw new Error(
         "Email delivery is not configured by the service operator.",
@@ -56,8 +59,8 @@ export async function deliverTeamChannelTestTarget(channel: { kind: string; targ
 
   const response = await fetch(destination, {
     method: "POST",
-    // Cloudflare Workers supports only "follow" and "manual". Manual keeps
-    // webhook delivery SSRF-safe without following provider redirects.
+    // Cloudflare Workers supports only "follow" and "manual". Do not follow
+    // provider redirects to unvalidated destinations.
     redirect: "manual",
     headers: {
       "Content-Type": "application/json",
@@ -73,15 +76,8 @@ export async function deliverTeamChannelTestTarget(channel: { kind: string; targ
     signal: AbortSignal.timeout(12_000),
   });
   if (!response.ok) {
-    let detail = "";
-    try {
-      const body = await response.json() as { message?: unknown; name?: unknown };
-      const message = typeof body.message === "string" ? body.message : typeof body.name === "string" ? body.name : "";
-      detail = message ? `: ${message}` : "";
-    } catch {
-      // Keep the status-only error when the provider does not return JSON.
-    }
-    throw new Error(`${providerName(channel.kind)} returned HTTP ${response.status}${detail}.`);
+    // Provider response bodies may echo destination credentials; status only.
+    throw new Error(`${providerName(channel.kind)} returned HTTP ${response.status}.`);
   }
   return {
     provider: providerName(channel.kind),
