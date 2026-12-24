@@ -1,5 +1,5 @@
 
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { createScanArchivePointer, hashArchiveText } from "./scan-archive-pointer-v1.mjs";
