@@ -30,6 +30,6 @@ describe("Cloudflare notification target envelopes", () => {
       expect(() => sealCloudflareTarget(value, key)).toThrow("Notification target is invalid.");
       expect(() => revealCloudflareTarget(value, key)).toThrow("Notification target is invalid.");
     }
-    expect(() => revealCloudflareTarget(envelope, "wrong-fake-key")).toThrow("Notification target is invalid.");
+    expect(() => revealCloudflareTarget(envelope, "wrong-fake-key")).toThrow("Notification target could not be authenticated.");
   });
 });
