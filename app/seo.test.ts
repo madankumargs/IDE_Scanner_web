@@ -5,11 +5,13 @@ import { seoGuides } from "@/lib/seoGuides";
 import type { PublicRegistrySnapshot } from "@/lib/publicRegistrySnapshot";
 import { metadata as workspaceMetadata } from "./workspace/layout";
 import { generateMetadata } from "./guides/[slug]/page";
+import { generateMetadata as generateReleaseMetadata } from "./extensions/[id]/versions/[version]/page";
 
 const registryReads = vi.hoisted(() => ({
   getPublicInventory: vi.fn(),
   getExtensionProduct: vi.fn(),
   getVersionProduct: vi.fn(),
+  getPublicVersionSummary: vi.fn(),
   getPublicRegistryProduct: vi.fn(),
 }));
 vi.mock("@/lib/productData", () => registryReads);
@@ -125,5 +127,34 @@ describe("search discovery", () => {
       expect(metadata.description).toBeTruthy();
     }
     expect((await generateMetadata({ params: Promise.resolve({ slug: "missing" }) })).robots).toMatchObject({ index: false });
+  });
+});
+
+describe("canonical exact release metadata identity", () => {
+  it.each([
+    { verified: false },
+    { original_registry_artifact: false },
+    { signature: { package_integrity: { matched: false } } },
+    { signature: { metadata_matches_artifact: false } },
+  ])("returns noindex for an explicit artifact contradiction %j", async (identity) => {
+    const id = "Publisher.tool", version = "1.0.0";
+    registryReads.getPublicVersionSummary.mockResolvedValue({
+      extension: { id, display_name: "Tool", registry: "vs-marketplace" },
+      scan: { id: "published-scan", artifact_sha256: digest, analysis_status: "complete",
+        artifact_identity: { registry: "vs-marketplace", ...identity } },
+    });
+    const metadata = await generateReleaseMetadata({ params: Promise.resolve({ id, version }) });
+    expect(metadata.alternates?.canonical).toBe("/extensions/Publisher.tool/versions/1.0.0");
+    expect(metadata.robots).toMatchObject({ index: false });
+  });
+  it("does not noindex solely because detached signature verification is unsupported", async () => {
+    const id = "Publisher.tool", version = "2.0.0";
+    registryReads.getPublicVersionSummary.mockResolvedValue({
+      extension: { id, display_name: "Tool", registry: "vs-marketplace" },
+      scan: { id: "published-scan", artifact_sha256: digest, analysis_status: "complete",
+        artifact_identity: { registry: "vs-marketplace", signature: { verified: false, verification_supported: false } } },
+    });
+    const metadata = await generateReleaseMetadata({ params: Promise.resolve({ id, version }) });
+    expect(metadata.robots).toMatchObject({ index: true });
   });
 });

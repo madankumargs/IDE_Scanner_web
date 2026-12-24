@@ -141,7 +141,7 @@ it("fetches only the bounded attestation and exact product from a 10,000-entry g
 
 it("uses only the same generation's inventory for an older v2 import without the compact header", async () => {
   importFixture("old-v2");
-  db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND (section='publication' OR section='extension-meta-index' OR section LIKE 'extension-meta:%')").run("old-v2");
+  db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND (section='publication' OR section='extension-meta-index' OR section LIKE 'extension-meta:%' OR section='seo-index' OR section LIKE 'seo-page:%')").run("old-v2");
   bindFixture();
   await expect(getPublicRegistryProduct(id)).resolves.toEqual(fixtureProduct("old-v2"));
   expect(queries.find(query => query.args.includes("inventory"))?.args).toEqual(["old-v2", "inventory"]);
@@ -221,17 +221,17 @@ function activateVerifierFixture(label: string) {
 it("the actual importer and promotion verifier agree on the new exact metadata generation", () => {
   const { input, built, row } = activateVerifierFixture("verified");
   const expected = expectedRegistryPublication(input);
-  expect(expected.expectedSections).toBe(9);
+  expect(expected.expectedSections).toBe(10);
   const actual = row()!;
   expect(actual.publication_id).toBe(built.publicationId);
-  expect(actual.sections).toBe(9);
+  expect(actual.sections).toBe(10);
   expect(actual.metadata_sections).toBe(1);
   expect(assertRegistryPublicationState(expected, actual)).toEqual(actual);
 });
 
 it("six-section compatibility is explicit, never accepted for a new import", () => {
   const { input, built, row } = activateVerifierFixture("legacy-verifier");
-  db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND (section='publication' OR section='extension-meta-index' OR section LIKE 'extension-meta:%')").run(built.publicationId);
+  db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND (section='publication' OR section='extension-meta-index' OR section LIKE 'extension-meta:%' OR section='seo-index' OR section LIKE 'seo-page:%')").run(built.publicationId);
   const actual = row()!;
   expect(actual.sections).toBe(6);
   expect(() => assertRegistryPublicationState(expectedRegistryPublication(input), actual)).toThrow(/generation digest and chunk counts/);
@@ -260,7 +260,7 @@ it.each(["invalid-sha", "other-sha", "extra-field", "invalid-json"])("rejects a 
 
 it("seven-section header-only history remains an explicit compatibility mode", () => {
   const { input, built, row } = activateVerifierFixture("header-only");
-  db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND (section='extension-meta-index' OR section LIKE 'extension-meta:%')").run(built.publicationId);
+  db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND (section='extension-meta-index' OR section LIKE 'extension-meta:%' OR section='seo-index' OR section LIKE 'seo-page:%')").run(built.publicationId);
   const actual = row()!;
   expect(actual.sections).toBe(7);
   expect(() => assertRegistryPublicationState(expectedRegistryPublication(input), actual)).toThrow(/generation digest and chunk counts/);
@@ -339,7 +339,7 @@ it("invalid present metadata marker denies the scoped summary without a large fa
 
 it("header-only generation fallback pins both old catalog and inventory across pointer rotation", async () => {
   importFixture("header-a");
-  db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND (section='extension-meta-index' OR section LIKE 'extension-meta:%')").run("header-a");
+  db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND (section='extension-meta-index' OR section LIKE 'extension-meta:%' OR section='seo-index' OR section LIKE 'seo-page:%')").run("header-a");
   importFixture("header-b", 1, false);
   bindFixture(() => {
     db.prepare("UPDATE registry_publication_state SET publication_id='header-b' WHERE state_key='active'").run();
@@ -363,7 +363,7 @@ it("published metadata does not duplicate catalog-only extensions", () => {
   const input = { ...snapshot("sparse"), catalog: Array.from({ length: 1000 }, (_, i) => ({ id: "fixture.unpublished-" + i })) };
   const expected = expectedRegistryPublication(input);
   expect(expected.metadataIndex).toEqual({ schema_version: 1, extension_count: 1, release_count: 1 });
-  expect(expected.expectedSections).toBe(9);
+  expect(expected.expectedSections).toBe(10);
 });
 
 it("rejects an oversized metadata chunk before transporting its payload", async () => {

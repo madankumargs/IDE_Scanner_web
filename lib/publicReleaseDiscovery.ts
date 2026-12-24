@@ -18,14 +18,11 @@ export const extensionProfileIds = [
   "ms-playwright.playwright",
 ] as const;
 
-export function publicReleasePath(id: string, version: string) {
-  return `/extensions/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}`;
-}
+export { publicReleasePath } from "@/lib/seoPublication.mjs";
+import { publicReleasePath, isIndexablePublicScan } from "@/lib/seoPublication.mjs";
 
 export function isIndexablePublicRelease(scan: Record<string, unknown> | null | undefined) {
-  return scan?.analysis_status === "complete"
-    && /^[a-f0-9]{64}$/i.test(String(scan.artifact_sha256 || ""))
-    && scan.assessment_current !== false;
+  return isIndexablePublicScan(scan);
 }
 
 export const loadPublicRelease = cache(async (id: string, version: string) => {

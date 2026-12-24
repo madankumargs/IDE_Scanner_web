@@ -20,3 +20,17 @@ test("compare and monitor have a primary heading in the initial HTML", async ({ 
   expect(await compare.text()).toMatch(/<h1[^>]*>What changed in this extension update\?/);
   expect(await monitor.text()).toMatch(/<h1[^>]*>VS Code extension release monitoring/);
 });
+
+test("legacy sitemap index advertises the root sitemap without inventing release pages", async ({ request }) => {
+  const index = await request.get("/sitemap-index.xml");
+  expect(index.status()).toBe(200);
+  expect(index.headers()["content-type"]).toContain("application/xml");
+  const xml = await index.text();
+  expect(xml).toContain("<sitemapindex");
+  expect(xml).toContain("https://abscissa.dev/sitemap.xml");
+  expect(xml).not.toContain("sitemap-releases.xml");
+  const robots = await request.get("/robots.txt");
+  expect(await robots.text()).toContain("Sitemap: https://abscissa.dev/sitemap-index.xml");
+  const invalid = await request.get("/sitemap-releases.xml?generation=bogus&page=0");
+  expect(invalid.status()).toBe(404);
+});

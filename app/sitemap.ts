@@ -3,13 +3,16 @@ import { seoGuides } from "@/lib/seoGuides";
 import { researchArticles } from "@/lib/research";
 import { extensionProfileIds, getDiscoverablePublicReleases } from "@/lib/publicReleaseDiscovery";
 
+import { readSeoIndex } from "@/lib/seoSitemaps";
+
 const BASE_URL = "https://abscissa.dev";
 
 // Read the current public inventory at request time on the Worker.
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const releases = await getDiscoverablePublicReleases().catch(() => []);
+  const index = await readSeoIndex();
+  const releases = index.kind === "legacy" ? await getDiscoverablePublicReleases().catch(() => []) : [];
   const staticRoutes: Array<[string, number, MetadataRoute.Sitemap[number]["changeFrequency"]]> = [
     ["/", 1, "weekly"],
     ["/pricing", 0.9, "weekly"],

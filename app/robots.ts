@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
       allow: "/",
       disallow: ["/admin", "/api/", "/auth/", "/account", "/settings", "/reports/", "/history", "/inventory"],
     },
-    sitemap: "https://abscissa.dev/sitemap.xml",
+    sitemap: ["https://abscissa.dev/sitemap.xml", "https://abscissa.dev/sitemap-index.xml"],
     host: "https://abscissa.dev",
   };
 }

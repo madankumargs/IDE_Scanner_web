@@ -3,6 +3,7 @@ import { compactRegistryPublicationHeader } from "../lib/registryPublicationHead
 
 import { BASE_REGISTRY_SECTION_KEYS, registryPublicationSections } from "./registry-publication-sections.mjs";
 import { REGISTRY_EXTENSION_METADATA_INDEX, validateExtensionMetadataIndex } from "../lib/publicRegistryExtensionMetadata.mjs";
+import { SEO_INDEX_KEY, parseSeoManifest } from "../lib/seoPublication.mjs";
 const chunkSize = 80000;
 const countChunks = value => Math.max(1, Math.ceil(JSON.stringify(value).length / chunkSize));
 
@@ -18,14 +19,18 @@ SELECT s.publication_id,
   (SELECT payload FROM registry_section_chunks_v2
     WHERE publication_id=s.publication_id AND section='extension-meta-index' AND chunk_index=0) AS metadata_index,
   (SELECT COUNT(DISTINCT section) FROM registry_section_chunks_v2
-    WHERE publication_id=s.publication_id AND section LIKE 'extension-meta:%') AS metadata_sections
+    WHERE publication_id=s.publication_id AND section LIKE 'extension-meta:%') AS metadata_sections,
+  (SELECT payload FROM registry_section_chunks_v2
+    WHERE publication_id=s.publication_id AND section='seo-index' AND chunk_index=0) AS seo_index,
+  (SELECT COUNT(DISTINCT section) FROM registry_section_chunks_v2
+    WHERE publication_id=s.publication_id AND section LIKE 'seo-page:%') AS seo_sections
 FROM registry_publication_state s WHERE s.state_key='active' LIMIT 1;
 `;
 
-export function expectedRegistryPublication(snapshot, { legacy = false, metadata = true } = {}) {
+export function expectedRegistryPublication(snapshot, { legacy = false, metadata = true, seo = true } = {}) {
   const header = compactRegistryPublicationHeader(snapshot.inventory?.publication);
   if (!header) throw new Error("Expected snapshot has no valid compact publication identity.");
-  const format = legacy ? "legacy" : metadata ? "metadata" : "header";
+  const format = legacy ? "legacy" : metadata ? seo ? "seo" : "metadata" : "header";
   const sections = registryPublicationSections(snapshot, format);
   return {
     expectedSectionChunks: sections.reduce((total, [, value]) => total + countChunks(value), 0),
@@ -36,6 +41,7 @@ export function expectedRegistryPublication(snapshot, { legacy = false, metadata
     snapshotDigest: createHash("sha256").update(JSON.stringify(snapshot)).digest("hex").slice(0, 16),
     publicationHeader: legacy ? null : header,
     metadataIndex: sections.find(([name]) => name === REGISTRY_EXTENSION_METADATA_INDEX)?.[1] ?? null,
+    seoIndex: sections.find(([name]) => name === SEO_INDEX_KEY)?.[1] ?? null,
   };
 }
 
@@ -50,7 +56,7 @@ export function assertRegistryPublicationState(expected, row) {
   }
   if (expected.publicationHeader === null) {
     if (expected.expectedSections !== BASE_REGISTRY_SECTION_KEYS.length || row.publication_header != null
-      || row.metadata_index != null || Number(row.metadata_sections) !== 0) throw new Error("Unexpected header in explicitly verified legacy generation.");
+      || row.metadata_index != null || Number(row.metadata_sections) !== 0 || row.seo_index != null || Number(row.seo_sections) !== 0) throw new Error("Unexpected header in explicitly verified legacy generation.");
     return row;
   }
   let header;
@@ -62,13 +68,22 @@ export function assertRegistryPublicationState(expected, row) {
   }
   if (expected.metadataIndex === null) {
     if (expected.expectedSections !== BASE_REGISTRY_SECTION_KEYS.length + 1 || row.metadata_index != null
-      || Number(row.metadata_sections) !== 0) throw new Error("Unexpected metadata in explicitly verified header-only generation.");
+      || Number(row.metadata_sections) !== 0 || row.seo_index != null || Number(row.seo_sections) !== 0) throw new Error("Unexpected metadata in explicitly verified header-only generation.");
   } else {
     let marker;
     try { marker = JSON.parse(row.metadata_index); } catch { throw new Error("Active extension metadata index is malformed."); }
     if (!validateExtensionMetadataIndex(marker) || JSON.stringify(marker) !== JSON.stringify(expected.metadataIndex)
       || Number(row.metadata_sections) !== expected.metadataIndex.extension_count) {
       throw new Error("Active extension metadata index does not match the publication.");
+    }
+  }
+  if (expected.seoIndex === null) {
+    if (row.seo_index != null || Number(row.seo_sections) !== 0) throw new Error("Unexpected SEO index in explicitly verified historical generation.");
+  } else {
+    const manifest = parseSeoManifest(row.seo_index, row.publication_header);
+    if (!manifest || JSON.stringify(JSON.parse(row.seo_index)) !== JSON.stringify(expected.seoIndex)
+      || Number(row.seo_sections) !== manifest.pages.length) {
+      throw new Error("Active SEO index does not match the snapshot attestation and exact page commitments.");
     }
   }
   return row;
