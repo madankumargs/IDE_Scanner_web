@@ -25,6 +25,7 @@ const special = new Map([
   ["app_scan_runner_status","regenerate_telemetry_do_not_replay"],
   // Current authority/control state is not reclaimed historical state.
   ["app_team_state","preserve_current_workspace_state_operator_review_no_delivery_replay"],
+  ["app_team_badges","preserve_current_badge_tokens_visibility_revocation_operator_review"],
   ["app_admin_members","preserve_current_admin_acl_operator_review"],
   ["app_admin_audit","preserve_current_append_only_admin_audit_operator_review"],
   ["app_admin_incidents","preserve_current_incident_dedup_no_notification_replay"],
@@ -69,7 +70,7 @@ const special = new Map([
 // specific operator decision when records are present. Historical credentials
 // remain in read-only archives; the new generation must never activate them.
 const currentOperatorReview = new Set([
-  "app_team_state","app_sessions","app_team_invitations","app_email_auth_challenges","app_email_auth_codes",
+  "app_team_state","app_team_badges","app_sessions","app_team_invitations","app_email_auth_challenges","app_email_auth_codes",
   "app_admin_members","app_admin_audit","app_admin_incidents","app_admin_sso_tickets",
   "app_oauth_clients","app_oauth_authorization_codes","app_oauth_access_tokens","app_oauth_refresh_tokens",
   "app_workspace_api_keys","app_analytics_events","app_analytics_limits","app_blog_posts",
@@ -273,6 +274,18 @@ function reportLinkParity(previous,legacy,inventory){
   return counts;
 }
 
+// Usage is reporting/accounting, not a credential authority. An orphan may
+// be legitimate retention after key deletion, but must be explicitly
+// reconciled instead of manufacturing a replacement credential or hiding it.
+function keyUsageParity(db,inventory){
+  if(!inventory.has("app_api_key_usage"))return null;
+  if(!hasColumns(inventory,"app_api_key_usage",["key_id"])||!hasColumns(inventory,"app_workspace_api_keys",["id"]))return {valid:false,total:inventory.get("app_api_key_usage").rows,orphaned:null};
+  const row=db.prepare(`SELECT COUNT(*) AS total,sum(CASE WHEN k.id IS NULL THEN 1 ELSE 0 END) AS orphaned
+    FROM app_api_key_usage u LEFT JOIN app_workspace_api_keys k ON k.id=u.key_id`).get();
+  const orphaned=Number(row.orphaned||0);
+  return {valid:orphaned===0,total:Number(row.total),orphaned};
+}
+
 export function planFreshScanGeneration(previous,legacy,fresh){
   const readOnlyChecks={previous:Number(previous.prepare("PRAGMA query_only").get().query_only)===1,legacy:Number(legacy.prepare("PRAGMA query_only").get().query_only)===1,fresh:Number(fresh.prepare("PRAGMA query_only").get().query_only)===1};
   if(!Object.values(readOnlyChecks).every(Boolean))throw new Error("Preflight requires query-only snapshot connections.");
@@ -307,6 +320,7 @@ export function planFreshScanGeneration(previous,legacy,fresh){
     .map(row=>({table:row.table,rows:row.fresh_rows}));
   const batches={previous:batchQueueCounts(previous,prev),legacy:batchQueueCounts(legacy,old),fresh:batchQueueCounts(fresh,target)};
   const reportLinks=contractsReady?reportLinkParity(previous,legacy,prev):null;
+  const keyUsage={previous:keyUsageParity(previous,prev),legacy:keyUsageParity(legacy,old)};
   const blockers=[];
   if(unknown.length)blockers.push("Unknown metadata table classifications require operator review.");
   if(operatorReviews.length)blockers.push("Sensitive credentials, archive routing, admin/retention or external-action state require explicit operator disposition.");
@@ -320,6 +334,7 @@ export function planFreshScanGeneration(previous,legacy,fresh){
   const currentBatch=batches.previous;
   if(currentBatch?.valid&&(currentBatch.queued_batches||currentBatch.running_batches||currentBatch.queued_items||currentBatch.active_items||currentBatch.queued_attempts||currentBatch.active_attempts||currentBatch.occupied_slots||currentBatch.slot_count!==2||currentBatch.unexpected_slot_ids))blockers.push("Current nonterminal batches, attempts or lease/slot configuration require explicit reconciliation; never replay archives.");
   if(reportLinks&&(!reportLinks.valid||reportLinks.invalid_notice_links||reportLinks.invalid_quality_case_links||reportLinks.invalid_review_pointers))blockers.push("Current correction notice or quality review references cannot be reconciled to exact historical identities.");
+  if(keyUsage.previous&&!keyUsage.previous.valid)blockers.push("Current API key accounting has unresolved key associations requiring operator retention review; never create or revive a key to repair accounting.");
   if(seeds.present&&!seeds.accepted)blockers.push("Fresh target batch slot schema or idle seed rows differ from the exact documented 0021 initialization.");
   if(nonempty.length)blockers.push("Fresh target is not empty; refuse automatic overwrite or duplicate copy.");
   if(!rollback.valid)blockers.push("Current active release and exact members are not a verified rollback pointer.");
@@ -327,7 +342,7 @@ export function planFreshScanGeneration(previous,legacy,fresh){
     status:blockers.length?"BLOCKED":"READY_FOR_OPERATOR_REVIEW",activation_authorized:false,read_only_snapshot_checks:readOnlyChecks,
     table_counts:inventory,unknown_table_count:unknown.length,operator_review_tables:operatorReviews,schema_mismatches:mismatches,missing_required_tables:missing,missing_identity_contracts:missingContracts,
     foreign_key_violation_counts:fkViolations,collision_counts:{reports:scans,jobs},subscriber_mapping_counts:subscribers,guest_acl_counts:guest,
-    queue_counts:queue,batch_queue_counts:batches,report_link_counts:reportLinks,fresh_schema_seeds:seeds,fresh_nonempty_tables:nonempty,rollback_pointer_fingerprints:{...rollback,previous_schema_sha256:schemaFingerprint(prev),legacy_schema_sha256:schemaFingerprint(old),fresh_schema_sha256:schemaFingerprint(target)},
+    queue_counts:queue,batch_queue_counts:batches,report_link_counts:reportLinks,key_usage_link_counts:keyUsage,fresh_schema_seeds:seeds,fresh_nonempty_tables:nonempty,rollback_pointer_fingerprints:{...rollback,previous_schema_sha256:schemaFingerprint(prev),legacy_schema_sha256:schemaFingerprint(old),fresh_schema_sha256:schemaFingerprint(target)},
     blockers,
     note:"Counts and integrity fingerprints only. This preflight does not copy data or authorize cutover; report digest, source preview, subscriber/guest/team ACL and rollback parity still require separate staged rehearsal.",
   };
