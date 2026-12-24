@@ -1,3 +1,4 @@
+import { compactRegistryPublicationHeader } from "../lib/registryPublicationHeader.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -53,17 +54,27 @@ export function validateRegistrySnapshot(snapshot) {
   return snapshot;
 }
 
-export function buildRegistryImportSql(snapshot, {
-  generatedAt = String(snapshot.generated_at || new Date().toISOString()),
-  createdAt = new Date().toISOString(),
-  publicationId,
-} = {}) {
+/** @param {{ generatedAt?: string, createdAt?: string, publicationId?: string }} [options] */
+export function buildRegistryImportSql(snapshot, options = {}) {
+  const {
+    generatedAt = String(snapshot.generated_at || new Date().toISOString()),
+    createdAt = new Date().toISOString(),
+    publicationId,
+  } = options;
   validateRegistrySnapshot(snapshot);
   const snapshotDigest = crypto.createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
   const id = publicationId || `registry-${Date.now()}-${snapshotDigest.slice(0, 16)}`;
   const statements = [
     `INSERT INTO registry_publications (id, generated_at, created_at) VALUES (${sql(id)}, ${sql(generatedAt)}, ${sql(createdAt)});`,
   ];
+
+  // Stage a small accuracy-attestation header in the same generation. Exact
+  // product requests no longer need to load the full public inventory.
+  const publicationHeader = compactRegistryPublicationHeader(snapshot.inventory.publication);
+  if (!publicationHeader) throw new Error("Public registry snapshot has an invalid compact publication attestation.");
+  statements.push(
+    `INSERT INTO registry_section_chunks_v2 (publication_id, section, chunk_index, generated_at, payload) VALUES (${sql(id)}, 'publication', 0, ${sql(generatedAt)}, ${sql(JSON.stringify(publicationHeader))});`,
+  );
 
   for (const section of sections) {
     chunks(snapshot[section]).forEach((payload, chunkIndex) => {

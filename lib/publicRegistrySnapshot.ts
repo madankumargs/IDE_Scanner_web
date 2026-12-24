@@ -9,8 +9,7 @@ import type {
 } from "@/lib/productData";
 import {
   getCloudflareRegistryPublication,
-  getCloudflareRegistrySection,
-  getCloudflareRegistryProduct,
+  getCloudflareRegistryProductWithProof,
   getCloudflareRegistrySnapshot,
 } from "@/lib/cloudflareRegistry";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
@@ -120,11 +119,14 @@ const productRead = cache(async function productRead(
     const asset = await registryProductAsset(assets,id,view,active?.id);
     if (asset || !active) return asset;
   }
-  const cloudflareInventory = await getCloudflareRegistrySection<PublicInventory>("inventory");
-  const cloudflareProduct = hasAccuracyGateAttestation(cloudflareInventory?.publication)
-    ? await getCloudflareRegistryProduct<PublicRegistryProduct>(id)
-    : null;
-  if (cloudflareProduct || assets) return cloudflareProduct;
+  const proof = await getCloudflareRegistryProductWithProof<PublicRegistryProduct>(id, hasAccuracyGateAttestation);
+  const candidate = proof.product;
+  const cloudflareProduct = typeof candidate?.extension?.id === "string"
+    && candidate.extension.id.toLowerCase() === id.toLowerCase()
+    && Array.isArray(candidate.versions) && Array.isArray(candidate.scans) ? candidate : null;
+  // A current active generation is authoritative, including for a miss or
+  // invalid evidence. Never relabel an older public mirror as this generation.
+  if (cloudflareProduct || proof.source === "active" || assets) return cloudflareProduct;
   const snapshot = await getPublicRegistrySnapshot();
   if (!snapshot) return null;
   if (process.env.PLAYWRIGHT_TEST_FIXTURES === "1" && id.toLowerCase() === "e2e.guest-scan") {
