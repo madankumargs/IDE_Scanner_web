@@ -64,7 +64,7 @@ beforeEach(() => {
   mocks.requireTeamRole.mockResolvedValue(undefined);
   mocks.entitlement.mockResolvedValue({ plan: "team" });
   mocks.serviceDb.mockReturnValue({ from: selectLegacy });
-  mocks.legacySelect.mockResolvedValue({ id: "legacy-key", team_id: "legacy-team", revoked_at: null });
+  mocks.legacySelect.mockResolvedValue({ data: { id: "legacy-key", team_id: "legacy-team", revoked_at: null }, error: null });
   mocks.legacyUpdate.mockResolvedValue({});
   mocks.legacyInsert.mockImplementation((input) => ({ select: () => ({ single: async () => ({data:{id:"legacy-issuance", label:input.label, key_prefix:input.key_prefix},error:null}) }) }));
   mocks.workspaceState.mockResolvedValue({ inventory: { devices: [], installations: [], last_import_at: null }, capability_graph: null, audit: [] });
