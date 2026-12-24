@@ -121,7 +121,8 @@ const productRead = cache(async function productRead(
   }
   const proof = await getCloudflareRegistryProductWithProof<PublicRegistryProduct>(id, hasAccuracyGateAttestation);
   const candidate = proof.product;
-  const cloudflareProduct = candidate?.extension?.id?.toLowerCase() === id.toLowerCase()
+  const cloudflareProduct = typeof candidate?.extension?.id === "string"
+    && candidate.extension.id.toLowerCase() === id.toLowerCase()
     && Array.isArray(candidate.versions) && Array.isArray(candidate.scans) ? candidate : null;
   // A current active generation is authoritative, including for a miss or
   // invalid evidence. Never relabel an older public mirror as this generation.
