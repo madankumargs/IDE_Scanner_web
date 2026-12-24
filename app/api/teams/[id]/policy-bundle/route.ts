@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticated } from "@/lib/auth";
 import { privateDb } from "@/lib/cloudflarePrivate";
-import { readStoredReportJson } from "@/lib/cloudflareReportJson";
-import { reportObjectBucket } from "@/lib/cloudflareReportObjectBucket";
+import { readGenerationReportJson } from "@/lib/cloudflareGenerationReportReader";
 import { getWorkspaceState } from "@/lib/cloudflareWorkspace";
 import { serviceDb } from "@/lib/supabase";
 import { buildExtensionPolicyBundle, type ExtensionPolicyDecisionRow } from "@/lib/extensionPolicy";
@@ -134,7 +133,7 @@ async function cloudflareReportFields(
   version: string,
 ): Promise<Record<string, unknown>> {
   if (!row?.report_json || !row.scan_id) return {};
-  const reportJson = await readStoredReportJson(String(row.scan_id), String(row.report_json), privateDb(), reportObjectBucket());
+  const reportJson = await readGenerationReportJson(String(row.scan_id), String(row.report_json), privateDb());
   if (!reportJson) return {};
   let bundle: Record<string, unknown>;
   try {

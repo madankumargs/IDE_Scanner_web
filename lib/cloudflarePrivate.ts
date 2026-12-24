@@ -50,6 +50,18 @@ export type AppAuthUser = AppUser & {
 export function privateDb(): PrivateDatabase {
   try {
     const env = getCloudflareContext().env as unknown as Record<string, unknown>;
+    const freshMode = (typeof env.ABSCISSA_FRESH_SCAN_GENERATION === "string" && env.ABSCISSA_FRESH_SCAN_GENERATION.trim()
+      ? env.ABSCISSA_FRESH_SCAN_GENERATION : process.env.ABSCISSA_FRESH_SCAN_GENERATION) === "1";
+    if (freshMode) {
+      // Never route fresh-mode writes into the historic registry fallback.
+      // Require all three explicitly distinct binding handles before serving
+      // the fresh generation; operators must additionally verify database IDs.
+      const primary = env.ABSCISSA_SCAN_DATA as PrivateDatabase | undefined;
+      const previous = env.ABSCISSA_PREVIOUS_SCAN_DATA;
+      const legacy = env.ABSCISSA_LEGACY_SCAN_DATA;
+      if (primary && previous && legacy && primary !== previous && primary !== legacy && previous !== legacy) return primary;
+      throw new Error("Fresh Cloudflare scan generation bindings are incomplete or ambiguous.");
+    }
     const db = (env.ABSCISSA_SCAN_DATA || env.ABSCISSA_REGISTRY) as PrivateDatabase | undefined;
     if (db) return db;
   } catch {
@@ -62,6 +74,17 @@ export function legacyScanDb(): PrivateDatabase | null {
   try {
     const env = getCloudflareContext().env as unknown as Record<string, unknown>;
     return (env.ABSCISSA_LEGACY_SCAN_DATA as PrivateDatabase | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Explicit historical binding for the former writable generation. This is
+// read-only by contract; it is never used by privateDb() or any writer.
+export function previousScanDb(): PrivateDatabase | null {
+  try {
+    const env = getCloudflareContext().env as unknown as Record<string, unknown>;
+    return (env.ABSCISSA_PREVIOUS_SCAN_DATA as PrivateDatabase | undefined) ?? null;
   } catch {
     return null;
   }

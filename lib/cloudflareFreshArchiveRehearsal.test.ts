@@ -3,24 +3,18 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const harness = vi.hoisted(() => ({ fresh: vi.fn(), resolve: vi.fn(), readPointer: vi.fn() }));
+const harness = vi.hoisted(() => ({ fresh: vi.fn(), resolve: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/cloudflarePrivate", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/cloudflarePrivate")>()),
   privateDb: harness.fresh,
-  legacyScanDb: vi.fn(() => null),
-}));
-vi.mock("./cloudflareReportJson", async importOriginal => ({
-  ...(await importOriginal<typeof import("./cloudflareReportJson")>()),
-  // Offline rehearsal only: bridge the fresh metadata pointer into the actual
-  // app product reader. Production activation will explicitly wire this
-  // contract when the ACL route, historical bindings and rollout are ready.
-  readStoredReportJson: harness.readPointer,
+  previousScanDb: () => harness.resolve("previous"),
+  legacyScanDb: () => harness.resolve("legacy"),
 }));
 import type { PrivateDatabase } from "./cloudflarePrivate";
 import { sessionHash } from "./cloudflarePrivate";
-import { createScanArchivePointer, readArchivedScanReport, readArchivedScanPreview, type ExactScanIdentity, type ScanArchiveGeneration } from "./cloudflareScanArchive";
-import { getCloudflareAuthorizedScanProduct, getCloudflareScanProduct } from "./cloudflareDeepScan";
+import { createScanArchivePointer, readArchivedScanReport, type ExactScanIdentity, type ScanArchiveGeneration } from "./cloudflareScanArchive";
+import { getCloudflareAuthorizedScanProduct, getCloudflareScanProduct, getCloudflarePublishedScanProduct, getCloudflareSourcePreview } from "./cloudflareDeepScan";
 
 type Value = string | number | null;
 type Row = Record<string, Value>;
@@ -123,7 +117,7 @@ beforeEach(async () => {
   addReport(legacy,"legacy-guest","guest_trial");
   addReport(legacy,"legacy-unpublished","public_intelligence");
   legacy.prepare("INSERT INTO app_guest_scan_access(job_id,token_hash,trial_key,created_at) VALUES('job-legacy-guest',?,'fixture-trial',?)").run(sessionHash(guestToken),ts);
-  previous.prepare("INSERT INTO app_scan_publication_releases(id,policy_version,ruleset_version,score_schema_version,scanner_build,expected_reports,report_count_at_activation,active,created_at,accuracy_gate_corpus_id,accuracy_gate_corpus_version,accuracy_gate_sha256) VALUES('fixture-release','fixture','fixture','fixture','fixture',1,1,1,?,'fixture','1',?)").run(ts,artifact);
+  previous.prepare("INSERT INTO app_scan_publication_releases(id,policy_version,ruleset_version,score_schema_version,scanner_build,expected_reports,report_count_at_activation,active,created_at,activated_at,accuracy_gate_corpus_id,accuracy_gate_corpus_version,accuracy_gate_sha256) VALUES('fixture-release','fixture','fixture','fixture','fixture',1,1,1,?,?,'fixture','1',?)").run(ts,ts,artifact);
   previous.prepare("INSERT INTO app_scan_publication_release_reports(release_id,scan_id,extension_id,version,artifact_sha256) VALUES('fixture-release','previous-public','fixture.example','1.0.0',?)").run(artifact);
   // Copy current account state only into a schema created by ordinary
   // migrations, preserving constraints. Old account IDs are resolved through
@@ -136,13 +130,8 @@ beforeEach(async () => {
   previous.exec("PRAGMA query_only=ON");legacy.exec("PRAGMA query_only=ON");
   harness.fresh.mockReset().mockReturnValue(readD1(fresh));
   harness.resolve.mockReset().mockImplementation((generation: ScanArchiveGeneration)=>readD1(generation==="previous"?previous:legacy));
-  harness.readPointer.mockReset().mockImplementation(async (scanId:string,stored:string,db:PrivateDatabase)=>{
-    const row=await db.prepare("SELECT scan_id,extension_id,version,artifact_sha256 FROM app_scan_reports WHERE scan_id=?").bind(scanId).first<ExactScanIdentity>();
-    if(!row)return null;
-    return (await readArchivedScanReport(stored,row,harness.resolve,actualLoad))?.reportJson ?? null;
-  });
 });
-afterEach(()=>{fresh.close();previous.close();legacy.close()});
+afterEach(()=>{vi.unstubAllEnvs();fresh.close();previous.close();legacy.close()});
 
 describe("isolated two-archive to fresh metadata generation rehearsal",()=>{
   it("keeps account state, manifest, exact reports and historical subscriber/guest permissions without copying report chunks",async()=>{
@@ -151,6 +140,7 @@ describe("isolated two-archive to fresh metadata generation rehearsal",()=>{
     expect(fresh.prepare("SELECT state_json FROM app_team_state WHERE team_id='fixture-team'").get()).toEqual(previous.prepare("SELECT state_json FROM app_team_state WHERE team_id='fixture-team'").get());
     expect(fresh.prepare("SELECT token_hash,user_id FROM app_sessions").get()).toEqual(previous.prepare("SELECT token_hash,user_id FROM app_sessions").get());
     expect(await getCloudflareScanProduct("fixture.example","1.0.0","previous-public",true)).toMatchObject({scan:{id:"previous-public",artifact_sha256:artifact}});
+    expect(await getCloudflarePublishedScanProduct("fixture.example","1.0.0","previous-public")).toMatchObject({scan:{id:"previous-public",artifact_sha256:artifact}});
     harness.resolve.mockClear();
     expect(await getCloudflareScanProduct("fixture.example","1.0.0","legacy-unpublished",true)).toBeNull();
     expect(await getCloudflareAuthorizedScanProduct("fixture.example","1.0.0","legacy-private","other")).toBeNull();
@@ -159,8 +149,24 @@ describe("isolated two-archive to fresh metadata generation rehearsal",()=>{
     expect(await getCloudflareAuthorizedScanProduct("fixture.example","1.0.0","legacy-private","member")).toMatchObject({scan:{id:"legacy-private",artifact_sha256:artifact}});
     expect(await getCloudflareAuthorizedScanProduct("fixture.example","1.0.0","previous-private","member")).toMatchObject({scan:{id:"previous-private"}});
     expect(await getCloudflareAuthorizedScanProduct("fixture.example","1.0.0","legacy-guest",undefined,guestToken)).toMatchObject({scan:{id:"legacy-guest"}});
-    const pointer=String(fresh.prepare("SELECT report_json FROM app_scan_reports WHERE scan_id='legacy-private'").get()?.report_json);
-    expect(await readArchivedScanPreview(pointer,expected["legacy-private"],"src/a.js",harness.resolve,actualLoad)).toMatchObject({content:"const artifact = \"legacy-private\";"});
+    expect(await getCloudflareSourcePreview("fixture.example","1.0.0","legacy-private","src/a.js",artifact)).toMatchObject({content:"const artifact = \"legacy-private\";"});
+    harness.resolve.mockClear();
+    expect(await getCloudflareSourcePreview("fixture.example","1.0.0","legacy-private","src/a.js","e".repeat(64))).toBeNull();
+    expect(harness.resolve).not.toHaveBeenCalled();
+  });
+  it("refuses ambiguous historical IDs and missing configured generations when primary metadata is absent",async()=>{
+    fresh.prepare("DELETE FROM app_scan_reports WHERE scan_id='legacy-private'").run();
+    fresh.prepare("DELETE FROM app_scan_job_subscribers WHERE job_id='job-legacy-private'").run();
+    fresh.prepare("DELETE FROM app_scan_jobs WHERE id='job-legacy-private'").run();
+    expect(await getCloudflareAuthorizedScanProduct("fixture.example","1.0.0","legacy-private","member")).toMatchObject({scan:{id:"legacy-private"}});
+    vi.stubEnv("ABSCISSA_FRESH_SCAN_GENERATION","1");
+    harness.resolve.mockImplementation((generation:ScanArchiveGeneration)=>generation==="legacy"?readD1(legacy):null);
+    expect(await getCloudflareAuthorizedScanProduct("fixture.example","1.0.0","legacy-private","member")).toBeNull();
+    harness.resolve.mockImplementation((generation:ScanArchiveGeneration)=>readD1(generation==="legacy"?legacy:previous));
+    previous.exec("PRAGMA query_only=OFF");
+    addReport(previous,"legacy-private","user_request","member");
+    previous.exec("PRAGMA query_only=ON");
+    expect(await getCloudflareAuthorizedScanProduct("fixture.example","1.0.0","legacy-private","member")).toBeNull();
   });
   it("rejects mismatched archive pointers, identity collisions and backend failures without fallback",async()=>{
     const pointer=String(fresh.prepare("SELECT report_json FROM app_scan_reports WHERE scan_id='legacy-private'").get()?.report_json);

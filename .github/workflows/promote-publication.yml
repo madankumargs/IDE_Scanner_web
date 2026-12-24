@@ -208,6 +208,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 26e873c5d55e5e386df482c9dbe8bcd7
           CLOUDFLARE_SCAN_DATABASE: abscissa-scan-data
+          CLOUDFLARE_PREVIOUS_SCAN_DATABASE: ${{ vars.CLOUDFLARE_PREVIOUS_SCAN_DATABASE }}
+          CLOUDFLARE_LEGACY_SCAN_DATABASE: ${{ vars.CLOUDFLARE_LEGACY_SCAN_DATABASE }}
+          ABSCISSA_REPORT_OBJECT_BUCKET: ${{ vars.ABSCISSA_REPORT_OBJECT_BUCKET }}
+          CLOUDFLARE_REPORT_OBJECT_READ_TOKEN: ${{ secrets.CLOUDFLARE_REPORT_OBJECT_READ_TOKEN }}
           SCANNER_BUILD: ${{ inputs.scanner_build }}
           EXPECTED_REPORTS: ${{ inputs.expected_reports }}
         run: |
@@ -308,6 +312,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 26e873c5d55e5e386df482c9dbe8bcd7
           CLOUDFLARE_SCAN_DATABASE: abscissa-scan-data
+          CLOUDFLARE_PREVIOUS_SCAN_DATABASE: ${{ vars.CLOUDFLARE_PREVIOUS_SCAN_DATABASE }}
+          CLOUDFLARE_LEGACY_SCAN_DATABASE: ${{ vars.CLOUDFLARE_LEGACY_SCAN_DATABASE }}
+          ABSCISSA_REPORT_OBJECT_BUCKET: ${{ vars.ABSCISSA_REPORT_OBJECT_BUCKET }}
+          CLOUDFLARE_REPORT_OBJECT_READ_TOKEN: ${{ secrets.CLOUDFLARE_REPORT_OBJECT_READ_TOKEN }}
         run: |
           node scripts/activate-cloudflare-scan-publication.mjs \
             --report publication/cloudflare-publication-validation.json \
@@ -339,6 +347,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 26e873c5d55e5e386df482c9dbe8bcd7
           CLOUDFLARE_SCAN_DATABASE: abscissa-scan-data
+          CLOUDFLARE_PREVIOUS_SCAN_DATABASE: ${{ vars.CLOUDFLARE_PREVIOUS_SCAN_DATABASE }}
+          CLOUDFLARE_LEGACY_SCAN_DATABASE: ${{ vars.CLOUDFLARE_LEGACY_SCAN_DATABASE }}
+          ABSCISSA_REPORT_OBJECT_BUCKET: ${{ vars.ABSCISSA_REPORT_OBJECT_BUCKET }}
+          CLOUDFLARE_REPORT_OBJECT_READ_TOKEN: ${{ secrets.CLOUDFLARE_REPORT_OBJECT_READ_TOKEN }}
           MARKETPLACE_PAGE_COUNT: ${{ inputs.marketplace_page_count }}
         run: |
           mkdir -p .tmp

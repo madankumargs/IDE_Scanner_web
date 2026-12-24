@@ -8,6 +8,7 @@ import { publicCanonicalMismatch, publicationRowMismatch, singleExtensionDetail 
 import { publicationRuntimeMismatch } from "./publication-runtime.mjs";
 import { compareCursorTuples, pageReportRows } from "./cloudflare-report-pages.mjs";
 import { configuredReportObjectReader } from "./cloudflare-report-object-reader.mjs";
+import { configuredScanArchiveReader } from "./cloudflare-scan-archive-reader.mjs";
 
 const args = process.argv.slice(2);
 const scannerBuild = valueAfter("--scanner-build");
@@ -43,6 +44,7 @@ function queryRows(sql) {
   }));
   return Array.isArray(result?.[0]?.results) ? result[0].results : [];
 }
+const objectReader = configuredReportObjectReader();
 const rows = pageReportRows(
   (cursor, limit) => queryRows(`${baseSql}
     ${cursor ? `and (r.created_at,r.scan_id)<(${sqlString(cursor.created_at)},${sqlString(cursor.scan_id)})` : ""}
@@ -53,8 +55,9 @@ const rows = pageReportRows(
     from app_scan_report_chunks
     where scan_id in (${scanIds.map(sqlString).join(",")})
     order by scan_id,chunk_index`),
-  configuredReportObjectReader(),
+  objectReader,
   (left, right) => -compareCursorTuples([left.created_at, left.scan_id], [right.created_at, right.scan_id]),
+  configuredScanArchiveReader(scanDatabase, objectReader),
 );
 const selected = new Map();
 const failures = [];
