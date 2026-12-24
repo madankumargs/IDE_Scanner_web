@@ -1,0 +1,37 @@
+# Incremental publication observation rehearsal
+
+## Scope
+
+The current production recovery workflow rescans a fixed 250-member cohort and requires every result to be less than 24 hours old. Increasing that to 10,000 would multiply storage, runtime, and compute demand even when extension versions and bytes are unchanged.
+
+This PR introduces a **test-only decision boundary** in `scripts/incremental-publication-observation.mjs`. It is not connected to a production workflow, API, queue, publication pointer or UI. It cannot approve a report, create or relabel evidence, and does not modify the current freshness gate. A successful rehearsal yields **reuse-candidate**, not a public verdict or an activated publication.
+
+## Three distinct times
+
+- `observed_at`: when the trusted registry resolver identified the exact latest extension release and provider/platform variant.
+- `artifact_verified_at`: when a bounded acquisition of that exact artifact established the actual SHA-256.
+- `scanned_at`: immutable original completed report time from the scan row.
+
+For UI and API, display the exact release, latest-check time, artifact-verification time and report scan time separately. The last two must never be rewritten to look newer. Missing or expired observation means the current release is not verified, not that a historical report was deleted.
+
+## Trusted inputs and fail-closed conditions
+
+1. Registry observation is produced only by the authenticated existing scanner acquisition path. It resolves the declared provider, exact release/variant, and verified archive manifest ID/version; reject cross-provider fallback, mismatches, unknown platform, and invalid integrity metadata. `observeLatestArtifact` hashes actual bounded byte chunks; a version string, ETag, claimed remote hash, or client-provided "verified" boolean alone is not evidence. An alternate authoritative digest fast path needs separately reviewed exact-artifact proof; none is implemented here.
+2. Persist an append-only observation record with provider, normalized extension ID, version, exact target platform, verified artifact SHA-256, byte count, registry integrity metadata digest, authenticated observation/run ID and both timestamps. A monotonic pointer can identify the latest trusted observation; older observations remain evidence. Do not update old scan rows. Validate producer provenance before passing any record to this module; it assumes an authenticated trusted caller and must not be exposed to arbitrary user data.
+3. Read the complete active release record and exact old membership joined by release ID, scan ID, extension, version and artifact SHA. Hydrate the immutable payload with digest verification through the real storage adapter. Persist a trusted prior-evidence record containing the report payload SHA-256, release/scan IDs and effective scanner execution context digest at validation time (scanner configuration, known-bad hash inputs, provider policy, and other relevant runtime inputs). A missing legacy digest/context is not reconstructed by assumption. Establish it through an explicit trusted validation/provenance process or rescan.
+4. Current scanner build, policy/ruleset, score schema, and trusted holdout bytes/digest must match the active attestation. The existing canonical report, active registry row, runtime, advisory and accuracy validators must pass again. Private/user-request reports and incomplete provider results cannot enter this path.
+5. Require current trusted dependency/registry snapshot identity and extension-advisory dataset version/digest matching the completed old report. Effective policy context and registry integrity metadata must also match. Same bytes with newer intel, different provenance, new build, changed registry/platform, reused version with changed bytes, or unknown evidence requires new analysis. An unrelated global advisory change may eventually permit a targeted **proved** equivalent-intelligence evaluation, but there is no shortcut for that in this module.
+6. Return original immutable report reference, `scanned_at` unchanged, and independent observation references. Full publication validation still chooses the complete latest release membership and activates atomically. A positive classification from this helper is not sufficient to advance the release pointer.
+
+## Queue and rollout design
+
+Use the pinned candidate manifests from catalog planning for stable distinct source identities. Observe release metadata in waves with a fixed request/byte budget; prioritize watched/workspace extensions, new versions and previously unknown or expired observations, and rotate older entries so lower-rank extensions are not starved. Consume the Open VSX version-changes cursor for efficient updates where available; use bounded Marketplace metadata discovery and exact byte acquisition for unresolved changes. Do not download or execute every extension on every refresh. Byte verification may be cached only under a deliberately selected observation age SLA, not an implicit report-age extension.
+
+For changed or unknown artifact evidence, queue a new controlled scan rather than mark it fresh. A same-version republish requires a new artifact-aware job identity (provider/ID/version/platform/artifact SHA/scanner build/effective policy), not the current extension+version-only reuse key. Preserve prior report by digest and exact route. For current observation unavailable without a trustworthy exact target identity, report unknown and retry resolution within budget; do not invent a version or ask the scanner to resolve an ambiguous provider.
+
+1. **Offline:** Unit and fixture tests for canonical report gates, exact-byte hashing, old-report reuse eligibility, mismatched version/provider/platform/digest, changed dependency/advisory/policy, invalid holdout/active member, and unchanged scan timestamp.
+2. **Staging-only shadow:** Persist observations and prior evidence on fresh writable generation with fixtures; run the helper read-only over a 100-member sample. Compare its classifications against complete independent rescans. Require zero unsafe reuse, zero report timestamp mutations, and no denied-access regressions. Unknown identities must stay unknown.
+3. **Controlled pilot:** Use verified 100–250 candidate windows; track bytes per batch, claims, scan success, unchanged-reuse eligibility, metadata age, unknown fraction, and capacity/DB read budgets. New reports must still pass standard complete canonical/accuracy evidence validation. Stop on storage errors, report parity mismatch, or any unsafe reuse.
+4. **Production readiness:** Only after storage, queue, and proper observation-provenance integration are verified, design a new complete generation validator which selects the exact current observed identities, validates each report/ref with this boundary and existing full manifest gate, and records separate freshness coverage. Rehearse promotion/rollback on staging first. Preserve old member access. For 1,000 then 10,000 verified distinct reports, validate exact report routes/search/workspace monitoring and distinguish latest observation coverage from completed scan coverage. Review the chosen observation SLA explicitly before replacing the 24-hour full-rescan gate.
+
+The immutable publication policy, existing complete analyzer and trusted accuracy requirements, and public verdict classifier all remain untouched by the rehearsal. No production dispatch or data writes are necessary to run its tests.
