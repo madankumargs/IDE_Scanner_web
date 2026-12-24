@@ -1,5 +1,6 @@
 import type { PrivateDatabase } from "@/lib/cloudflarePrivate";
-import { CLOUDFLARE_TARGET_PREFIX, requireNotificationKey, revealCloudflareTarget } from "./notificationTargetEnvelope";
+import { CLOUDFLARE_TARGET_PREFIX, NotificationTargetAuthenticationError, requireNotificationKey, revealCloudflareTarget } from "./notificationTargetEnvelope";
+import { isSafeWebhookUrl, isSlackWebhookUrl } from "./teamNotificationPayload";
 
 type DeliveryRequest = (kind: string, target: string, payload: unknown) => {
   destination: string;
@@ -38,6 +39,7 @@ export async function deliverCloudflareNotifications(
   let sent = 0;
   let failed = 0;
   let deadLettered = 0;
+  let deferred = 0;
   for (const row of pending.results) {
     const attempts = Number(row.attempts || 0) + 1;
     try {
@@ -53,10 +55,16 @@ export async function deliverCloudflareNotifications(
         signal: AbortSignal.timeout(12_000),
       });
       if (!response.ok) throw new Error(`Notification endpoint returned ${response.status}`);
-      await db.prepare("UPDATE app_notification_deliveries SET status='sent',attempts=?,delivered_at=?,last_error=NULL WHERE id=?")
-        .bind(attempts, new Date().toISOString(), String(row.id)).run();
-      sent += 1;
-    } catch {
+    } catch (error) {
+      if (error instanceof NotificationTargetAuthenticationError) {
+        // A wrong runtime key and corrupt ciphertext are indistinguishable.
+        // Delay this row without consuming a real delivery attempt; the
+        // operator can correct the key rather than permanently lose work.
+        await db.prepare("UPDATE app_notification_deliveries SET last_error=?,next_attempt_at=? WHERE id=?")
+          .bind("Notification target could not be authenticated.", new Date(new Date(now).getTime() + 30 * 60_000).toISOString(), String(row.id)).run();
+        deferred += 1;
+        continue;
+      }
       // Provider/network exceptions may embed a destination or credentials.
       const message = "Notification delivery failed or target is unavailable.";
       const status = attempts >= MAX_NOTIFICATION_DELIVERY_ATTEMPTS ? "dead_letter" : "failed";
@@ -64,21 +72,25 @@ export async function deliverCloudflareNotifications(
         .bind(status, attempts, message, notificationRetryAt(attempts), String(row.id)).run();
       failed += 1;
       if (status === "dead_letter") deadLettered += 1;
+      continue;
     }
+    // D1 failures are infrastructure failures, not provider exceptions.
+    await db.prepare("UPDATE app_notification_deliveries SET status='sent',attempts=?,delivered_at=?,last_error=NULL WHERE id=?")
+      .bind(attempts, new Date().toISOString(), String(row.id)).run();
+    sent += 1;
   }
-  return { attempted: pending.results.length, sent, failed, dead_lettered: deadLettered };
+  return { attempted: pending.results.length, sent, failed, dead_lettered: deadLettered, deferred };
 }
 
 function workerSafeDelivery(kind: string, target: string, payload: unknown) {
   const input = payload && typeof payload === "object" && !Array.isArray(payload)
     ? payload as Record<string, unknown> : {};
-  const isSlack = /^https:\/\/hooks\.slack\.com\/services\/[A-Z0-9]+\/[A-Z0-9]+\/[A-Za-z0-9]+$/.test(target);
-  const isHttps = (() => { try { return new URL(target).protocol === "https:"; } catch { return false; } })();
+  const isSlack = isSlackWebhookUrl(target);
   if (kind === "slack_webhook" || isSlack) {
     if (!isSlack) throw new Error("The stored Slack target is no longer allowed.");
     return { destination: target, payload: input.text ? input : { text: `${String(input.extension_id || "extension")}@${String(input.target_version || input.version || "new release")}: ${String(input.message || input.summary || "A watched extension release changed.")}` }, headers: { "X-GuardRails-Event": String(input.event || "monitoring_alert") } };
   }
-  if (kind !== "generic_webhook" || !isHttps) throw new Error("This notification provider requires the authenticated delivery route.");
+  if (kind !== "generic_webhook" || !isSafeWebhookUrl(target)) throw new Error("This notification provider requires the authenticated delivery route.");
   const safePayload = { ...input };
   delete safePayload.provider;
   return { destination: target, payload: safePayload, headers: { "X-GuardRails-Event": String(input.event || "monitoring_alert") } };
