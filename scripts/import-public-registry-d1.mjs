@@ -1,10 +1,9 @@
-import { compactRegistryPublicationHeader } from "../lib/registryPublicationHeader.mjs";
+import { registryPublicationSections } from "./registry-publication-sections.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const sections = ["metrics", "feed", "inventory", "history", "catalog", "benchmark"];
 const chunkSize = 80_000;
 const BUILD_PATTERN = /^[0-9a-f]{40}$/i;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
@@ -68,16 +67,10 @@ export function buildRegistryImportSql(snapshot, options = {}) {
     `INSERT INTO registry_publications (id, generated_at, created_at) VALUES (${sql(id)}, ${sql(generatedAt)}, ${sql(createdAt)});`,
   ];
 
-  // Stage a small accuracy-attestation header in the same generation. Exact
-  // product requests no longer need to load the full public inventory.
-  const publicationHeader = compactRegistryPublicationHeader(snapshot.inventory.publication);
-  if (!publicationHeader) throw new Error("Public registry snapshot has an invalid compact publication attestation.");
-  statements.push(
-    `INSERT INTO registry_section_chunks_v2 (publication_id, section, chunk_index, generated_at, payload) VALUES (${sql(id)}, 'publication', 0, ${sql(generatedAt)}, ${sql(JSON.stringify(publicationHeader))});`,
-  );
-
-  for (const section of sections) {
-    chunks(snapshot[section]).forEach((payload, chunkIndex) => {
+  // Stage all metadata, including the bounded header and each exact
+  // extension summary, before flipping the immutable generation pointer.
+  for (const [section, value] of registryPublicationSections(snapshot)) {
+    chunks(value).forEach((payload, chunkIndex) => {
       statements.push(
         `INSERT INTO registry_section_chunks_v2 (publication_id, section, chunk_index, generated_at, payload) VALUES (${sql(id)}, ${sql(section)}, ${chunkIndex}, ${sql(generatedAt)}, ${sql(payload)});`,
       );
