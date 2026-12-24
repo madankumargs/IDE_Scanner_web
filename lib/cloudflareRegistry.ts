@@ -1,4 +1,4 @@
-import { extensionMetadataSection, MAX_EXTENSION_METADATA_CHUNKS, REGISTRY_EXTENSION_METADATA_INDEX, parseExtensionMetadata, projectLegacyExtensionMetadata, validateExtensionMetadataIndex } from "./publicRegistryExtensionMetadata.mjs";
+import { extensionMetadataSection, MAX_EXTENSION_METADATA_CHUNKS, REGISTRY_METADATA_CHUNK_CHARS, REGISTRY_EXTENSION_METADATA_INDEX, parseExtensionMetadata, projectLegacyExtensionMetadata, validateExtensionMetadataIndex } from "./publicRegistryExtensionMetadata.mjs";
 import { compactRegistryPublicationHeader, MAX_REGISTRY_PUBLICATION_HEADER_BYTES } from "./registryPublicationHeader.mjs";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { unstable_cache } from "next/cache";
@@ -242,8 +242,10 @@ type RegistryMetadataHeaderRow = RegistryPublicationHeaderRow & {
 };
 const ACTIVE_METADATA_QUERY = `
   SELECT s.publication_id AS active_publication_id,
-    p.chunk_index AS attestation_chunk_index, p.payload AS attestation_payload,
-    m.chunk_index AS metadata_chunk_index, m.payload AS metadata_payload
+    p.chunk_index AS attestation_chunk_index,
+    CASE WHEN length(p.payload)<=${MAX_REGISTRY_PUBLICATION_HEADER_BYTES} THEN p.payload ELSE NULL END AS attestation_payload,
+    m.chunk_index AS metadata_chunk_index,
+    CASE WHEN length(m.payload)<=${MAX_REGISTRY_PUBLICATION_HEADER_BYTES} THEN m.payload ELSE NULL END AS metadata_payload
   FROM registry_publication_state s
   LEFT JOIN registry_section_chunks_v2 p
     ON p.publication_id = s.publication_id AND p.section = 'publication'
@@ -264,8 +266,9 @@ const readExtensionMetadataCached = unstable_cache(
     if (!db) return { status: "failed", payload: null };
     try {
       const result = await db.prepare(`
-        SELECT chunk_index, payload FROM registry_section_chunks_v2
-        WHERE publication_id=? AND section=? ORDER BY chunk_index LIMIT ${MAX_EXTENSION_METADATA_CHUNKS + 1}
+        SELECT chunk_index, CASE WHEN length(payload)<=${REGISTRY_METADATA_CHUNK_CHARS} THEN payload ELSE NULL END AS payload
+        FROM registry_section_chunks_v2 WHERE publication_id=? AND section=?
+        ORDER BY chunk_index LIMIT ${MAX_EXTENSION_METADATA_CHUNKS + 1}
       `).bind(generation, section).all<RegistryChunk & { chunk_index: number }>();
       const rows = result.results;
       if (!rows.length) return { status: "missing", payload: null };
