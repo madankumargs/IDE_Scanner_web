@@ -1,3 +1,5 @@
+import { analyzerCompletion } from "./publicReportEvidence.mjs";
+
 type RecordData = Record<string, unknown>;
 
 function object(value: unknown): RecordData {
@@ -10,26 +12,6 @@ function key(value: unknown) {
 
 function registryKey(value: unknown) {
   return key(value).replaceAll("-", "");
-}
-
-function analyzerCompletion(scan: RecordData, coverage: RecordData) {
-  const required = coverage.required_providers;
-  const completed = coverage.completed_required_providers;
-  const providers = [coverage.providers, scan.provider_coverage].map(object);
-  if (scan.analysis_status !== "complete" || (coverage.status != null && coverage.status !== "complete")
-    || coverage.required_providers_complete === false
-    || providers.some(source => Object.values(source).some(value => {
-      const provider = object(value);
-      return ["failed", "error", "incomplete", "timeout", "skipped", "pending"].includes(key(provider.status))
-        || Number(provider.error_count) > 0;
-    }))) return "Incomplete";
-  if (Array.isArray(required) && required.length) {
-    if (required.some(name => typeof name !== "string" || !name.trim())) return "Unconfirmed";
-    if (Array.isArray(completed)) return required.every(name => completed.includes(name)) ? "Completed" : "Incomplete";
-    if (required.every(name => providers.some(source =>
-      ["complete", "completed", "success"].includes(key(object(source[name]).status))))) return "Completed";
-  }
-  return coverage.required_providers_complete === true ? "Completed" : "Unconfirmed";
 }
 
 // Public summaries may omit the inventory. A supplied empty dossier is explicit evidence.
