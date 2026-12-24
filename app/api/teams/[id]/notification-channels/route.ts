@@ -14,7 +14,7 @@ import {
 import { teamApiError } from "@/lib/teamApiError";
 import { requireTeamRole } from "@/lib/teams";
 import { serviceDb } from "@/lib/supabase";
-import { isSafeWebhookUrl } from "@/lib/teamNotificationPayload";
+import { isSafeWebhookUrl, isSlackWebhookUrl } from "@/lib/teamNotificationPayload";
 import { requireEntitlement } from "@/lib/entitlements";
 import { getWorkspaceState, saveState } from "@/lib/cloudflareWorkspace";
 import { newId, nowIso } from "@/lib/cloudflarePrivate";
@@ -247,7 +247,7 @@ function validateTarget(
   jira: { site: string; email: string; api_token: string; project_key: string },
   email: string,
 ) {
-  if (kind === "slack_webhook") return isSlackWebhook(url);
+  if (kind === "slack_webhook") return isSlackWebhookUrl(url);
   if (kind === "generic_webhook") return isSafeWebhookUrl(url);
   if (kind === "email_resend") return isNotificationEmail(email);
   if (kind === "jira_cloud") {
@@ -299,15 +299,3 @@ function validateProvider(
   });
 }
 
-function isSlackWebhook(value: string) {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      url.hostname === "hooks.slack.com" &&
-      /^\/services\/[A-Z0-9]+\/[A-Z0-9]+\/[A-Za-z0-9]+$/.test(url.pathname)
-    );
-  } catch {
-    return false;
-  }
-}
