@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { buildRegistryImportSql } from "@/scripts/import-public-registry-d1.mjs";
+import { assertRegistryPublicationState, expectedRegistryPublication, REGISTRY_PUBLICATION_STATE_SQL } from "@/scripts/verify-public-registry-import.mjs";
 
 const context = vi.hoisted(() => vi.fn());
 vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: context }));
@@ -197,4 +198,50 @@ it.each(["wrong.extension", 123])("does not expose a shard whose embedded extens
     expect(result).toBeNull();
     expect(remote).not.toHaveBeenCalled();
   });
+});
+
+function activateVerifierFixture(label: string) {
+  const input = snapshot(label);
+  const built = buildRegistryImportSql(input, { createdAt: timestamp });
+  for (const statement of built.statements) db.exec(statement);
+  return { input, built, row: () => db.prepare(REGISTRY_PUBLICATION_STATE_SQL).get() };
+}
+
+it("the actual importer and promotion verifier agree on a seven-section attested generation", () => {
+  const { input, built, row } = activateVerifierFixture("verified");
+  const expected = expectedRegistryPublication(input);
+  expect(expected.expectedSections).toBe(7);
+  const actual = row()!;
+  expect(actual.publication_id).toBe(built.publicationId);
+  expect(actual.sections).toBe(7);
+  expect(assertRegistryPublicationState(expected, actual)).toEqual(actual);
+});
+
+it("six-section compatibility is explicit, never accepted for a new import", () => {
+  const { input, built, row } = activateVerifierFixture("legacy-verifier");
+  db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND section='publication'").run(built.publicationId);
+  const actual = row()!;
+  expect(actual.sections).toBe(6);
+  expect(() => assertRegistryPublicationState(expectedRegistryPublication(input), actual)).toThrow(/generation digest and chunk counts/);
+  expect(assertRegistryPublicationState(expectedRegistryPublication(input, { legacy: true }), actual)).toEqual(actual);
+});
+
+it("rejects another generation even when all section and product counts agree", () => {
+  const old = activateVerifierFixture("old");
+  const expected = expectedRegistryPublication(old.input);
+  const newer = activateVerifierFixture("new");
+  expect(newer.row()?.section_chunks).toBe(expected.expectedSectionChunks);
+  expect(() => assertRegistryPublicationState(expected, newer.row())).toThrow(/generation digest/);
+});
+
+it.each(["invalid-sha", "other-sha", "extra-field", "invalid-json"])("rejects a changed active header despite matching generation and counts (%s)", kind => {
+  const { input, built, row } = activateVerifierFixture("corrupt-verifier");
+  const expected = expectedRegistryPublication(input);
+  const header = { ...input.inventory.publication };
+  const payload = kind === "invalid-json" ? "{" : kind === "invalid-sha"
+    ? JSON.stringify({ ...header, accuracy_gate_sha256: "invalid" }) : kind === "other-sha"
+      ? JSON.stringify({ ...header, accuracy_gate_sha256: "d".repeat(64) }) : JSON.stringify({ ...header, extra: "unexpected" });
+  db.prepare("UPDATE registry_section_chunks_v2 SET payload=? WHERE publication_id=? AND section='publication'").run(payload, built.publicationId);
+  expect(row()?.sections).toBe(expected.expectedSections);
+  expect(() => assertRegistryPublicationState(expected, row())).toThrow(/publication header/);
 });
