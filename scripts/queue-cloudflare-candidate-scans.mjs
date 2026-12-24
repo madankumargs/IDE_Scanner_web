@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { publicationFreshSince } from "./publication-freshness.mjs";
 import { defaultMarketplacePageCount } from "./marketplace-pagination.mjs";
 import { fetchMarketplacePages, mergeRankedCandidates, selectCandidateWindow } from "./candidate-discovery.mjs";
+import { buildCandidateManifest, encodeCandidateManifest, manifestDigest, readCandidateManifest } from "./candidate-manifest.mjs";
 
 const scannerBuild = String(process.env.SCANNER_BUILD || "")
   .trim()
@@ -15,7 +16,24 @@ const batchLimit = boundedInteger("SCAN_BATCH_LIMIT", 100, 1, 10_000);
 const cohortLimit = boundedInteger("COHORT_LIMIT", 250, 1, 10_000);
 const freshSince = publicationFreshSince(process.env.PUBLICATION_FRESH_SINCE);
 const candidateOffset = boundedInteger("COHORT_OFFSET", 0, 0, 10_000);
-const requestedCandidateCount = Math.min(batchLimit, cohortLimit);
+const planOut = process.env.CANDIDATE_PLAN_OUT?.trim() || "";
+if (process.env.CANDIDATE_PLAN_ONLY === "true" && !planOut) {
+  throw new Error("Read-only candidate planning requires an output path.");
+}
+const manifestPath = process.env.CANDIDATE_MANIFEST_PATH?.trim() || "";
+const manifestSha = process.env.CANDIDATE_MANIFEST_SHA256?.trim() || "";
+const previousManifestPath = process.env.CANDIDATE_PREVIOUS_MANIFEST_PATH?.trim() || "";
+const previousManifestSha = process.env.CANDIDATE_PREVIOUS_MANIFEST_SHA256?.trim() || "";
+if ((manifestPath || manifestSha) && (!manifestPath || !manifestSha || planOut || freshSince)) {
+  throw new Error("A pinned candidate manifest requires a path and digest and cannot be used for plan creation or exact active refresh.");
+}
+if ((previousManifestPath || previousManifestSha) && (!planOut || !previousManifestPath || !previousManifestSha)) {
+  throw new Error("Previous manifest requires its path and digest in plan creation mode.");
+}
+if (planOut && (candidateOffset !== 0 || freshSince)) {
+  throw new Error("Candidate plan creation requires offset zero and cannot refresh active publication membership.");
+}
+const requestedCandidateCount = planOut ? cohortLimit : Math.min(batchLimit, cohortLimit);
 const marketplacePageCount = boundedInteger(
   "MARKETPLACE_PAGE_COUNT",
   defaultMarketplacePageCount(candidateOffset + requestedCandidateCount),
@@ -60,7 +78,8 @@ if (requireActiveRelease) {
   }
 }
 
-const rows = freshSince ? [] : queryD1(`
+const pinnedManifest = manifestPath ? readCandidateManifest(await readFile(manifestPath, "utf8"), manifestSha, scannerBuild) : null;
+const rows = freshSince || pinnedManifest ? [] : queryD1(`
   SELECT extension_id,chunk_index,payload
   FROM registry_product_chunks
   ORDER BY extension_id,chunk_index
@@ -132,91 +151,117 @@ for (const chunks of products.values()) {
 // The D1 mirror can contain only the last published products. Offset windows
 // require discovery through the *end* of the window, not just the batch size.
 // Refresh-exact mode must never introduce other releases or change membership.
-if (freshSince) {
+if (pinnedManifest) {
+  candidates = pinnedManifest.candidates;
+} else if (freshSince) {
   candidates = [...candidateByKey.values()].sort((left, right) =>
     `${left.extensionId}@${left.version}`.localeCompare(`${right.extensionId}@${right.version}`),
   );
 } else {
-  const catalog = [...candidateByKey.values()];
+  let catalog = [...candidateByKey.values()];
+  // Planning always compares current upstream metadata even if an older
+  // publication already contains enough products. Cached rows that could
+  // not be observed remain explicitly marked as cached, not "unchanged".
+  if (planOut) {
+    const knownOpenVsx = catalog.filter(item => item.registry === "openvsx")
+      .sort((left, right) => left.rank - right.rank || left.extensionId.localeCompare(right.extensionId))
+      .slice(0, cohortLimit);
+    const refreshed = await fetchMarketplacePages(knownOpenVsx.length, page => openVsxLatest(knownOpenVsx[page - 1]));
+    const byIdentity = new Map(refreshed.map(item => [item.extensionId.toLowerCase(), item]));
+    catalog = catalog.map(item => byIdentity.get(item.extensionId.toLowerCase()) || item);
+  }
   candidates = mergeRankedCandidates(catalog);
-  if (candidates.length < candidateOffset + requestedCandidateCount) {
+  if (planOut || candidates.length < candidateOffset + requestedCandidateCount) {
     const marketplace = await fetchMarketplacePages(marketplacePageCount, marketplacePage);
     candidates = mergeRankedCandidates(catalog, marketplace);
   }
 }
 const selected = selectCandidateWindow(candidates, candidateOffset, requestedCandidateCount);
 
-const now = new Date().toISOString();
-const statements = selected.map((item) => {
-  const id = `candidate-${randomUUID()}`;
-  const values = [
-    id,
-    item.extensionId,
-    item.version,
-    "deep",
-    "queued",
-    "queued",
-    "candidate-publication",
-    "public_intelligence",
-    scannerBuild,
-    now,
-    now,
-    now,
-  ].map(sql);
-  return `INSERT INTO app_scan_jobs(id,extension_id,version,profile,status,lifecycle_stage,requester_hash,scan_purpose,expected_scanner_build,created_at,updated_at,last_event_at) SELECT ${values.join(",")} WHERE NOT EXISTS (SELECT 1 FROM app_scan_jobs WHERE ${extensionMatch(item.extensionId)} AND version=${sql(item.version)} AND scan_purpose='public_intelligence' AND expected_scanner_build=${sql(scannerBuild)} AND ${reusableStatus});`;
-});
+if (planOut) {
+  const previous = previousManifestPath ? readCandidateManifest(await readFile(previousManifestPath, "utf8"), previousManifestSha) : null;
+  const manifest = buildCandidateManifest({ scannerBuild, candidates: selected, previous, previousSha: previousManifestSha || null });
+  const content = encodeCandidateManifest(manifest);
+  const digest = manifestDigest(content);
+  await writeFile(planOut, content, { encoding: "utf8", flag: "wx" });
+  // A plan is public metadata only; no queue inserts or scan dispatch.
+  console.log(JSON.stringify({ manifest_sha256: digest, ...manifest.summary }, null, 2));
+} else {
+  const now = new Date().toISOString();
+  const statements = selected.map((item) => {
+    const id = `candidate-${randomUUID()}`;
+    const values = [
+      id,
+      item.extensionId,
+      item.version,
+      "deep",
+      "queued",
+      "queued",
+      "candidate-publication",
+      "public_intelligence",
+      scannerBuild,
+      now,
+      now,
+      now,
+    ].map(sql);
+    return `INSERT INTO app_scan_jobs(id,extension_id,version,profile,status,lifecycle_stage,requester_hash,scan_purpose,expected_scanner_build,created_at,updated_at,last_event_at) SELECT ${values.join(",")} WHERE NOT EXISTS (SELECT 1 FROM app_scan_jobs WHERE ${extensionMatch(item.extensionId)} AND version=${sql(item.version)} AND scan_purpose='public_intelligence' AND expected_scanner_build=${sql(scannerBuild)} AND ${reusableStatus});`;
+  });
 
-const temp = await mkdtemp(join("/tmp", "guardrails-candidate-d1-"));
-const sqlPath = join(temp, "queue.sql");
-try {
-  await writeFile(sqlPath, `${statements.join("\n")}\n`, "utf8");
-  execFileSync(
-    "npx",
-    ["wrangler", "d1", "execute", scanDatabase, "--remote", "--file", sqlPath],
-    { stdio: "inherit" },
-  );
-} finally {
-  await rm(temp, { recursive: true, force: true });
-}
-let verification = "passed";
-try {
-  const missing = verifySelectedJobs(selected, scannerBuild);
-  if (missing.length) {
-    const sample = missing
-      .slice(0, 10)
-      .map((item) => `${item.extensionId}@${item.version}`)
-      .join(", ");
-    throw new Error(
-      `D1 candidate queue verification failed for ${missing.length} selected artifacts; sample: ${sample}`,
+  const temp = await mkdtemp(join("/tmp", "guardrails-candidate-d1-"));
+  const sqlPath = join(temp, "queue.sql");
+  try {
+    await writeFile(sqlPath, `${statements.join("\n")}\n`, "utf8");
+    execFileSync(
+      "npx",
+      ["wrangler", "d1", "execute", scanDatabase, "--remote", "--file", sqlPath],
+      { stdio: "inherit" },
+    );
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+  let verification = "passed";
+  try {
+    const missing = verifySelectedJobs(selected, scannerBuild);
+    if (missing.length) {
+      const sample = missing
+        .slice(0, 10)
+        .map((item) => `${item.extensionId}@${item.version}`)
+        .join(", ");
+      throw new Error(
+        `D1 candidate queue verification failed for ${missing.length} selected artifacts; sample: ${sample}`,
+      );
+    }
+  } catch (error) {
+    // The INSERT statements above are idempotent and already completed as one
+    // D1 import. Cloudflare's free tier can reject only the read-back query
+    // after a successful write; let workers drain the staged cohort and leave
+    // exact completeness to the publication validator.
+    if (!isDailyRowReadLimitError(error)) throw error;
+    verification = "skipped-d1-daily-row-read-limit";
+    console.warn(
+      "Candidate queue write succeeded; D1 read-back verification was skipped because the daily row-read limit is exhausted.",
     );
   }
-} catch (error) {
-  // The INSERT statements above are idempotent and already completed as one
-  // D1 import. Cloudflare's free tier can reject only the read-back query
-  // after a successful write; let workers drain the staged cohort and leave
-  // exact completeness to the publication validator.
-  if (!isDailyRowReadLimitError(error)) throw error;
-  verification = "skipped-d1-daily-row-read-limit";
-  console.warn(
-    "Candidate queue write succeeded; D1 read-back verification was skipped because the daily row-read limit is exhausted.",
+  console.log(
+    JSON.stringify(
+      {
+        scanner_build: scannerBuild,
+        require_active_release: requireActiveRelease,
+        marketplace_page_count: marketplacePageCount,
+        candidate_offset: candidateOffset,
+        candidate_manifest_sha256: pinnedManifest ? manifestSha : null,
+        next_candidate_offset: verification === "passed" ? candidateOffset + selected.length : candidateOffset,
+        reached_manifest_end: Boolean(pinnedManifest && verification === "passed" && candidateOffset + selected.length === candidates.length),
+        available: candidates.length,
+        selected: selected.length,
+        verification,
+        candidates: selected,
+      },
+      null,
+      2,
+    ),
   );
 }
-console.log(
-  JSON.stringify(
-    {
-      scanner_build: scannerBuild,
-      require_active_release: requireActiveRelease,
-      marketplace_page_count: marketplacePageCount,
-      candidate_offset: candidateOffset,
-      available: candidates.length,
-      selected: selected.length,
-      verification,
-      candidates: selected,
-    },
-    null,
-    2,
-  ),
-);
 
 function verifySelectedJobs(items, build) {
   const present = new Set();
@@ -353,7 +398,7 @@ async function marketplacePage(page) {
       ).trim();
       const name = String(extension?.extensionName || "").trim();
       const version = String(extension?.versions?.[0]?.version || "").trim();
-      if (!publisher || !name || !version) return [];
+      if (!publisher || !name || !/^[0-9][0-9A-Za-z.+-]{0,127}$/.test(version)) return [];
       return [
         {
           extensionId: `${publisher}.${name}`,
@@ -364,4 +409,27 @@ async function marketplacePage(page) {
       ];
     },
   );
+}
+
+async function openVsxLatest(item) {
+  const [namespace, ...nameParts] = item.extensionId.split(".");
+  const name = nameParts.join(".");
+  if (!namespace || !name) return [];
+  const response = await fetch(
+    `https://open-vsx.org/api/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`,
+    { signal: AbortSignal.timeout(30_000) },
+  );
+  if (response.status === 404) return []; // Retain cache as an unobserved candidate; never infer deletion.
+  if (!response.ok) {
+    const error = new Error(`Open VSX metadata request failed with HTTP ${response.status} for ${item.extensionId}.`);
+    error.status = response.status;
+    throw error;
+  }
+  const metadata = await response.json();
+  if (String(metadata?.namespace || "").toLowerCase() !== namespace.toLowerCase()
+    || String(metadata?.name || "").toLowerCase() !== name.toLowerCase()
+    || !/^[0-9][0-9A-Za-z.+-]{0,127}$/.test(String(metadata?.version || ""))) {
+    return []; // Keep cache explicitly unobserved on invalid upstream metadata.
+  }
+  return [{ ...item, source: "openvsx", version: metadata.version }];
 }
