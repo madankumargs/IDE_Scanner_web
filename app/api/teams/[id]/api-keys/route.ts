@@ -5,7 +5,7 @@ import { teamApiError } from "@/lib/teamApiError";
 import { requireTeamRole } from "@/lib/teams";
 import { serviceDb } from "@/lib/supabase";
 import { workspaceEntitlements } from "@/lib/entitlements";
-import { countActiveCloudflareApiKeys, createCloudflareApiKey, listCloudflareApiKeys, revokeCloudflareApiKey } from "@/lib/cloudflareApiKeys";
+import { API_KEY_SCOPES, LEGACY_API_KEY_SCOPES, parseScopeList, countActiveCloudflareApiKeys, createCloudflareApiKey, listCloudflareApiKeys, revokeCloudflareApiKey } from "@/lib/cloudflareApiKeys";
 
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
@@ -26,7 +26,7 @@ export async function GET(request: Request, context: Context) {
       .order("created_at", { ascending: false });
     if (error) throw error;
     return NextResponse.json(
-      { api_keys: data || [] },
+      { api_keys: (data || []).map((key) => ({ ...key, scopes: [...LEGACY_API_KEY_SCOPES] })) },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
@@ -51,16 +51,26 @@ export async function POST(request: Request, context: Context) {
       }
     }
 
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const payload: unknown = await request.json().catch(() => null);
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return NextResponse.json({ error: "Provide a JSON object with a key label and optional scopes." }, { status: 400 });
+    const body = payload as Record<string, unknown>;
     const label = String(body.label || "").trim();
     if (!label || label.length > 80) {
       return NextResponse.json({ error: "Key label must be between 1 and 80 characters." }, { status: 400 });
     }
 
+    // Older clients (including the workspace UI) send only a label. Their
+    // provider-specific default remains explicit; supplied scopes never widen.
+    const scopes = Object.prototype.hasOwnProperty.call(body, "scopes")
+      ? parseScopeList(body.scopes)
+      : [...(provider === "cloudflare" ? API_KEY_SCOPES : LEGACY_API_KEY_SCOPES)];
+    if (!scopes.length) return NextResponse.json({ error: "Scopes must be a non-empty array of known permissions: gate:read, collector:write." }, { status: 400 });
+    if (provider !== "cloudflare" && scopes.some(scope => !LEGACY_API_KEY_SCOPES.includes(scope))) return NextResponse.json({ error: "This workspace provider supports only gate:read API keys." }, { status: 400 });
+
     if (provider === "cloudflare") {
       if (await countActiveCloudflareApiKeys(id) >= MAX_KEYS_PER_TEAM) return NextResponse.json({ error: `This workspace already has ${MAX_KEYS_PER_TEAM} active API keys. Revoke one before creating another.` }, { status: 403 });
       const { raw, prefix, hash } = generateApiKey();
-      const apiKey = await createCloudflareApiKey({ teamId: id, label, keyPrefix: prefix, keyHash: hash, scopes: ["gate:read", "collector:write"], createdBy: user.id });
+      const apiKey = await createCloudflareApiKey({ teamId: id, label, keyPrefix: prefix, keyHash: hash, scopes, createdBy: user.id });
       return NextResponse.json({ api_key: { ...apiKey, key: raw } }, { status: 201 });
     }
     const db = serviceDb();
@@ -84,7 +94,7 @@ export async function POST(request: Request, context: Context) {
       .select("id,label,key_prefix,created_at")
       .single();
     if (error) throw error;
-    return NextResponse.json({ api_key: { ...data, key: raw } }, { status: 201 });
+    return NextResponse.json({ api_key: { ...data, scopes: [...LEGACY_API_KEY_SCOPES], key: raw } }, { status: 201 });
   } catch (error) {
     const failure = teamApiError(error, "API keys are temporarily unavailable.");
     return NextResponse.json({ error: failure.error }, { status: failure.status });
