@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { prepareReportObjects } from "../scripts/prepared-report-protocol-v1.mjs";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,7 +103,7 @@ beforeEach(() => {
   bindings.writer.mockReset();
   bindings.legacy.mockReset().mockReturnValue(null);
 });
-afterEach(() => db.close());
+afterEach(() => { vi.unstubAllEnvs(); db.close(); });
 
 describe("fresh metadata and object storage: application entry point rehearsal", () => {
   it("claims, commits compact exact report and preview pointers, and authorizes reads before object access", async () => {
@@ -147,6 +148,48 @@ describe("fresh metadata and object storage: application entry point rehearsal",
     const scanId = await saveCloudflareScanResult("job-1", bundle);
     expect(JSON.parse(String(db.prepare("SELECT report_json FROM app_scan_reports WHERE scan_id=?").get(scanId)?.report_json)).extensions[0].extension_id).toBe(extensionId);
     expect(await getCloudflareSourcePreview(extensionId, "1.0.0", scanId, "src/fixture.js", artifactSha)).toMatchObject({ content: preview });
+  });
+
+  it("uses scanner-prepared gzip only with both opt-ins, validates all bytes before bucket I/O and commits atomically", async () => {
+    vi.stubEnv("ABSCISSA_PREPARED_REPORT_OBJECT_WRITES", "1");
+    const store = bucket();
+    bindings.reader.mockReturnValue(store);
+    bindings.writer.mockReturnValue(store);
+    const payload = prepareReportObjects(bundle, "user_request");
+    const altered = structuredClone(payload);
+    altered.previews[0].raw_sha256 = "f".repeat(64);
+    await expect(saveCloudflareScanResult("job-1", bundle, altered)).rejects.toThrow(/do not match/);
+    expect(store.get).not.toHaveBeenCalled();
+    expect(store.put).not.toHaveBeenCalled();
+    expect(db.prepare("SELECT COUNT(*) AS count FROM app_scan_reports").get()?.count).toBe(0);
+    expect(db.prepare("SELECT status FROM app_scan_jobs WHERE id='job-1'").get()?.status).toBe("queued");
+    await expect(saveCloudflareScanResult("job-1", bundle)).rejects.toMatchObject({ status: 503 });
+    expect(store.get).not.toHaveBeenCalled();
+    const scanId = await saveCloudflareScanResult("job-1", bundle, payload);
+    expect(db.prepare("SELECT status FROM app_scan_jobs WHERE id='job-1'").get()?.status).toBe("complete");
+    expect(store.put).toHaveBeenCalledTimes(2);
+    expect(Buffer.from(store.put.mock.calls[0][1]).toString("base64")).toBe(payload.report.gzip_base64);
+    expect(Buffer.from(store.put.mock.calls[1][1]).toString("base64")).toBe(payload.previews[0].gzip_base64);
+    expect(db.prepare("SELECT COUNT(*) AS count FROM app_scan_report_chunks").get()?.count).toBe(0);
+    expect(await getCloudflareAuthorizedScanProduct(extensionId,"1.0.0",scanId,"fixture-member")).toMatchObject({ scan: { id: scanId, artifact_sha256: artifactSha } });
+    expect(await getCloudflareSourcePreview(extensionId,"1.0.0",scanId,"src/fixture.js",artifactSha)).toMatchObject({ content: preview });
+    // A delivery retry acknowledges the already committed result; no upload or
+    // replacement can occur even with a stale attachment.
+    expect(await saveCloudflareScanResult("job-1", bundle, altered)).toBe(scanId);
+    expect(store.put).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a prepared storage outage retryable and never falls back to inline or Worker recompression", async () => {
+    vi.stubEnv("ABSCISSA_PREPARED_REPORT_OBJECT_WRITES", "1");
+    const payload = prepareReportObjects(bundle, "user_request");
+    bindings.writer.mockReturnValue(undefined);
+    await expect(saveCloudflareScanResult("job-1",bundle,payload)).rejects.toMatchObject({status:503});
+    const store = bucket();
+    bindings.writer.mockReturnValue(store);
+    store.put.mockRejectedValueOnce(new Error("fixture backend unavailable"));
+    await expect(saveCloudflareScanResult("job-1",bundle,payload)).rejects.toMatchObject({status:503});
+    expect(db.prepare("SELECT status FROM app_scan_jobs WHERE id='job-1'").get()?.status).toBe("queued");
+    expect(db.prepare("SELECT COUNT(*) AS count FROM app_scan_reports").get()?.count).toBe(0);
   });
 
   it("indexes case-insensitive canonical dedupe over a distinct 10,000-extension fixture", () => {
