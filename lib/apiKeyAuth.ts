@@ -2,7 +2,7 @@ import { hashApiKey } from "@/lib/apiKeys";
 import { AuthenticationError } from "@/lib/auth";
 import { EntitlementError, workspaceEntitlements } from "@/lib/entitlements";
 import { serviceDb } from "@/lib/supabase";
-import { authenticateCloudflareApiKey, LEGACY_API_KEY_SCOPES, type ApiKeyScope } from "@/lib/cloudflareApiKeys";
+import { lookupCloudflareApiKey, LEGACY_API_KEY_SCOPES, type ApiKeyScope } from "@/lib/cloudflareApiKeys";
 
 export type ApiKeyAuth = { teamId: string; keyId: string; provider: "cloudflare" | "supabase"; scopes: ApiKeyScope[] };
 
@@ -14,11 +14,9 @@ export type ApiKeyAuth = { teamId: string; keyId: string; provider: "cloudflare"
 export async function authenticatedByApiKey(request: Request, requiredScope?: ApiKeyScope): Promise<ApiKeyAuth> {
   const raw = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
   if (!raw) throw new AuthenticationError("Provide an API key as: Authorization: Bearer <key>.");
-  const cloudflare = await authenticateCloudflareApiKey(raw, requiredScope);
-  if (cloudflare) {
-    if (!cloudflare.scopes.length || (requiredScope && !cloudflare.scopes.includes(requiredScope))) throw new AuthenticationError("This API key does not have the required scope.");
-    return { ...cloudflare, provider: "cloudflare" };
-  }
+  const cloudflare = await lookupCloudflareApiKey(raw, requiredScope);
+  if (cloudflare.status === "denied") throw new AuthenticationError("This API key is invalid or does not have the required scope.");
+  if (cloudflare.status === "authenticated") return { ...cloudflare.key, provider: "cloudflare" };
   const db = serviceDb();
   const { data, error } = await db
     .from("api_keys")
