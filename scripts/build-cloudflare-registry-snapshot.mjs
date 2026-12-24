@@ -1,3 +1,4 @@
+import { compactPublicCoverage } from "../lib/publicReportEvidence.mjs";
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { activeRegistryRowMismatch } from "./publication-canonical.mjs";
@@ -271,7 +272,7 @@ function normalizeInventory(item, extension) {
     expected_profile_id: String(assessment.profile_id || ""),
     capability_assessment: assessment,
     scanned_at: String(scan.scanned_at || ""),
-    required_providers_complete: object(scan.analysis_coverage).required_providers_complete === true,
+    required_providers_complete: compactPublicCoverage(scan).required_providers_complete,
     coverage_percent: Number(scan.coverage_percent || 0),
     decision_reason: String(scan.decision_reason || "Open the exact artifact evidence."),
     risk_score: Number(scan.risk_score || 0),
