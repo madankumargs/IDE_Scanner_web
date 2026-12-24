@@ -1,3 +1,4 @@
+import { classifyD1ScanQueueError } from "./lib/d1ScanQueueError";
 import { accountProviders, agentRoute } from "./lib/agent/edge";
 import { publishScheduledPosts } from "./lib/admin/publishingWorker";
 import { adminHostRedirect, adminPageRequest, ADMIN_HOST } from "./lib/admin/domains";
@@ -185,10 +186,7 @@ const worker = {
           scanData as unknown as PrivateDatabase,
         );
       } catch (error) {
-        console.error(
-          "[scheduled-deep-scan] dispatch failed",
-          error instanceof Error ? error.message : String(error),
-        );
+        console.error("[scheduled-deep-scan] dispatch failed: " + classifyD1ScanQueueError(error));
       }
       try {
         await deliverCloudflareNotifications(scanData as unknown as PrivateDatabase);

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const rpc = vi.fn();
+const d1 = vi.hoisted(() => ({ available: vi.fn(), claim: vi.fn() }));
+vi.mock("@/lib/cloudflareDeepScan", () => ({ cloudflarePrivateAvailable: d1.available, claimCloudflareJob: d1.claim }));
 vi.mock("@/lib/supabase", () => ({ serviceDb: () => ({ rpc }) }));
 import { POST } from "./route";
 
@@ -10,7 +12,46 @@ function request(secret = "runner-secret", body: Record<string, unknown> = { run
 }
 
 describe("scan claim endpoint", () => {
-  beforeEach(() => { process.env.SCAN_RUNNER_SECRET = "runner-secret"; rpc.mockReset(); });
+  beforeEach(() => { process.env.SCAN_RUNNER_SECRET = "runner-secret"; rpc.mockReset(); d1.available.mockReturnValue(false); d1.claim.mockReset(); });
+
+  it("stops a capacity failure with nonretryable HTTP 507 and no raw error data", async () => {
+    d1.available.mockReturnValue(true);
+    d1.claim.mockRejectedValue(Object.assign(new Error("D1_ERROR: Exceeded maximum DB size; private SQL or credential"), { code: 7500 }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const response = await POST(request());
+      expect(response.status).toBe(507);
+      expect(response.headers.has("Retry-After")).toBe(false);
+      expect(await response.json()).toEqual({ error: "Scan storage is at capacity; operator intervention is required.", code: "scan_storage_capacity_exceeded" });
+      expect(log).toHaveBeenCalledWith("Cloudflare scan claim failed: storage_capacity");
+      expect(JSON.stringify(log.mock.calls)).not.toContain("credential");
+      expect(d1.claim).toHaveBeenCalledTimes(1);
+      expect(rpc).not.toHaveBeenCalled();
+    } finally { log.mockRestore(); }
+  });
+
+  it.each([
+    ["Free tier daily row reads limit reached [code: 7500]", "daily_read_quota"],
+    ["Free tier daily row writes limit reached [code: 7500]", "daily_write_quota"],
+  ])("only defers an explicit temporary quota: %s", async (message, code) => {
+    d1.available.mockReturnValue(true);
+    d1.claim.mockRejectedValue(new Error("D1_ERROR", { cause: new Error(message) }));
+    const response = await POST(request());
+    expect(response.status).toBe(429);
+    expect(Number(response.headers.get("Retry-After"))).toBeGreaterThanOrEqual(60);
+    expect((await response.json()).code).toBe(code);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("keeps ambiguous code 7500 and ordinary provider failures retryable without leaking details", async () => {
+    d1.available.mockReturnValue(true);
+    d1.claim.mockRejectedValue({ code: 7500, message: "Unclassified request failure: private SQL" });
+    const response = await POST(request());
+    expect(response.status).toBe(503);
+    expect(response.headers.has("Retry-After")).toBe(false);
+    expect(await response.json()).toMatchObject({ code: "scan_queue_unavailable" });
+    expect(rpc).not.toHaveBeenCalled();
+  });
 
   it("rejects invalid runner credentials", async () => {
     expect((await POST(request("wrong"))).status).toBe(401);
