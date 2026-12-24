@@ -252,6 +252,61 @@ function batchQueueCounts(db,inventory){
   };
 }
 
+function batchIdentityParity(db,inventory){
+  if(!Object.keys(batchColumns).some(table=>inventory.has(table)))return null;
+  const links={
+    app_scan_batches:["id","user_id"],
+    app_scan_batch_items:["id","batch_id","extension_id","version","registry","status","attempt_count","current_attempt_id","scan_id","report_status","result_source"],
+    app_scan_batch_attempts:["id","batch_item_id","attempt_number","scan_job_id","scan_id","creates_job"],
+    app_scan_jobs:["id","extension_id","version","target_platform","requested_by","scan_purpose"],
+    app_scan_reports:["scan_id","job_id","extension_id","version","artifact_sha256"],
+    app_scan_job_subscribers:["job_id","user_id"],
+  };
+  if(!Object.entries(links).every(([table,cols])=>hasColumns(inventory,table,cols)))return {valid:false};
+  const items=db.prepare(`SELECT
+    sum(CASE WHEN b.id IS NULL OR i.registry NOT IN ('vs-marketplace','openvsx')
+      OR (i.current_attempt_id IS NOT NULL AND (a.id IS NULL OR a.attempt_number<>i.attempt_count))
+      OR (i.status='completed' AND i.result_source IN ('new','shared') AND i.current_attempt_id IS NULL)
+      OR (i.scan_id IS NOT NULL AND (r.scan_id IS NULL OR lower(r.extension_id)<>lower(i.extension_id)
+        OR r.version<>i.version OR length(coalesce(r.artifact_sha256,''))<>64 OR r.artifact_sha256 GLOB '*[^0-9a-f]*'
+        OR j.id IS NULL OR lower(j.extension_id)<>lower(i.extension_id) OR j.version<>i.version))
+      OR (i.report_status='ready' AND i.scan_id IS NULL)
+      OR (i.scan_id IS NOT NULL AND a.id IS NOT NULL AND a.scan_id IS NOT NULL AND a.scan_id<>i.scan_id)
+      OR (i.report_status='ready' AND a.id IS NOT NULL AND (a.scan_id IS NULL OR a.scan_id<>i.scan_id))
+      OR (i.scan_id IS NOT NULL AND a.scan_job_id IS NOT NULL AND r.job_id<>a.scan_job_id)
+      THEN 1 ELSE 0 END) AS invalid_items,
+    sum(CASE WHEN i.report_status='ready' AND (b.id IS NULL OR r.scan_id IS NULL OR j.id IS NULL
+      OR j.scan_purpose NOT IN ('user_request','guest_trial','team_badge')
+      OR NOT EXISTS(SELECT 1 FROM app_scan_job_subscribers s WHERE s.job_id=j.id AND s.user_id=b.user_id))
+      THEN 1 ELSE 0 END) AS invalid_ready_acl,
+    sum(CASE WHEN i.scan_id IS NOT NULL OR EXISTS(SELECT 1 FROM app_scan_batch_attempts ba WHERE ba.batch_item_id=i.id AND ba.scan_id IS NOT NULL)
+      THEN 1 ELSE 0 END) AS report_identity_review_required
+    FROM app_scan_batch_items i LEFT JOIN app_scan_batches b ON b.id=i.batch_id
+    LEFT JOIN app_scan_batch_attempts a ON a.id=i.current_attempt_id AND a.batch_item_id=i.id
+    LEFT JOIN app_scan_reports r ON r.scan_id=i.scan_id LEFT JOIN app_scan_jobs j ON j.id=r.job_id`).get();
+  const attempts=db.prepare(`SELECT
+    sum(CASE WHEN i.id IS NULL OR b.id IS NULL
+      OR (a.scan_job_id IS NOT NULL AND (j.id IS NULL OR lower(j.extension_id)<>lower(i.extension_id) OR j.version<>i.version))
+      OR (a.scan_id IS NOT NULL AND (r.scan_id IS NULL OR lower(r.extension_id)<>lower(i.extension_id)
+        OR r.version<>i.version OR a.scan_job_id IS NULL OR r.job_id<>a.scan_job_id
+        OR length(coalesce(r.artifact_sha256,''))<>64 OR r.artifact_sha256 GLOB '*[^0-9a-f]*'))
+      OR (a.creates_job=1 AND a.scan_job_id IS NOT NULL AND
+        (j.requested_by IS NULL OR j.requested_by<>b.user_id OR j.scan_purpose<>'user_request'))
+      THEN 1 ELSE 0 END) AS invalid_attempts,
+    sum(CASE WHEN j.target_platform IS NOT NULL AND length(trim(j.target_platform))>0 THEN 1 ELSE 0 END) AS platform_link_review_required
+    FROM app_scan_batch_attempts a LEFT JOIN app_scan_batch_items i ON i.id=a.batch_item_id
+    LEFT JOIN app_scan_batches b ON b.id=i.batch_id LEFT JOIN app_scan_jobs j ON j.id=a.scan_job_id
+    LEFT JOIN app_scan_reports r ON r.scan_id=a.scan_id`).get();
+  const invalid_items=Number(items.invalid_items||0),invalid_attempts=Number(attempts.invalid_attempts||0),invalid_ready_acl=Number(items.invalid_ready_acl||0);
+  // The relational schema stores item registry and job target_platform, but
+  // not the report's actual registry/platform. Never infer package identity
+  // from catalog data or parse sensitive report bodies in this planner.
+  return {valid:invalid_items===0&&invalid_attempts===0&&invalid_ready_acl===0,
+    invalid_items,invalid_attempts,invalid_ready_acl,
+    report_identity_review_required:Number(items.report_identity_review_required||0),
+    platform_link_review_required:Number(attempts.platform_link_review_required||0)};
+}
+
 function reportLinkParity(previous,legacy,inventory){
   const counts={notices:0,invalid_notice_links:0,quality_cases:0,invalid_quality_case_links:0,invalid_review_pointers:0,valid:true};
   const lookup="SELECT extension_id,version,artifact_sha256 FROM app_scan_reports WHERE scan_id=?";
@@ -327,7 +382,9 @@ export function planFreshScanGeneration(previous,legacy,fresh,{schemaMode="full"
   const jobs=contractsReady?overlaps(previous,legacy,"app_scan_jobs",["id","extension_id","version","scan_purpose"]):null;
   const subscribers=contractsReady?subscriberMapping(previous,legacy):null;
   const guest=contractsReady?{previous:guestCounts(previous),legacy:guestCounts(legacy)}:null;
-  const queue=contractsReady?{previous_running:countFor(previous,"app_scan_jobs","WHERE status='running'"),previous_queued:countFor(previous,"app_scan_jobs","WHERE status='queued'"),legacy_running:countFor(legacy,"app_scan_jobs","WHERE status='running'"),legacy_queued:countFor(legacy,"app_scan_jobs","WHERE status='queued'")}:null;
+  const queue=contractsReady?{previous_running:countFor(previous,"app_scan_jobs","WHERE status='running'"),previous_queued:countFor(previous,"app_scan_jobs","WHERE status='queued'"),legacy_running:countFor(legacy,"app_scan_jobs","WHERE status='running'"),legacy_queued:countFor(legacy,"app_scan_jobs","WHERE status='queued'"),
+    previous_unrecognized_status:countFor(previous,"app_scan_jobs","WHERE status IS NULL OR status NOT IN ('queued','running','complete','failed')"),
+    legacy_unrecognized_status:countFor(legacy,"app_scan_jobs","WHERE status IS NULL OR status NOT IN ('queued','running','complete','failed')")}:null;
   const rollback=contractsReady?rollbackFingerprint(previous,prev):{valid:false,active_releases:0,expected_members:0,actual_members:0};
   const operatorReviews=inventory.filter(row=>
     (currentOperatorReview.has(row.table)&&Number(row.previous_rows)>0)
@@ -337,6 +394,7 @@ export function planFreshScanGeneration(previous,legacy,fresh,{schemaMode="full"
   const nonempty=inventory.filter(row=>Number(row.fresh_rows)>0&&!(row.table==="app_scan_batch_slots"&&seeds.accepted))
     .map(row=>({table:row.table,rows:row.fresh_rows}));
   const batches={previous:batchQueueCounts(previous,prev),legacy:batchQueueCounts(legacy,old),fresh:batchQueueCounts(fresh,target)};
+  const batchLinks={previous:batchIdentityParity(previous,prev),legacy:batchIdentityParity(legacy,old)};
   const reportLinks=contractsReady?reportLinkParity(previous,legacy,prev):null;
   const keyUsage={previous:keyUsageParity(previous,prev),legacy:keyUsageParity(legacy,old)};
   const blockers=[];
@@ -349,9 +407,12 @@ export function planFreshScanGeneration(previous,legacy,fresh,{schemaMode="full"
   if(subscribers?.unresolved_legacy_subscribers||subscribers?.ambiguous_legacy_subscribers)blockers.push("Unresolved historical subscriber identities require explicit review, never email matching.");
   if(guest?.previous.invalid||guest?.legacy.invalid)blockers.push("Invalid historical guest ACL metadata.");
   if(queue?.previous_running||queue?.previous_queued)blockers.push("Current queued or running jobs require drain/reconciliation before a writer binding switch.");
+  if(queue?.previous_unrecognized_status)blockers.push("Current job status outside the known queued/running/complete/failed contract requires explicit reconciliation.");
   if(Object.values(batches).some(batch=>batch&&!batch.valid))blockers.push("Missing batch schema contracts require explicit review.");
   const currentBatch=batches.previous;
   if(currentBatch?.valid&&(currentBatch.queued_batches||currentBatch.running_batches||currentBatch.queued_items||currentBatch.active_items||currentBatch.queued_attempts||currentBatch.active_attempts||currentBatch.occupied_slots||currentBatch.slot_count!==2||currentBatch.unexpected_slot_ids))blockers.push("Current nonterminal batches, attempts or lease/slot configuration require explicit reconciliation; never replay archives.");
+  if(Object.values(batchLinks).some(link=>link&&!link.valid))blockers.push("Batch item, attempt, exact report/job identity or subscriber ACL links are missing or contradictory.");
+  if(Object.values(batchLinks).some(link=>link&&(link.report_identity_review_required||link.platform_link_review_required)))blockers.push("Batch registry and target-platform artifact identity cannot be proven by relational metadata alone; staged report identity parity required without body access in this planner.");
   if(reportLinks&&(!reportLinks.valid||reportLinks.invalid_notice_links||reportLinks.invalid_quality_case_links||reportLinks.invalid_review_pointers))blockers.push("Current correction notice or quality review references cannot be reconciled to exact historical identities.");
   if(keyUsage.previous&&!keyUsage.previous.valid)blockers.push("Current API key accounting has unresolved key associations requiring operator retention review; never create or revive a key to repair accounting.");
   if(seeds.present&&!seeds.accepted)blockers.push("Fresh target batch slot schema or idle seed rows differ from the exact documented 0021 initialization.");
@@ -363,7 +424,7 @@ export function planFreshScanGeneration(previous,legacy,fresh,{schemaMode="full"
     full_schema_expected_tables:baseline?.size??null,full_schema_mismatches:fullSchemaMismatches,
     table_counts:inventory,unknown_table_count:unknown.length,operator_review_tables:operatorReviews,schema_mismatches:mismatches,missing_required_tables:missing,missing_identity_contracts:missingContracts,
     foreign_key_violation_counts:fkViolations,collision_counts:{reports:scans,jobs},subscriber_mapping_counts:subscribers,guest_acl_counts:guest,
-    queue_counts:queue,batch_queue_counts:batches,report_link_counts:reportLinks,key_usage_link_counts:keyUsage,fresh_schema_seeds:seeds,fresh_nonempty_tables:nonempty,rollback_pointer_fingerprints:{...rollback,previous_schema_sha256:schemaFingerprint(prev),legacy_schema_sha256:schemaFingerprint(old),fresh_schema_sha256:schemaFingerprint(target)},
+    queue_counts:queue,batch_queue_counts:batches,batch_identity_counts:batchLinks,report_link_counts:reportLinks,key_usage_link_counts:keyUsage,fresh_schema_seeds:seeds,fresh_nonempty_tables:nonempty,rollback_pointer_fingerprints:{...rollback,previous_schema_sha256:schemaFingerprint(prev),legacy_schema_sha256:schemaFingerprint(old),fresh_schema_sha256:schemaFingerprint(target)},
     blockers,
     note:"Counts and integrity fingerprints only. This preflight does not copy data or authorize cutover; report digest, source preview, subscriber/guest/team ACL and rollback parity still require separate staged rehearsal.",
   };
