@@ -55,11 +55,12 @@ export function validateRegistrySnapshot(snapshot) {
 }
 
 /** @param {{ generatedAt?: string, createdAt?: string, publicationId?: string }} [options] */
-export function buildRegistryImportSql(snapshot, {
-  generatedAt = String(snapshot.generated_at || new Date().toISOString()),
-  createdAt = new Date().toISOString(),
-  publicationId,
-} = {}) {
+export function buildRegistryImportSql(snapshot, options = {}) {
+  const {
+    generatedAt = String(snapshot.generated_at || new Date().toISOString()),
+    createdAt = new Date().toISOString(),
+    publicationId,
+  } = options;
   validateRegistrySnapshot(snapshot);
   const snapshotDigest = crypto.createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
   const id = publicationId || `registry-${Date.now()}-${snapshotDigest.slice(0, 16)}`;
