@@ -384,7 +384,7 @@ export async function getPublicVersionSummary(id: string, requested?: string) {
       .filter(key => typeof storedCoverage[key] === "number" && Number.isFinite(storedCoverage[key]))
       .map(key => [key, storedCoverage[key]])),
   };
-  const artifactIdentity = objectValue(item?.artifact_identity);
+  const artifactIdentity = { ...objectValue(item?.artifact_identity) };
   if (!Object.keys(artifactIdentity).length && item?.registry) artifactIdentity.registry = item.registry;
   const scan = item ? {
     id: item.scan_id, extension_id: item.extension_id, version,
