@@ -128,6 +128,53 @@ describe("Cloudflare notification queue", () => {
     expect(JSON.stringify(valid.statements)).not.toContain("fake-secret");
   });
 
+  it("defers an authentication failure without consuming attempts and still sends other due rows", async () => {
+    const send = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", send);
+    const rows = [
+      { id: "wrong-key", kind: "generic_webhook", target: sealCloudflareTarget("https://example.com/hidden", "other-fake-key"), payload_json: "{}", attempts: 3 },
+      { id: "healthy", kind: "generic_webhook", target: sealCloudflareTarget("https://example.com/hook", TEST_KEY), payload_json: "{}", attempts: 0 },
+    ];
+    const writes: Array<{ query: string; values: unknown[] }> = [];
+    const db = { prepare: (query: string) => ({ bind: (...values: unknown[]) => ({
+      all: async () => ({ results: rows }), run: async () => { writes.push({ query, values }); return {}; }
+    }) }) } as never;
+    await expect(deliverCloudflareNotifications(db, "2026-10-21T00:00:00.000Z", undefined, TEST_KEY)).resolves.toMatchObject({ sent: 1, failed: 0, deferred: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(writes[0].query).not.toContain("attempts");
+    expect(writes[0].values).toEqual(["Notification target could not be authenticated.", "2026-10-21T00:30:00.000Z", "wrong-key"]);
+    expect(writes[1].values).toContain("healthy");
+  });
+
+  it.each([
+    ["generic_webhook", "https://127.0.0.1/private"],
+    ["generic_webhook", "https://[::1]/private"],
+    ["generic_webhook", "https://user:pass@example.com/hook"],
+    ["slack_webhook", "https://hooks.slack.com/services/A/B/token?unexpected=1"],
+    ["slack_webhook", "https://127.0.0.1/services/A/B/token"],
+  ])("rejects unsafe %s targets before native delivery", async (kind, target) => {
+    const send = vi.fn();
+    vi.stubGlobal("fetch", send);
+    for (const stored of [target, sealCloudflareTarget(target, TEST_KEY)]) {
+      const db = database({ id: "unsafe", kind, target: stored, payload_json: "{}", attempts: 0 });
+      await expect(deliverCloudflareNotifications(db as never, undefined, undefined, TEST_KEY)).resolves.toMatchObject({ sent: 0, failed: 1 });
+      expect(JSON.stringify(db.statements)).not.toContain(target);
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("propagates a D1 write failure rather than recording it as a provider failure", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
+    const statements: string[] = [];
+    const quota = new Error("fixture D1 quota error");
+    const row = { id: "valid", kind: "generic_webhook", target: "https://example.com/hook", payload_json: "{}", attempts: 0 };
+    const db = { prepare: (query: string) => ({ bind: () => ({
+      all: async () => ({ results: [row] }), run: async () => { statements.push(query); throw quota; },
+    }) }) } as never;
+    await expect(deliverCloudflareNotifications(db, undefined, undefined, TEST_KEY)).rejects.toThrow(quota);
+    expect(statements).toEqual([expect.stringContaining("status='sent'")]);
+  });
+
   it("uses bounded exponential backoff", () => {
     expect(notificationRetryAt(1, 0)).toBe("1970-01-01T00:02:00.000Z");
     expect(notificationRetryAt(99, 0)).toBe("1970-01-01T00:32:00.000Z");
@@ -143,7 +190,7 @@ describe("Cloudflare notification queue", () => {
       attempts: MAX_NOTIFICATION_DELIVERY_ATTEMPTS - 1,
     });
     const result = await deliverCloudflareNotifications(db as never, "2026-10-21T00:00:00.000Z", undefined, TEST_KEY);
-    expect(result).toEqual({ attempted: 1, sent: 0, failed: 1, dead_lettered: 1 });
+    expect(result).toEqual({ attempted: 1, sent: 0, failed: 1, dead_lettered: 1, deferred: 0 });
     expect(db.statements.at(-1)?.values).toContain("dead_letter");
   });
 
