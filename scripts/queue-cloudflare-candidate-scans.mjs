@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { publicationFreshSince } from "./publication-freshness.mjs";
 import { defaultMarketplacePageCount } from "./marketplace-pagination.mjs";
+import { fetchMarketplacePages, mergeRankedCandidates, selectCandidateWindow } from "./candidate-discovery.mjs";
 
 const scannerBuild = String(process.env.SCANNER_BUILD || "")
   .trim()
@@ -17,7 +18,7 @@ const candidateOffset = boundedInteger("COHORT_OFFSET", 0, 0, 10_000);
 const requestedCandidateCount = Math.min(batchLimit, cohortLimit);
 const marketplacePageCount = boundedInteger(
   "MARKETPLACE_PAGE_COUNT",
-  defaultMarketplacePageCount(requestedCandidateCount),
+  defaultMarketplacePageCount(candidateOffset + requestedCandidateCount),
   1,
   100,
 );
@@ -73,7 +74,7 @@ for (const row of rows) {
   products.set(extensionId, chunks);
 }
 
-const candidates = [];
+let candidates = [];
 const candidateByKey = new Map();
 if (freshSince) {
   if (candidateOffset !== 0 || batchLimit !== cohortLimit) {
@@ -119,53 +120,31 @@ for (const chunks of products.values()) {
   const candidate = {
     extensionId,
     version,
-    rank: Number.isFinite(Number(extension.catalog_rank))
+    rank: extension.catalog_rank != null && Number.isFinite(Number(extension.catalog_rank))
       ? Number(extension.catalog_rank)
       : Number.MAX_SAFE_INTEGER,
     source: "d1-catalog",
+    registry: extension.registry,
   };
   candidateByKey.set(`${extensionId.toLowerCase()}@${version}`, candidate);
 }
 
-// The legacy D1 mirror may contain only the last imported publication's
-// product rows. Fill a requested cohort from the authoritative Marketplace
-// ranking so publication cannot silently stop at a partial catalog.
-if (candidateByKey.size < Math.min(batchLimit, cohortLimit)) {
-  const marketplace = (
-    await Promise.all(
-      Array.from({ length: marketplacePageCount }, (_, index) =>
-        marketplacePage(index + 1),
-      ),
-    )
-  ).flat();
-  for (const item of marketplace) {
-    const key = `${item.extensionId.toLowerCase()}@${item.version}`;
-    const existing = candidateByKey.get(key);
-    if (existing) {
-      existing.rank = Math.min(existing.rank, item.rank);
-      continue;
-    }
-    candidateByKey.set(key, item);
+// The D1 mirror can contain only the last published products. Offset windows
+// require discovery through the *end* of the window, not just the batch size.
+// Refresh-exact mode must never introduce other releases or change membership.
+if (freshSince) {
+  candidates = [...candidateByKey.values()].sort((left, right) =>
+    `${left.extensionId}@${left.version}`.localeCompare(`${right.extensionId}@${right.version}`),
+  );
+} else {
+  const catalog = [...candidateByKey.values()];
+  candidates = mergeRankedCandidates(catalog);
+  if (candidates.length < candidateOffset + requestedCandidateCount) {
+    const marketplace = await fetchMarketplacePages(marketplacePageCount, marketplacePage);
+    candidates = mergeRankedCandidates(catalog, marketplace);
   }
 }
-
-candidates.push(...candidateByKey.values());
-
-candidates.sort(
-  (left, right) =>
-    left.rank - right.rank ||
-    `${left.extensionId}@${left.version}`.localeCompare(
-      `${right.extensionId}@${right.version}`,
-    ),
-);
-const selected = candidates.slice(
-  candidateOffset,
-  candidateOffset + requestedCandidateCount,
-);
-if (!selected.length)
-  throw new Error(
-    "No catalog candidates were available for the D1 candidate scan.",
-  );
+const selected = selectCandidateWindow(candidates, candidateOffset, requestedCandidateCount);
 
 const now = new Date().toISOString();
 const statements = selected.map((item) => {
@@ -336,6 +315,7 @@ async function marketplacePage(page) {
     "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery?api-version=7.2-preview.1",
     {
       method: "POST",
+      signal: AbortSignal.timeout(30_000),
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json;api-version=7.2-preview.1",
@@ -354,10 +334,17 @@ async function marketplacePage(page) {
       }),
     },
   );
-  if (!response.ok)
-    throw new Error(
+  if (!response.ok) {
+    const error = new Error(
       `Marketplace catalog request failed with HTTP ${response.status} on page ${page}.`,
     );
+    error.status = response.status;
+    const retryAfter = response.headers.get("retry-after");
+    if (retryAfter !== null && /^\d+$/.test(retryAfter)) {
+      error.retryAfterMs = Number(retryAfter) * 1000;
+    }
+    throw error;
+  }
   const payload = await response.json();
   return (payload?.results?.[0]?.extensions || []).flatMap(
     (extension, index) => {
