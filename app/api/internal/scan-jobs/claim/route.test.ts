@@ -71,6 +71,25 @@ describe("scan claim endpoint", () => {
     expect(rpc).toHaveBeenCalledWith("claim_deep_scan_job", { p_runner_id: "github-actions-1", p_scanner_build: githubSha, p_job_id: null, p_github_run_id: null });
   });
 
+  it.each(["public_intelligence", "benchmark", "user_request", "guest_trial", "team_badge"])("returns server-bound D1 scan purpose %s", async (purpose) => {
+    d1.available.mockReturnValue(true);
+    d1.claim.mockResolvedValue({ id: "job-1", extension_id: "publisher.extension", version: "1.2.3", scan_purpose: purpose, target_platform: "universal" });
+    const response = await POST(request("runner-secret", { runner_id: "github-actions", github_sha: githubSha, scan_purpose: "public_intelligence" }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ scan_purpose: purpose });
+    expect(d1.claim).toHaveBeenCalledWith({ runnerId: "github-actions", jobId: null, githubRunId: null, githubSha });
+  });
+
+  it("keeps unknown and missing purposes absent, including legacy responses", async () => {
+    d1.available.mockReturnValue(true);
+    d1.claim.mockResolvedValue({ id: "job-1", extension_id: "publisher.extension", version: "1.2.3", scan_purpose: "unknown" });
+    const response = await POST(request("runner-secret", { runner_id: "github-actions", github_sha: githubSha, scan_purpose: "benchmark" }));
+    expect(await response.json()).not.toHaveProperty("scan_purpose");
+    d1.available.mockReturnValue(false);
+    rpc.mockResolvedValue({ data: { id: "job-2", extension_id: "publisher.extension", version: "1.2.3", expected_scanner_build: githubSha }, error: null });
+    expect(await (await POST(request())).json()).not.toHaveProperty("scan_purpose");
+  });
+
   it("claims an explicitly dispatched job and records its GitHub run", async () => {
     rpc.mockResolvedValue({ data: { id: "550e8400-e29b-41d4-a716-446655440000", extension_id: "publisher.extension", version: "1.2.3", expected_scanner_build: githubSha }, error: null });
     const response = await POST(request("runner-secret", { runner_id: "github-actions-42", job_id: "550e8400-e29b-41d4-a716-446655440000", github_run_id: "42", github_sha: githubSha }));
