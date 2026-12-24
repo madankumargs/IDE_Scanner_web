@@ -20,7 +20,7 @@ if (
 const { websiteConfig } = await import(
   join(process.cwd(), "packages/identity/development-files.mjs")
 );
-const { agentRoute } = await tsImport(
+const { agentRoute, accountProviders } = await tsImport(
   "../../lib/agent/edge.ts",
   import.meta.url,
 );
@@ -128,6 +128,12 @@ const server = createServer(
           },
         },
         (reply) => {
+          // Mirror the production Worker hint without forwarding browser cookies to Next.
+          const response = accountProviders(request, env, new Response(null, { status: reply.statusCode }));
+          if (response.headers.has("X-Abscissa-Agent")) {
+            reply.headers["x-abscissa-agent"] = "1";
+            reply.headers["cache-control"] = "private, no-store";
+          }
           res.writeHead(reply.statusCode, reply.headers);
           reply.pipe(res);
         },

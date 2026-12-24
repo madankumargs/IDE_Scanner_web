@@ -99,13 +99,13 @@ describe("Abscissa agent account boundary", () => {
     expect((await route("/auth/agent/workspace", {cookie: cookie + "; gr_session=human"}))?.status).toBe(404);
     const statement = {
       bind: () => statement,
-      first: async () => ({ account: "synthetic" }),
+      first: async () => ({ account: "synthetic", expires: 12345 }),
       all: async () => ({ results: [{ report: "solidity-pro" }, { report: "unknown" }] }),
     };
     const response = await agentRoute(new Request(origin + "/auth/agent/workspace", { headers: {cookie} }),
       { ...env, ABSCISSA_AGENT_DATA: { prepare: () => statement } });
     expect(response?.headers.get("cache-control")).toContain("no-store");
-    expect(await response?.json()).toEqual({ saved: ["solidity-pro"] });
+    expect(await response?.json()).toEqual({ saved: ["solidity-pro"], expires: 12345, readOnly: false });
   });
 });
 
@@ -121,4 +121,27 @@ it("advertises agent login only on the private configured account lookup", async
   for (const hidden of [lookup("gr_session=yes"), lookup("sb-demo=yes"),
     lookup("", { ...env, AGENT_ENABLED: "0" }), lookup("", env, "")])
     expect(hidden.headers.has("X-Abscissa-Agent")).toBe(false);
+});
+
+it("drains sign-in without hiding existing agent workspaces or personal login", async () => {
+  const draining = { ...env, AGENT_TRAFFIC: "draining" };
+  for (const op of ["status", "start"])
+    expect((await agentRoute(new Request(origin + "/auth/agent/" + op), draining))?.status).toBe(503);
+  expect((await agentRoute(new Request(origin + "/auth/agent/workspace"), draining))?.status).toBe(401);
+  expect(accountProviders(new Request(origin + "/api/auth/session?account=1"), draining, Response.json({})).headers.has("X-Abscissa-Agent")).toBe(false);
+  expect(configuration({ ...env, AGENT_TRAFFIC: "paused" }, origin)).toBeNull();
+  expect(configuration({ ...env, AGENT_ACCESS: "invalid" }, origin)).toBeNull();
+  expect(configuration({ ...env, AGENT_GENERATION: "2" }, origin)?.tenant).not.toBe(configuration(env, origin)?.tenant);
+});
+
+it("enforces view-only access on both write actions while retaining logout", async () => {
+  let writes = 0;
+  const stmt = { bind: () => stmt, first: async () => ({ account: "demo" }), run: async () => { writes++; } };
+  const post = (action: string) => agentRoute(new Request(origin + "/auth/agent/" + action, {
+    method: "POST", headers: { origin, "sec-fetch-site": "same-origin", cookie: "__Host-gr_agent=" + "a".repeat(64) }
+  }), { ...env, AGENT_ACCESS: "view", ABSCISSA_AGENT_DATA: { prepare: () => stmt } });
+  for (const op of ["save", "remove"]) expect((await post(op + "/solidity-pro"))?.status).toBe(403);
+  expect(writes).toBe(0);
+  expect((await post("logout"))?.status).toBe(303);
+  expect(writes).toBe(1);
 });

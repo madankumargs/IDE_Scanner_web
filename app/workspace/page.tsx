@@ -23,7 +23,7 @@ function WorkspaceSession() {
   const workspaceHref = release ? monitorWorkspaceHref(release) : "/workspace";
   const accountHref = `/account?next=${release ? encodeURIComponent(workspaceHref) : workspaceHref}`;
   const db = useMemo(() => browserDb(), []);
-  const [saved, setSaved] = useState<string[] | null>(null);
+  const [saved, setSaved] = useState<{ saved: string[]; expires?: number; readOnly?: boolean } | null>(null);
   const [state, setState] = useState<"checking" | "ready" | "signed-out" | "error">("checking");
 
   useEffect(() => {
@@ -45,7 +45,7 @@ function WorkspaceSession() {
             if (response.ok) {
               const body = await response.json();
               if (!Array.isArray(body.saved) || !body.saved.every((item: unknown) => typeof item === "string")) throw new Error();
-              if (!controller.signal.aborted) setSaved(body.saved);
+              if (!controller.signal.aborted) setSaved({ saved: body.saved, expires: body.expires, readOnly: body.readOnly });
             } else if (![401, 404].includes(response.status)) throw new Error();
           }
           if (!controller.signal.aborted) setState("signed-out");
@@ -58,7 +58,7 @@ function WorkspaceSession() {
   if (state === "checking") return <WorkspaceLoading />;
   if (state === "ready") return <TeamWorkspace />;
   if (state === "error") return <main className={styles.statePage}><ShieldAlert/><strong>Workspace unavailable</strong><p>We could not verify your session. Your public security reports are still available.</p><div className={styles.stateActions}><Link href={accountHref}>Sign in again <ArrowRight/></Link><Link href="/registry">Open registry</Link></div></main>;
-  if (saved) return <AgentWorkspace saved={saved} />;
+  if (saved) return <AgentWorkspace {...saved} />;
   return <WorkspaceGate release={release} accountHref={accountHref} />;
 }
 
