@@ -37,7 +37,7 @@ const publication = {
 function scan(decision = "allow", coverage: Record<string, unknown> = {}) {
   return {
     ...member, scanner_build: scannerBuild, ruleset_version: publication.ruleset_version,
-    analysis_status: "complete", decision, coverage_percent: 100,
+    analysis_status: "complete", decision, public_outcome: decision === "allow" ? "clear" : "investigate", coverage_percent: 100,
     artifact_identity: { extension_id: id, version, sha256: digest, registry: extension.registry },
     artifact_inventory: { file_count: 1, files: [{ path: "private-test-file.js" }] },
     analysis_coverage: {
@@ -149,4 +149,11 @@ it("does not downgrade an explicitly nonempty, data-only theme with zero executa
     const compactInvalid = { ...invalid, analysis_coverage: compactPublicCoverage(invalid) };
     expect(reportVerdict(compactInvalid, id, version, extension.registry).decision).toBe("incomplete");
   }
+});
+
+it("does not invent a clear outcome when the stored report lacks it", async () => {
+  const s = scan("allow");
+  mockPublication({ ...s, public_outcome: "" }, false);
+  const summary = await getCloudflareScanSummary(id, version);
+  expect(reportVerdict(summary!, id, version, extension.registry).decision).toBe("review");
 });
