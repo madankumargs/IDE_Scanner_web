@@ -3,11 +3,11 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {PDFDocument} from 'pdf-lib';
-const state=vi.hoisted(()=>({db:null,user:{id:'owner',email:'owner@example.test'},env:{}}));
+const state=vi.hoisted(()=>({db:null,user:{id:'owner',email:'owner@example.test'},env:{},apiKeyBinding:false}));
 vi.mock('@/lib/cloudflarePrivate',()=>({privateDb:()=>state.db,nowIso:()=>new Date().toISOString(),newId:()=>crypto.randomUUID(),userFromSession:async()=>state.user,createSession:async()=>'gr_local_session',sessionCookie:token=>`gr_session=${token}; Path=/; HttpOnly; Secure; SameSite=Lax`,parseCookies:header=>Object.fromEntries(header.split(';').filter(Boolean).map(part=>part.trim().split('=')))}));
 vi.mock('@/lib/auth',()=>{class AuthenticationError extends Error{}return{AuthenticationError,authenticated:async()=>{if(!state.user)throw new AuthenticationError();return{user:state.user};}};});
 vi.mock('@/lib/runtimeEnv',()=>({runtimeEnv:name=>state.env[name]||''}));
-vi.mock('@opennextjs/cloudflare',()=>({getCloudflareContext:()=>{throw Error('no request context');}}));
+vi.mock('@opennextjs/cloudflare',()=>({getCloudflareContext:()=>{if(state.apiKeyBinding)return{env:{ABSCISSA_SCAN_DATA:state.db}};throw Error('no request context');}}));
 import {canAdmin,operationSections} from '@/lib/admin/permissions';
 import {requireAdmin} from '@/lib/admin/access';
 import {adminFilters} from '@/lib/admin/data';
@@ -26,10 +26,10 @@ import {GET as sso} from '@/app/api/admin/sso/[action]/route';
 let sql;
 const now=()=>new Date().toISOString();
 beforeEach(()=>{
- state.user={id:'owner',email:'owner@example.test'};state.env={ABSCISSA_ADMIN_USER_IDS:'owner',LINKEDIN_ACCESS_TOKEN:'local-test-token',LINKEDIN_API_VERSION:'202609',LINKEDIN_ORGANIZATION_URN:'urn:li:organization:123',LINKEDIN_TOKEN_EXPIRES_AT:new Date(Date.now()+86400_000).toISOString()};
+ state.apiKeyBinding=false;state.user={id:'owner',email:'owner@example.test'};state.env={ABSCISSA_ADMIN_USER_IDS:'owner',LINKEDIN_ACCESS_TOKEN:'local-test-token',LINKEDIN_API_VERSION:'202609',LINKEDIN_ORGANIZATION_URN:'urn:li:organization:123',LINKEDIN_TOKEN_EXPIRES_AT:new Date(Date.now()+86400_000).toISOString()};
  sql=new DatabaseSync(':memory:');
  for(const file of ['0003_private_guardrails.sql','0018_workspace_api_keys.sql','0019_admin_analytics.sql','0020_admin_operations.sql'])sql.exec(readFileSync('d1/migrations/'+file,'utf8'));
- function statement(query,values=[]){return{bind:(...v)=>statement(query,v),first:async()=>sql.prepare(query).get(...values)||null,all:async()=>({results:sql.prepare(query).all(...values)}),run:async()=>{const result=sql.prepare(query).run(...values);return{meta:{changes:Number(result.changes)}};}};}
+ function statement(query,values=[]){return{bind:(...v)=>statement(query,v),first:async()=>sql.prepare(query).get(...values)||null,all:async()=>({results:sql.prepare(query).all(...values)}),run:async()=>{const result=sql.prepare(query).run(...values);return{success:true,meta:{changes:Number(result.changes)}};}};}
  state.db={prepare:statement,batch:async statements=>{sql.exec('BEGIN');try{const results=[];for(const statement of statements)results.push(await statement.run());sql.exec('COMMIT');return results;}catch(error){sql.exec('ROLLBACK');throw error;}}};
  for(const id of ['owner','viewer','operator','editor','publisher','other'])sql.prepare('INSERT INTO app_users VALUES(?,?,?,?,?,?,?)').run(id,id+'@example.test',id,'github',id,now(),now());
  for(const role of ['viewer','operator','editor','publisher'])sql.prepare('INSERT INTO app_admin_members VALUES(?,?,1,?,?)').run(role,role,'owner',now());
@@ -95,9 +95,13 @@ describe('operational access and real SQL',()=>{
  it('supports key expiration, revocation and usage without returning credential hashes',async()=>{
   sql.prepare('INSERT INTO app_teams VALUES(?,?,?,?,?)').run('team','Team','team','owner',now());const raw='grk_test-key';
   sql.prepare('INSERT INTO app_workspace_api_keys(id,team_id,label,key_prefix,key_hash,created_by,created_at) VALUES(?,?,?,?,?,?,?)').run('key','team','CI','grk_test',hashApiKey(raw),'owner',now());
+  state.apiKeyBinding=true;
   expect(await authenticateCloudflareApiKey(raw)).toMatchObject({keyId:'key'});expect(sql.prepare('SELECT requests FROM app_api_key_usage').get().requests).toBe(1);
   const result=await readOperations('keys',adminFilters(new URLSearchParams()));expect(JSON.stringify(result)).not.toContain(hashApiKey(raw));
   sql.prepare('UPDATE app_workspace_api_keys SET expires_at=?').run('2000-01-01T00:00:00Z');expect(await authenticateCloudflareApiKey(raw)).toBeNull();
+  sql.prepare('UPDATE app_workspace_api_keys SET expires_at=?').run('not-an-iso-timestamp');expect(await authenticateCloudflareApiKey(raw)).toBeNull();
+  sql.prepare('UPDATE app_workspace_api_keys SET expires_at=NULL,revoked_at=?').run(now());expect(await authenticateCloudflareApiKey(raw)).toBeNull();
+  expect(sql.prepare('SELECT requests FROM app_api_key_usage').get().requests).toBe(1);
   await operate('revoke-key',{id:'key',reason:'Credential retired'},'operator');expect(sql.prepare('SELECT revoked_at FROM app_workspace_api_keys').get().revoked_at).toBeTruthy();
  });
  it('records reported usage with a pricing snapshot and leaves unknown usage unpriced',async()=>{
