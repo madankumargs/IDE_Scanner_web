@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { activeRegistryRowMismatch } from "./publication-canonical.mjs";
 import { defaultMarketplacePageCount } from "./marketplace-pagination.mjs";
-import { chunkedCloudflareScanIds, mergeChunkedCloudflareReports } from "./cloudflare-report-storage.mjs";
+import { chunkedCloudflareScanIds, hydrateCloudflareReportObjects, mergeChunkedCloudflareReports } from "./cloudflare-report-storage.mjs";
+import { configuredReportObjectReader } from "./cloudflare-report-object-reader.mjs";
 
 const VALID_DECISIONS = new Set(["allow", "review", "block"]);
 const scanDatabase = process.env.CLOUDFLARE_SCAN_DATABASE || "abscissa-scan-data";
@@ -41,7 +42,7 @@ for (const scanIds of batches(chunkedCloudflareScanIds(inlineRows), 100)) {
     ORDER BY scan_id,chunk_index
   `));
 }
-const rows = mergeChunkedCloudflareReports(inlineRows, chunkRows);
+const rows = mergeChunkedCloudflareReports(await hydrateCloudflareReportObjects(inlineRows, configuredReportObjectReader()), chunkRows);
 if (!rows.length || rows.length !== Number(activeRelease.expected_reports || rows.length)) {
   throw new Error(`Active release member count is inconsistent: expected ${activeRelease.expected_reports}, found ${rows.length}.`);
 }

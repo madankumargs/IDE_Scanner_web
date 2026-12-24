@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { assertAccuracyGate } from "./accuracy-gate.mjs";
 import { validatePublicationManifest } from "./publication-manifest.mjs";
 import { cloudflarePublicationMismatches } from "./cloudflare-publication-revalidation.mjs";
-import { chunkedCloudflareScanIds, mergeChunkedCloudflareReports } from "./cloudflare-report-storage.mjs";
+import { chunkedCloudflareScanIds, hydrateCloudflareReportObjects, mergeChunkedCloudflareReports } from "./cloudflare-report-storage.mjs";
+import { configuredReportObjectReader } from "./cloudflare-report-object-reader.mjs";
 
 const args = process.argv.slice(2);
 const reportPath = valueAfter("--report");
@@ -104,7 +105,7 @@ if (apply) {
     }));
     if (Array.isArray(chunkPayload?.[0]?.results)) chunkRows.push(...chunkPayload[0].results);
   }
-  const rows = mergeChunkedCloudflareReports(inlineRows, chunkRows);
+  const rows = mergeChunkedCloudflareReports(await hydrateCloudflareReportObjects(inlineRows, configuredReportObjectReader()), chunkRows);
   const mismatches = cloudflarePublicationMismatches({ extensions, rows, scannerBuild });
   if (mismatches.length) throw new Error(`Cloudflare activation revalidation failed:\n- ${mismatches.join("\n- ")}`);
 }
