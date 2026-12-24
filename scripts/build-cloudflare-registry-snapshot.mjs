@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { activeRegistryRowMismatch } from "./publication-canonical.mjs";
 import { defaultMarketplacePageCount } from "./marketplace-pagination.mjs";
-import { chunkedCloudflareScanIds, hydrateCloudflareReportObjects, mergeChunkedCloudflareReports } from "./cloudflare-report-storage.mjs";
+import { compareCursorTuples, pageReportRows } from "./cloudflare-report-pages.mjs";
 import { configuredReportObjectReader } from "./cloudflare-report-object-reader.mjs";
 
 const VALID_DECISIONS = new Set(["allow", "review", "block"]);
@@ -25,33 +25,34 @@ const marketplacePageCount = boundedInteger(
   100,
 );
 
-const inlineRows = queryD1(`
-  SELECT p.extension_id,p.version,p.artifact_sha256,r.scan_id,r.created_at,r.report_json
-  FROM app_scan_publication_release_reports p
-  JOIN app_scan_publication_releases release ON release.id=p.release_id
-  JOIN app_scan_reports r ON r.scan_id=p.scan_id
-  WHERE release.id=${sql(activeRelease.id)}
-  ORDER BY p.extension_id,p.version
-`);
-const chunkRows = [];
-for (const scanIds of batches(chunkedCloudflareScanIds(inlineRows), 100)) {
-  chunkRows.push(...queryD1(`
+const rows = pageReportRows(
+  (cursor, limit) => queryD1(`
+    SELECT p.extension_id,p.version,p.artifact_sha256,r.scan_id,r.created_at,r.report_json
+    FROM app_scan_publication_release_reports p
+    JOIN app_scan_publication_releases release ON release.id=p.release_id
+    JOIN app_scan_reports r ON r.scan_id=p.scan_id
+    WHERE release.id=${sql(activeRelease.id)}
+    ${cursor ? `AND (p.extension_id,p.version)>(${sql(cursor.extension_id)},${sql(cursor.version)})` : ""}
+    ORDER BY p.extension_id,p.version LIMIT ${limit}`),
+  row => ({ extension_id: row.extension_id, version: row.version }),
+  scanIds => queryD1(`
     SELECT scan_id,chunk_index,content
     FROM app_scan_report_chunks
     WHERE scan_id IN (${scanIds.map(sql).join(",")})
-    ORDER BY scan_id,chunk_index
-  `));
-}
-const rows = mergeChunkedCloudflareReports(await hydrateCloudflareReportObjects(inlineRows, configuredReportObjectReader()), chunkRows);
-if (!rows.length || rows.length !== Number(activeRelease.expected_reports || rows.length)) {
-  throw new Error(`Active release member count is inconsistent: expected ${activeRelease.expected_reports}, found ${rows.length}.`);
-}
+    ORDER BY scan_id,chunk_index`),
+  configuredReportObjectReader(),
+  (left, right) => compareCursorTuples([left.extension_id, left.version], [right.extension_id, right.version]),
+);
 
 const marketplace = (await Promise.all(
   Array.from({ length: marketplacePageCount }, (_, index) => marketplacePage(index + 1)),
 )).flat();
 const marketplaceById = new Map(marketplace.map((item) => [item.id.toLowerCase(), item]));
-const parsed = rows.map(parseReleaseRow);
+const parsed = [];
+for await (const row of rows) parsed.push(parseReleaseRow(row));
+if (!parsed.length || parsed.length !== Number(activeRelease.expected_reports || parsed.length)) {
+  throw new Error(`Active release member count is inconsistent: expected ${activeRelease.expected_reports}, found ${parsed.length}.`);
+}
 const byExtension = new Map();
 for (const item of parsed) {
   const id = item.extensionId.toLowerCase();
@@ -161,14 +162,6 @@ function parseReleaseRow(row) {
   }
   const rawInventory = object(detail.artifact_inventory);
   const rawFiles = Array.isArray(rawInventory.files) ? rawInventory.files : [];
-  const previews = new Set((Array.isArray(rawInventory.source_previews) ? rawInventory.source_previews : []).map((item) => String(item?.path || "")));
-  const files = rawFiles.map((file) => ({
-    path: String(file?.path || ""),
-    sha256: String(file?.sha256 || ""),
-    size_bytes: Number(file?.size_bytes || 0),
-    kind: String(file?.kind || "file"),
-    preview_available: previews.has(String(file?.path || "")),
-  })).filter((file) => file.path);
   const compactInventory = { ...rawInventory };
   delete compactInventory.files;
   delete compactInventory.source_previews;
@@ -200,9 +193,6 @@ function parseReleaseRow(row) {
     extensionId: String(row.extension_id),
     version: String(row.version),
     scan,
-    findings: Array.isArray(detail.findings) ? detail.findings : [],
-    files,
-    dependencies: Array.isArray(detail.dependency_inventory) ? detail.dependency_inventory : [],
     createdAt: String(row.created_at || metadata.created_at || ""),
   };
 }
@@ -364,11 +354,6 @@ function boundedInteger(name, fallback, minimum, maximum) {
 }
 
 function sql(value) { return `'${String(value).replaceAll("'", "''")}'`; }
-function batches(values, size) {
-  const result = [];
-  for (let index = 0; index < values.length; index += size) result.push(values.slice(index, index + size));
-  return result;
-}
 function object(value) { return value && typeof value === "object" && !Array.isArray(value) ? value : {}; }
 function singleExtensionDetail(value) {
   const entries = Array.isArray(value) ? value : Object.values(object(value));
