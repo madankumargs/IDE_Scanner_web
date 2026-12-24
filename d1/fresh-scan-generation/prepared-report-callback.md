@@ -1,0 +1,28 @@
+# Opt-in scanner-prepared report objects (v1)
+
+This protocol moves gzip preparation to scanner compute but **does not activate storage, provision a bucket or credentials, or guarantee the free Worker CPU budget**. It is compatible with old callbacks when all new switches are off.
+
+## Exact contract and trust boundary
+
+1. The authenticated claim response includes the database-bound known `scan_purpose` (public_intelligence, benchmark, user_request, guest_trial, team_badge). A stale/unknown purpose is omitted, never guessed as public. The scanner's legacy raw-evidence behavior therefore retains evidence for unknown purposes; known public/benchmark jobs omit raw evidence at scan time as intended.
+2. On explicit scanner opt-in, the runner invokes a local Node helper with only PATH and the exact callback bundle/purpose. Both repositories mirror `report-compaction-v1.mjs` and `prepared-report-protocol-v1.mjs` byte-for-byte; fixture hashes assert numeric property ordering, Unicode, file/inventory truncation and preview clipping. Unknown purpose cannot produce a prepared candidate. No storage credentials leave the web Worker.
+3. The existing HMAC signs the exact gzip-encoded callback envelope. The optional `prepared_report_objects` contains only protocol version, compaction version, raw byte counts and digests, gzip base64 bytes and preview paths. It includes no object keys or URLs. The original bundle is retained for server-side admission.
+4. The receiver verifies the HMAC and existing canonical job/build/artifact/coverage/advisory/runtime gates first. It recomputes compaction using the **server-owned** job purpose. Every candidate (including the final preview) must match the server-derived bytes, SHA-256 and lengths exactly after bounded decompression. The object keys are derived exclusively from the verified server hash. No object read/write can occur until all candidates match.
+5. Existing immutable objects are reused only after exact verification. New gzip bytes are persisted to the private binding, and durable read-back compares the already verified compressed bytes to avoid a second decompression; a different compressed encoding is accepted only if its exact raw bytes match. D1 report + preview pointers + completed job state commit atomically after all objects are durable. Replay of a completed job is a successful no-op; partial orphan objects are never automatically deleted.
+
+## Build compatibility and switches
+
+- Deploy the web reader/writer contract with **all writer flags unchanged**; old runners and old reports continue to work.
+- Review and merge the scanner counterpart; its workflow variable `SCAN_PREPARE_REPORT_OBJECTS` defaults to 0 and only explicit value 1 sends the optional attachment. Verify the job is bound to the compatible scanner build and that claims return the exact known purpose. If unknown/missing, opted-in scanner preparation stops without inventing a purpose.
+- In a separately authorized isolated staging environment, confirm private bucket/read-back and fresh writable metadata generation, then use `ABSCISSA_REPORT_OBJECT_WRITES=1` plus `ABSCISSA_PREPARED_REPORT_OBJECT_WRITES=1` only after both builds are compatible. Prepared mode requires the existing private binding and a valid attachment. Missing attachment/binding or storage outage returns retryable 503; mismatched or malformed candidate fails closed. The mode never silently recompresses in the Worker or falls back to inline writes.
+- Turning off prepared and object **writes** must retain object readers for reports already committed. Never switch a writable metadata binding backward without reconciling new job/account state. Do not enable production until ACL/archive parity, quota, compatibility and rollback rehearsal are approved.
+
+## Transport and measured CPU
+
+The prepared attachment conservatively retains the original validated bundle, so wire size increases. Limits: 16 MiB raw per object, at most four previews, 8 MiB total compressed candidates, 12 MiB helper output, existing 50 MiB decoded callback and 10 MiB compressed callback. Reject oversized payloads without evidence truncation. Legacy callback content remains unchanged when prep is disabled.
+
+Local measurement using the public repository's tracked historical report fixture (`reports/solidity-metrics-installed-report.json`, one extension selected, not canonical publication evidence): compact JSON 38,514 bytes → gzip 6,062. Node verification p50/p95 0.22/0.57 ms. Exact scanner envelope using Python gzip: legacy 38,783 decoded / 6,083 compressed bytes; prepared 47,127 / 12,951.
+
+30 synthetic report samples (same bounded 2,000-file / 150-finding / 300-dependency / four-preview model) average 585,050 raw bytes → 154,580 compressed; scanner preparation p50/p95 36/61 ms, server decode/exact-byte verification 9.3/16.3 ms, mock durable stage/verification 9.6/18.3 ms. Example envelope 585,246 / 152,110 bytes legacy; 792,218 / 308,550 prepared. These are local Node/Python measurements, not Workerd billed CPU, network latency or production sample sizes. Actual local Workerd verified Node-prepared bytes and exact replay behavior; its correctness test is not a CPU benchmark.
+
+Removing Worker gzip preparation helps, but large verification still exceeds a 10 ms free Worker budget at p95 in this synthetic model. Measure at least 100 representative staged reports, including raw callback decode, JSON parsing, canonical gate, verification and read-back, before enabling. If it still exceeds CPU/transport budgets, keep this opt-in disabled and evaluate a separate authenticated scanner upload/streaming design with verified object content and scoped credentials; do not bypass verification or assume free capacity.
