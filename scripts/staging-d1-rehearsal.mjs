@@ -137,6 +137,11 @@ function init(files){
   const db=new DatabaseSync(":memory:");db.exec("PRAGMA foreign_keys=ON");db.exec(schema(files));return db;
 }
 function check(){
+  const generated={schema:schema(migrationFiles)+"\n",seed:seed+"\n",verify:verifySQL+"\n"};
+  for(const [key,sql] of Object.entries(generated)){
+    const snapshot=readFileSync(new URL("../d1/fresh-scan-generation/staging-rehearsal/"+key+".sql",import.meta.url),"utf8");
+    if(snapshot!==sql)throw new Error("Staging rehearsal SQL snapshot drift: "+key);
+  }
   const fresh=init(migrationFiles), previous=init(core), legacy=init(core), empty=init(core);
   try{
     fresh.exec(seed);
@@ -163,7 +168,7 @@ function check(){
       if(!verifyArchivedScanBody(current.report_json,current,body+" "))pointerResults.corrupt_digest_denied++;
     }
     const plan=planFreshScanGeneration(previous,legacy,empty);
-    const summary={fixture_expected_match:exact,foreign_key_violations:fk,metrics:result,pointer_checks:pointerResults,core_preflight:{status:plan.status,activation_authorized:plan.activation_authorized,unknown_tables:plan.unknown_table_count,blocker_count:plan.blockers.length},sqlite_bytes:fresh.prepare("PRAGMA page_count").get().page_count*fresh.prepare("PRAGMA page_size").get().page_size};
+    const summary={sql_snapshot_bytes_match:true,fixture_expected_match:exact,foreign_key_violations:fk,metrics:result,pointer_checks:pointerResults,core_preflight:{status:plan.status,activation_authorized:plan.activation_authorized,unknown_tables:plan.unknown_table_count,blocker_count:plan.blockers.length},sqlite_bytes:fresh.prepare("PRAGMA page_count").get().page_count*fresh.prepare("PRAGMA page_size").get().page_size};
     console.log(JSON.stringify(summary,null,2));
     if(!exact||Object.values(pointerResults).some(n=>n!==4)||plan.status!=="READY_FOR_OPERATOR_REVIEW"||plan.activation_authorized)process.exitCode=1;
   } finally {for(const db of [fresh,previous,legacy,empty])db.close();}
