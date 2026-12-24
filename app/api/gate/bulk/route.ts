@@ -74,8 +74,10 @@ async function lookupGateChecks(
 ) {
   const results = [];
   for (let index = 0; index < checks.length; index += MAX_CONCURRENT_LOOKUPS) {
+    // Never fan a bulk request out into old full-product/inventory compatibility reads.
+    // Without compact relationship clearance, a release cannot pass.
     const batch = checks.slice(index, index + MAX_CONCURRENT_LOOKUPS);
-    results.push(...await Promise.all(batch.map((check) => lookupGateVerdict(check, failOnUnreviewed))));
+    results.push(...await Promise.all(batch.map((check) => lookupGateVerdict(check, failOnUnreviewed, { allowCompatibilityReads: false }))));
   }
   return results;
 }

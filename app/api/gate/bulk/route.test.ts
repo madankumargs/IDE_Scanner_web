@@ -41,6 +41,7 @@ describe("bulk gate reliability", () => {
     const body = await response.json();
     expect(response.status).toBe(200);
     expect(peak).toBeLessThanOrEqual(8);
+    expect(lookupGateVerdict.mock.calls.every(([, , options])=>options?.allowCompatibilityReads===false)).toBe(true);
     expect(body.results.map((item: { extension: string }) => item.extension)).toEqual(checks.map((item) => item.extension));
   });
 

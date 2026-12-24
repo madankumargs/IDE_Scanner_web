@@ -98,9 +98,9 @@ export class GateLookupUnavailableError extends Error {
 /** All gate callers use exactly the same current attested public identity.
  * Missing release is not approval; unavailable attestation is an error, not
  * a miss. No Supabase/private/legacy/historical positive lookup is attempted. */
-export async function lookupGateVerdict(check: GateCheck, failOnUnreviewed: boolean): Promise<GateResult> {
+export async function lookupGateVerdict(check: GateCheck, failOnUnreviewed: boolean, options: { allowCompatibilityReads?: boolean } = {}): Promise<GateResult> {
   if (!isValidGateCheck(check)) throw new Error("Invalid gate check.");
-  const proof = await getCloudflareRegistryGateEvidence(check.extension, check.version, hasAccuracyGateAttestation);
+  const proof = await getCloudflareRegistryGateEvidence(check.extension, check.version, hasAccuracyGateAttestation, options.allowCompatibilityReads !== false);
   if (proof.status === "unavailable") throw new GateLookupUnavailableError();
   if (proof.status === "missing") return formatGateResult(check, null, failOnUnreviewed);
   const item = proof.item;
@@ -120,5 +120,6 @@ export async function lookupGateVerdict(check: GateCheck, failOnUnreviewed: bool
   if (typeof scan.id !== "string" || !scan.id || String(scan.extension_id).toLowerCase() !== check.extension.toLowerCase() ||
     scan.version !== check.version || !/^[a-f0-9]{64}$/i.test(String(scan.artifact_sha256 || ""))) throw new GateLookupUnavailableError();
   const product = await attachReportNotice({ scan });
-  return formatGateResult(check, product?.scan as ScanRow, failOnUnreviewed);
+  if (!product?.scan || typeof product.scan !== "object" || Array.isArray(product.scan)) throw new GateLookupUnavailableError();
+  return formatGateResult(check, product.scan as ScanRow, failOnUnreviewed);
 }

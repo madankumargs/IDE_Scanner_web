@@ -393,7 +393,7 @@ type GateEvidenceProof =
  * cannot supply relationship clearance.
  */
 export async function getCloudflareRegistryGateEvidence(
-  extensionId: string, version: string, isAttested: PublicationCheck,
+  extensionId: string, version: string, isAttested: PublicationCheck, allowCompatibilityReads = true,
 ): Promise<GateEvidenceProof> {
   const unavailable: GateEvidenceProof = { status: "unavailable" };
   const db = registryDb(), id = extensionId.toLowerCase();
@@ -408,9 +408,10 @@ export async function getCloudflareRegistryGateEvidence(
     if (!headerAbsent && !isAttested(header)) return unavailable;
     let metadata: GateMetadata | null;
     if (indexAbsent) {
+      if (!allowCompatibilityReads) return unavailable;
       const inventory = parsedRecord(await readGateGenerationChunks(generation, "section", "inventory"));
       const legacyHeader = compactRegistryPublicationHeader(inventory?.publication);
-      if (!inventory || !isAttested(legacyHeader)
+      if (!inventory || !Array.isArray(inventory.items) || !isAttested(legacyHeader)
         || (header && JSON.stringify(header) !== JSON.stringify(legacyHeader))) return unavailable;
       metadata = projectLegacyExtensionMetadata(null, inventory, id) as GateMetadata | null;
     } else {
@@ -430,7 +431,7 @@ export async function getCloudflareRegistryGateEvidence(
     // Current generation, exact artifact, and positive verdict must all agree.
     // Older compact metadata omitted relationship evidence; do not infer no
     // children. Read one bounded immutable public product only when needed.
-    if (item.decision === "allow" && !parseGateRelationshipReview(item.gate_relationship_review)) {
+    if (allowCompatibilityReads && item.decision === "allow" && !parseGateRelationshipReview(item.gate_relationship_review)) {
       const product = parsedRecord(await readGateGenerationChunks(generation, "product", id));
       const productExtension = product?.extension && typeof product.extension === "object" && !Array.isArray(product.extension)
         ? product.extension as Record<string, unknown> : null;

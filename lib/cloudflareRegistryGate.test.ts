@@ -61,6 +61,8 @@ describe("current gate generation proof",()=>{
     await expect(getCloudflareRegistryGateEvidence(item.extension_id,item.version,attested)).resolves.toEqual({status:"unavailable"});
     db({shard:chunk(metadata([item,{...item,scan_id:"same-version-other-artifact"}]))});
     await expect(getCloudflareRegistryGateEvidence(item.extension_id,item.version,attested)).resolves.toEqual({status:"unavailable"});
+    db({active:[{...headerRow,metadata_chunk_index:null,metadata_payload:null}],legacy:chunk({publication:header,items:"malformed"})});
+    await expect(getCloudflareRegistryGateEvidence(item.extension_id,item.version,attested)).resolves.toEqual({status:"unavailable"});
     mocks.context.mockReturnValue({env:{}});
     await expect(getCloudflareRegistryGateEvidence(item.extension_id,item.version,attested)).resolves.toEqual({status:"unavailable"});
   });
@@ -82,6 +84,16 @@ describe("current gate generation proof",()=>{
       expect(proof.status).toBe("found");
       expect(proof).not.toHaveProperty("item.gate_relationship_review");
     }
+  });
+  it("bulk compact-only proof never reads unbounded legacy products/inventory",async()=>{
+    const prepare=db({shard:chunk(metadata([item]))});
+    const proof=await getCloudflareRegistryGateEvidence(item.extension_id,item.version,attested,false);
+    expect(proof.status).toBe("found");
+    expect(proof).not.toHaveProperty("item.gate_relationship_review");
+    expect(prepare.mock.calls.some(([q])=>q.includes("registry_product_chunks_v2"))).toBe(false);
+    const legacyPrepare=db({active:[{...headerRow,metadata_chunk_index:null,metadata_payload:null}]});
+    await expect(getCloudflareRegistryGateEvidence(item.extension_id,item.version,attested,false)).resolves.toEqual({status:"unavailable"});
+    expect(legacyPrepare).toHaveBeenCalledTimes(1);
   });
   it("projects exact compact relationship evidence without raw child data and rejects malformed projections",()=>{
     const sections=buildExtensionMetadataSections({products:{[item.extension_id]:product(fullScan)},inventory:{items:[item]},catalog:[]});

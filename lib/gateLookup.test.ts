@@ -79,7 +79,7 @@ describe("canonical exact gate lookup", () => {
   });
   it("passes only exact current attested evidence and uses canonical ID, never a legacy db",async()=>{
     const result=await lookupGateVerdict(check,false);
-    expect(mocks.proof).toHaveBeenCalledWith(check.extension,check.version,expect.any(Function));
+    expect(mocks.proof).toHaveBeenCalledWith(check.extension,check.version,expect.any(Function),true);
     expect(result).toMatchObject({verdict:"pass",scan_id:"current-scan",checked:{extension_id:"publisher.name",version:check.version}});
   });
   it("distinguishes a proven unknown version from a broken attestation/backend",async()=>{
@@ -104,6 +104,11 @@ describe("canonical exact gate lookup", () => {
       mocks.notice.mockImplementation(async ({scan})=>({scan:{...scan,...extra}}));
       await expect(lookupGateVerdict(check,false)).resolves.toMatchObject({verdict:"fail",scan_id:item.scan_id});
     }
+  });
+  it("bulk disables compatibility and fails without explicit compact relationship clearance",async()=>{
+    mocks.proof.mockResolvedValue({status:"found",item:{...item,gate_relationship_review:undefined}});
+    await expect(lookupGateVerdict(check,false,{allowCompatibilityReads:false})).resolves.toMatchObject({verdict:"fail"});
+    expect(mocks.proof).toHaveBeenCalledWith(check.extension,check.version,expect.any(Function),false);
   });
   it("rejects missing relation clearance and negative identity/provider evidence",async()=>{
     for(const change of [
