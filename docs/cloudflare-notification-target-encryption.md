@@ -24,12 +24,19 @@ unchanged; a separate authorized operator procedure is required for remediation
 of historical storage and any credential rotation. No historical credential
 exposure is inferred merely because a raw storage path existed.
 
-Verify the existing key is available to both request and scheduled Worker
+Verify the same existing key is available to both request and scheduled Worker
 environments before enabling outbound operations; do not log the key. Missing
 keys fail closed rather than consuming queue attempts. A wrong key or damaged
-envelope cannot be delivered. Legacy raw targets require configured encryption
-as well. Failure while preparing a new digest or badge-release queue leaves the
-corresponding state retryable.
+authentication tag cannot be distinguished; the affected queue row is deferred
+with fixed backoff and no delivery attempt consumed. Malformed envelope syntax
+is a validation failure subject to bounded retry/dead-letter. Legacy raw targets
+require configured encryption as well. Invalid channel envelope syntax defers
+only the affected digest channel or badge release; other teams keep progressing.
+Digest periods stay incomplete until invalid channels are repaired, while
+successful channel rows remain deduplicated. Database/quota errors propagate.
+Shared URL checks reject obvious local/private, credential-bearing and IPv6
+literal targets and enforce exact Slack paths. No DNS resolution/rebinding
+guarantee is implied; redirects remain disabled.
 
 Once new encrypted rows have been written, do not roll back delivery readers
 to a version that understands only raw targets. Keep the envelope reader and
