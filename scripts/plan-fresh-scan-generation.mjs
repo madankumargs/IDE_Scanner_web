@@ -24,6 +24,7 @@ const special = new Map([
   ["app_scan_publication_release_reports","preserve_current_publication_members"],
   ["app_scan_runner_status","regenerate_telemetry_do_not_replay"],
   // Current authority/control state is not reclaimed historical state.
+  ["app_team_state","preserve_current_workspace_state_operator_review_no_delivery_replay"],
   ["app_admin_members","preserve_current_admin_acl_operator_review"],
   ["app_admin_audit","preserve_current_append_only_admin_audit_operator_review"],
   ["app_admin_incidents","preserve_current_incident_dedup_no_notification_replay"],
@@ -68,7 +69,7 @@ const special = new Map([
 // specific operator decision when records are present. Historical credentials
 // remain in read-only archives; the new generation must never activate them.
 const currentOperatorReview = new Set([
-  "app_sessions","app_team_invitations","app_email_auth_challenges","app_email_auth_codes",
+  "app_team_state","app_sessions","app_team_invitations","app_email_auth_challenges","app_email_auth_codes",
   "app_admin_members","app_admin_audit","app_admin_incidents","app_admin_sso_tickets",
   "app_oauth_clients","app_oauth_authorization_codes","app_oauth_access_tokens","app_oauth_refresh_tokens",
   "app_workspace_api_keys","app_analytics_events","app_analytics_limits","app_blog_posts",
