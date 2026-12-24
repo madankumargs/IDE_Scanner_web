@@ -40,3 +40,13 @@ Only the exact registered client IDs for the isolated pilot and abscissa.dev may
 Build with npm run cf:build. Deploy the isolated rehearsal with wrangler deploy --config wrangler.agent-beta.json --keep-vars after excluding the internal registry mirror from assets. Use a separate approved QA runtime for each hostname. Verify both new and returning logins, workspace changes, absence of a personal session and logout. The testui GitHub gate must remain private.
 
 To stop beta sign-in set AGENT_ENABLED to 0 and redeploy. Invalidate outstanding agent sessions before re-enabling. Beta identities and saved items do not automatically transfer to a different issuer. Do not merge accounts by email or display name.
+
+## Site session maintenance
+
+On the agent Worker, AGENT_ACCESS=view makes existing sessions read-only. Omit the setting for normal saving. AGENT_TRAFFIC=draining hides the provider and stops new sign-ins while pending callbacks, workspace access and logout continue. An unknown mode disables agent routing.
+
+To pause, set AGENT_TRAFFIC=paused and deploy. Before reopening, wait for the old Worker to stop serving traffic and set AGENT_GENERATION to a fresh, increasing positive decimal value (up to 12 digits). Keep it on every later deployment including rollback. Resume with AGENT_TRAFFIC=open. Changing the generation invalidates previous sessions and callbacks without deleting saved items. Never restore a previous generation. Pausing alone does not erase D1 rows.
+
+From the repository root, generate a statement with `node scripts/agent/sessions.mjs pilot status` or `node scripts/agent/sessions.mjs pilot list`. Review it and run it in the matching dedicated D1 console. To revoke one session, use `node scripts/agent/sessions.mjs pilot end REF ACCOUNT EXPIRES` with the three exact values from list. Verify one returned row and repeat status. For production substitute production for pilot. Counts include unexpired rows from all generations. Pending counts exclude exchanges already in flight. No public administrative route is added.
+
+Run `node --test scripts/agent/sessions.check.mjs` on Node 22. The fixture uses the existing SQLite schema. No database migration is required.
