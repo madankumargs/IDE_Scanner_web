@@ -358,3 +358,19 @@ it("an unchanged active generation's unpublished ID is an authoritative metadata
   expect(result).toEqual({ source: "metadata", metadata: null });
   expect(queries.some(query => query.args.includes("catalog") || query.args.includes("inventory"))).toBe(false);
 });
+
+it("published metadata does not duplicate catalog-only extensions", () => {
+  const input = { ...snapshot("sparse"), catalog: Array.from({ length: 1000 }, (_, i) => ({ id: "fixture.unpublished-" + i })) };
+  const expected = expectedRegistryPublication(input);
+  expect(expected.metadataIndex).toEqual({ schema_version: 1, extension_count: 1, release_count: 1 });
+  expect(expected.expectedSections).toBe(9);
+});
+
+it("rejects an oversized metadata chunk before transporting its payload", async () => {
+  importFixture("oversize-shard");
+  db.prepare("UPDATE registry_section_chunks_v2 SET payload=? WHERE publication_id=? AND section=?").run("x".repeat(90_000), "oversize-shard", "extension-meta:" + id);
+  bindFixture();
+  const result = await getCloudflareRegistryExtensionMetadata(id, hasAccuracyGateAttestation);
+  expect(result).toEqual({ source: "denied", metadata: null });
+  expect(queries.reduce((sum, query) => sum + query.bytes, 0)).toBeLessThan(8192);
+});
