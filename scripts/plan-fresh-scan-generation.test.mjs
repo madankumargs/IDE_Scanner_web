@@ -209,3 +209,20 @@ describe("full schema migration disposition",()=>{
     });
   });
 });
+
+it("nonempty workspace JSON requires review even without relational notification delivery rows",()=>{
+  rehearsal((current,archive,target)=>{
+    current.prepare("INSERT INTO app_teams(id,name,slug,created_by,created_at) VALUES('fixture-team-state','workspace','fixture-workspace','fixture-current-user',?)").run(ts);
+    current.prepare("INSERT INTO app_team_state(team_id,state_json,updated_at) VALUES('fixture-team-state',?,?)").run(JSON.stringify({
+      notificationChannels:[{kind:"webhook",target:"https://example.invalid/fixture-secret-webhook"}],
+      scheduledDigest:{enabled:true},invitation:{token:"fixture-secret-invitation"},
+    }),ts);
+    const plan=fullPlan(current,archive,target);
+    expect(plan.status).toBe("BLOCKED");
+    expect(plan.activation_authorized).toBe(false);
+    expect(plan.operator_review_tables).toContainEqual(expect.objectContaining({table:"app_team_state",previous_rows:1}));
+    expect(plan.table_counts).toContainEqual(expect.objectContaining({table:"app_notification_deliveries",previous_rows:0}));
+    const output=JSON.stringify(plan);
+    for(const secret of ["fixture-secret-webhook","fixture-secret-invitation","scheduledDigest"])expect(output).not.toContain(secret);
+  });
+});
