@@ -1,0 +1,143 @@
+.row, .score {
+  --tone: var(--info);
+  --tint: var(--info-bg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row[data-severity="HIGH"], .row[data-severity="CRITICAL"], .score[data-score-band="high"] {
+  --tone: var(--block);
+  --tint: var(--block-bg);
+}
+.row[data-severity="MEDIUM"], .score[data-score-band="mid"] {
+  --tone: var(--review);
+  --tint: var(--review-bg);
+}
+.score[data-score-band="low"] { --tone: var(--brand-ink) }
+
+.row {
+  border-inline-start: 3px solid var(--tone);
+  border-block-start: 1px solid var(--report-line);
+  margin-block: 6px;
+}
+.trigger {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 5px 8px;
+  padding: 10px;
+  border: 0;
+  text-align: start;
+  background: transparent;
+  color: var(--report-ink);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.trigger:hover { background: color-mix(in srgb, var(--tint) 55%, var(--surface)) }
+.trigger > * { grid-column: 1 }
+.trigger strong { font: 600 14px/1.45 var(--sans) }
+.meta, .trigger code { color: var(--report-muted); font: 12px/1.45 var(--mono) }
+.meta, .pill, .location, .location button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.pill {
+  padding: 2px 7px;
+  border-radius: 99px;
+  gap: 4px;
+  color: color-mix(in srgb, var(--tone) 75%, var(--ink));
+  background: var(--tint);
+  font-weight: 700;
+}
+.trigger .chevron { grid-column: 2; grid-row: 2; color: var(--brand-ink) }
+.trigger[aria-expanded="true"] .chevron { transform: rotate(180deg) }
+.details {
+  padding: 0 12px 12px;
+  font: 13px/1.55 var(--sans);
+  color: var(--report-ink);
+}
+.details pre { white-space: pre-wrap; padding: 8px; background: var(--surface-2) }
+.location { justify-content: space-between; margin-block: 8px }
+.location button, .details a {
+  color: var(--brand-ink);
+  font: 600 13px/1.5 var(--sans);
+}
+.location button {
+  border: 1px solid var(--line-strong);
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  background: var(--surface);
+}
+.location button:hover { background: var(--brand-soft) }
+.details a { text-decoration: underline }
+.row :is(button,a):focus-visible, .score:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 2px;
+}
+
+.score {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  position: relative;
+  margin: 16px 0;
+  font: 500 13px/1.5 var(--sans);
+  cursor: help;
+}
+.score strong { font: 600 13px/1.5 var(--mono) }
+.track {
+  width: 100%;
+  height: 10px;
+  background: var(--surface-3);
+}
+.score[data-score-band="missing"] .track {
+  border: 1px dashed var(--info);
+  background: var(--info-bg);
+}
+.track meter {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  appearance: none;
+  background: transparent;
+  transform-origin: left;
+}
+.track meter::-webkit-meter-bar { background: transparent; height: 100%; border: 0 }
+.track meter::-webkit-meter-optimum-value { background: var(--tone) }
+.track meter::-moz-meter-bar { background: var(--tone) }
+.score [role="tooltip"] {
+  visibility: hidden;
+  position: absolute;
+  bottom: 100%;
+  inset-inline: 0;
+  z-index: 5;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 10px;
+  font: 13px/1.45 var(--sans);
+}
+.score:is(:hover,:focus) [role="tooltip"] { visibility: visible }
+
+@media (prefers-reduced-motion: no-preference) {
+  .score[data-appearance="pending"] meter { transform: scaleX(0) }
+  .score[data-appearance="seen"] meter { transition: transform 600ms ease-out }
+  .row[data-pulse="true"] { animation: pulse 950ms ease-out }
+  .trigger { transition: transform 150ms, box-shadow 150ms }
+  .trigger:hover { transform: translateY(-1px); box-shadow: 0 3px 7px color-mix(in srgb, var(--ink) 10%, transparent) }
+}
+@keyframes pulse {
+  35% { box-shadow: 0 0 0 3px var(--tone) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row *, .score * { transition: none !important; animation: none !important }
+}
+@media print {
+  .score meter { transform: none !important }
+}

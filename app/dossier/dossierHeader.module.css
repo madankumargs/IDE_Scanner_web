@@ -1,0 +1,38 @@
+.header :is(button, a):focus-visible {
+  outline: 2px solid var(--ui-accent) !important;
+  outline-offset: 3px;
+}
+.coverage {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+.header .coverage > button {
+  font: 500 12px/1.5 var(--mono);
+  color: var(--ui-type);
+  cursor: help;
+  background: transparent;
+  padding: 0;
+  border: none;
+  text-align: left;
+}
+.coverage svg { vertical-align: middle; }
+.coverage [role="tooltip"] {
+  position: absolute;
+  z-index: 5;
+  inset: 100% 0 auto 0;
+  padding: 10px;
+  background: var(--ui-panel);
+  color: var(--ui-type);
+  border: 1px solid var(--ui-line);
+  border-radius: 4px;
+  font: 13px/1.5 var(--sans);
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .header :is(button, a, svg) {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+  }
+}

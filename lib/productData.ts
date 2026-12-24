@@ -473,7 +473,15 @@ async function loadVersionScan(db: SupabaseClient, id: string, version: string, 
   if (!scan.data) return null;
   const available = new Map((previews.data || []).map((item) => [String(item.path), item]));
   const fileRows = (files.data || []).map((item) => ({ ...item, preview_available: available.has(String(item.path)), preview: available.get(String(item.path)) || null }));
-  return { version: versionRow, scan: scan.data, findings: findings.data || [], files: fileRows, dependencies: dependencies.data || [] };
+  // Older SQL records used 0 for both missing and measured scores.
+  const row = objectValue(scan.data);
+  const recorded = objectValue(objectValue(row.analysis_coverage).recorded_scores);
+  const result = options.compact ? scan.data : {
+    ...row,
+    risk_score: "risk_score" in recorded ? recorded.risk_score : row.risk_score === 0 ? null : row.risk_score,
+    malware_score: "malware_score" in recorded ? recorded.malware_score : row.malware_score === 0 ? null : row.malware_score,
+  };
+  return { version: versionRow, scan: result, findings: findings.data || [], files: fileRows, dependencies: dependencies.data || [] };
 }
 
 async function mirroredExtensionProduct(id: string): Promise<{ extension: CatalogExtension; versions: Array<Record<string, unknown>>; scan: Record<string, unknown> | null } | null> {

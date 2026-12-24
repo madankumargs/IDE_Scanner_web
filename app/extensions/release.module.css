@@ -119,6 +119,9 @@
 .decision[data-state="block"] .eyebrow {
   color: #ffafaf;
 }
+.decision[data-state="incomplete"] .eyebrow {
+  color: var(--ui-review);
+}
 .decision p,
 .context {
   margin: 10px 0 18px;
@@ -196,7 +199,25 @@
   padding: 22px 0;
   margin-top: 32px;
 }
-.figures article {
+.figures button {
+  border: 0;
+  padding: 4px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.figures button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.figures button[data-warning="true"] strong {
+  color: var(--ui-review);
+}
+.figures article,
+.figures button {
   display: flex;
   flex-direction: column-reverse;
   justify-content: end;

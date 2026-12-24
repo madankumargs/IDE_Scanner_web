@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import ReportActions from "@/app/ReportActions";
 import DossierHeader from "@/app/dossier/DossierHeader";
+import DecisionTree from "@/app/dossier/DecisionTree";
 import DossierNavigation from "@/app/dossier/DossierNavigation";
 import DependenciesSection from "@/app/dossier/DependenciesSection";
 import CapabilitiesSection, {
@@ -39,9 +40,9 @@ import EvidenceIntelligenceReport from "@/app/EvidenceIntelligenceReport";
 import { benchmarkValidation } from "@/lib/benchmarkLookup";
 import {
   coveragePresentation,
-  displayedDecision,
   requiresReview,
 } from "@/lib/classificationContract";
+import { reportVerdict } from "@/lib/reportVerdict";
 import type {
   ExtensionDossierData,
   ReportFinding,
@@ -50,19 +51,8 @@ import type {
 import ui from "@/app/extensions/release.module.css";
 import reportStyles from "@/app/dossier/reportShell.module.css";
 
-type Section =
-  | "overview"
-  | "readme"
-  | "changes"
-  | "alerts"
-  | "capabilities"
-  | "dependencies"
-  | "files"
-  | "versions"
-  | "publisher"
-  | "provenance"
-  | "coverage"
-  | "raw";
+import { reportTarget, scrollReport, visibleOverview, type Section, type Target } from "./dossier/reportNavigation";
+
 type Props = { data: ExtensionDossierData };
 
 const sections: Array<{ id: Section; label: string; icon: typeof Radar }> = [
@@ -91,13 +81,17 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
     files,
     dependencies,
   } = data;
-  const [active, setActive] = useState<Section>("overview");
-  const decision = displayedDecision(scan);
+  const [target, setTarget] = useState<Target | null>(null);
+  const active = target?.section ?? "overview";
+  const [highlight, setHighlight] = useState<Section>("overview");
+  const [inspectRequest, setInspectRequest] = useState(0);
   const capabilities = normalizeCapabilities(scan.capabilities);
   const grouped = useMemo(() => groupFindings(findings), [findings]);
   const actionableGroups = grouped.filter((group) =>
     requiresReview(group.actionability),
   );
+  const verdict = reportVerdict(scan, id, version, extension.registry, files.length, actionableGroups);
+  const decision = verdict.decision;
   const lowGroups = grouped.filter((group) => group.actionability === "low");
   const contextualGroups = grouped.filter(
     (group) => group.actionability === "contextual",
@@ -107,6 +101,27 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
       ? benchmarkValidation(id, version, String(scan.artifact_sha256 || ""))
       : null;
   const coverage = coveragePresentation(scan);
+  function navigate(hash: string) {
+    const next = reportTarget(hash);
+    if (!next) return;
+    if (window.location.hash !== "#" + hash) window.history.pushState(null, "", "#" + hash);
+    setInspectRequest(0);
+    setHighlight(next.preview ?? next.section);
+    setTarget(next);
+  }
+  function reviewStrongest() {
+    if (window.location.hash !== "#overview-alerts") window.history.pushState(null, "", "#overview-alerts");
+    setTarget({ section: "overview", preview: "alerts" });
+    setHighlight("alerts");
+    setInspectRequest(n => n + 1);
+  }
+  const stats = [
+    ["actionable", "Actionable findings", actionableGroups.length],
+    ["notes", "Contextual notes", lowGroups.length + contextualGroups.length],
+    ["files", "Files listed", files.length],
+    ["dependencies", "Dependencies listed", dependencies.length],
+    ["coverage", coverage.label, verdict.coverageText],
+  ] as const;
   const badgeCount = (section: Section) =>
     section === "alerts"
       ? actionableGroups.length + lowGroups.length
@@ -121,16 +136,52 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
               : 0;
   useEffect(() => {
     const selectHash = () => {
-      const section = window.location.hash.slice(1) as Section;
-      if (sections.some((item) => item.id === section)) {
-        setActive(section);
-        window.requestAnimationFrame(focusEvidencePanel);
-      }
+      const next = reportTarget(window.location.hash.slice(1));
+      if (!next) return;
+      setInspectRequest(0);
+      setHighlight(next.preview ?? next.section);
+      setTarget(next);
     };
-    selectHash();
+    if (window.location.hash) selectHash();
     window.addEventListener("hashchange", selectHash);
-    return () => window.removeEventListener("hashchange", selectHash);
+    window.addEventListener("popstate", selectHash);
+    return () => {
+      window.removeEventListener("hashchange", selectHash);
+      window.removeEventListener("popstate", selectHash);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!target || inspectRequest) return;
+    const panel = document.getElementById("report-evidence");
+    if (!panel) return;
+    const group = document.getElementById("evidence-" + target.evidence);
+    if (group instanceof HTMLDetailsElement) {
+      group.open = true;
+      scrollReport(group.querySelector<HTMLElement>(".ds-evidence-locations code, summary + div code") ?? group.querySelector("summary") ?? panel, "center");
+      return;
+    }
+    const preview = target.preview && panel.querySelector<HTMLElement>('[data-report-section="' + target.preview + '"]');
+    scrollReport(preview || panel);
+  }, [target, inspectRequest]);
+
+  useEffect(() => {
+    if (active !== "overview") return;
+    const findings = document.querySelector('[data-report-section="alerts"]');
+    const capabilitiesPanel = document.querySelector('[data-report-section="capabilities"]');
+    if (!findings || !capabilitiesPanel) return;
+    const track = () => {
+      if (window.location.hash === "#report-workflow") return;
+      const section = visibleOverview(findings.getBoundingClientRect().top,
+        capabilitiesPanel.getBoundingClientRect().top);
+      setHighlight(section);
+      const hash = section === "overview" ? "overview" : "overview-" + section;
+      if (window.location.hash !== "#" + hash && (section !== "overview" || window.location.hash))
+        window.history.replaceState(window.history.state, "", "#" + hash);
+    };
+    window.addEventListener("scroll", track, { passive: true });
+    return () => window.removeEventListener("scroll", track);
+  }, [active]);
   return (
     <main>
       <div className={ui.report}>
@@ -141,18 +192,35 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
         Back to extension profile
       </Link>
       <DossierHeader id={id} version={version} extension={extension} scan={scan}
-        actionableCount={actionableGroups.length} capabilityCount={Object.keys(capabilities).length} />
+        actionableCount={actionableGroups.length} capabilityCount={Object.keys(capabilities).length}
+        fileCount={files.length} verdict={verdict}
+        highlight={decision !== "block" || actionableGroups[0]?.actionability === "block" ? actionableGroups[0]?.summary : undefined}
+        onInspect={actionableGroups.length ? reviewStrongest : undefined} />
       <section className={ui.figures} aria-label="Scan summary">
-        <article><span>Actionable findings</span><strong>{actionableGroups.length}</strong></article>
-        <article><span>Contextual notes</span><strong>{lowGroups.length + contextualGroups.length}</strong></article>
-        <article><span>Files listed</span><strong>{files.length}</strong></article>
-        <article><span>Dependencies listed</span><strong>{dependencies.length}</strong></article>
-        <article><span>{coverage.label}</span><strong>{coverage.percent}%</strong></article>
+        {stats.map(([key, label, count]) => (
+          <button type="button" key={key} aria-controls="report-evidence"
+            aria-pressed={(target?.filter ?? active) === key}
+            data-warning={key === "actionable" && count > 0}
+            onClick={() => navigate(key)}>
+            <span>{label}</span><strong>{count}</strong>
+          </button>
+        ))}
       </section>
       <details className={ui.limits}>
         <summary><LockKeyhole size={14} aria-hidden="true" /> Scan details & limits <span>Saved scan report</span></summary>
         <p>This report describes the package downloaded for this scan. Its results stay available here when later scans run. Static analysis cannot confirm how an extension behaves at runtime.</p>
-        <dl><div><dt>Scan ID</dt><dd><code>{String(scan.id || "Not reported")}</code></dd></div><div><dt>Package SHA-256</dt><dd><code>{String(scan.artifact_sha256 || "Not reported")}</code></dd></div><div><dt>Analysis</dt><dd>{scan.analysis_status} · {coverage.providerDetail}</dd></div></dl>
+        <DecisionTree verdict={verdict} groups={actionableGroups.length} />
+        <dl aria-label="Scan provenance">{[
+          ["Extension ID", scan.extension_id],
+          ["Version", scan.version],
+          ["Registry", verdict.registry],
+          ["Scan ID", scan.id],
+          ["Package SHA-256", scan.artifact_sha256],
+          ["Scan timestamp", scan.scanned_at || scan.created_at],
+          ["Engine version", scan.scanner_version],
+          ["Engine build", scan.scanner_build],
+          ["Ruleset", scan.ruleset_version],
+        ].map(([label, value]) => <div key={String(label)}><dt>{String(label)}</dt><dd><code>{String(value || "Not reported")}</code></dd></div>)}</dl>
       </details>
       </div>
       <div className={reportStyles.shell}>
@@ -177,32 +245,26 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
       <div className={reportStyles.dossierLayout}>
         <DossierNavigation
           items={sections}
-          active={active}
+          active={highlight}
           count={badgeCount}
-          onSelect={(section) => {
-            setActive(section);
-            window.history.pushState(null, "", `#${section}`);
-            window.requestAnimationFrame(focusEvidencePanel);
-          }}
+          onSelect={navigate}
         />
         <section id="report-evidence" className={reportStyles.panel} tabIndex={-1} aria-label={sections.find((section) => section.id === active)?.label}>
+          {target?.filter && <button type="button" className={reportStyles.filterChip} onClick={() => navigate("alerts")}>
+            {target.filter === "notes" ? "Contextual notes" : "Actionable findings"} · Clear filter ×
+          </button>}
           {active === "overview" ? (
             <OverviewSection
+              inspectRequest={inspectRequest}
+              onInspect={index => navigate("evidence-" + index)}
               decision={decision}
+              verdict={verdict}
               scan={scan}
               actionableGroups={actionableGroups}
               noteGroups={[...lowGroups, ...contextualGroups]}
               capabilities={capabilities}
-              onOpenAlerts={() => {
-                setActive("alerts");
-                window.history.pushState(null, "", "#alerts");
-                window.requestAnimationFrame(focusEvidencePanel);
-              }}
-              onOpenCapabilities={() => {
-                setActive("capabilities");
-                window.history.pushState(null, "", "#capabilities");
-                window.requestAnimationFrame(focusEvidencePanel);
-              }}
+              onOpenAlerts={() => navigate("alerts")}
+              onOpenCapabilities={() => navigate("capabilities")}
             />
           ) : null}
           {active === "readme" ? (
@@ -218,7 +280,8 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
           ) : null}
           {active === "alerts" ? (
             <AlertsSection
-              analysisComplete={scan.analysis_status === "complete"}
+              filter={target?.filter}
+              analysisComplete={verdict.complete}
               actionableGroups={actionableGroups}
               lowGroups={lowGroups}
               contextualGroups={contextualGroups}
@@ -245,7 +308,7 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
             <PublisherSection extension={extension} files={files} />
           ) : null}
           {active === "provenance" ? <ProvenanceSection scan={scan} /> : null}
-          {active === "coverage" ? <CoverageSection scan={scan} /> : null}
+          {active === "coverage" ? <CoverageSection verdict={verdict} scan={scan} /> : null}
           {active === "raw" ? (
             <RawEvidenceSection scan={scan} findings={findings} />
           ) : null}
@@ -268,13 +331,8 @@ export default function AnalysisReport({ data, signedIn = false }: Props & { sig
   );
 }
 
-function focusEvidencePanel() {
-  const panel = document.getElementById("report-evidence");
-  panel?.focus({ preventScroll: true });
-  panel?.scrollIntoView({ block: "start" });
-}
-
 type Group = {
+  snippet?: string;
   rule: string;
   summary: string;
   severity: string;
@@ -289,6 +347,9 @@ function groupFindings(findings: ReportFinding[]): Group[] {
   for (const item of findings) {
     const rule = String(item.rule_id || "observed-capability");
     const current = groups.get(rule);
+    const excerpt = (item.evidence as ReportObject | undefined)?.snippet;
+    const snippet = typeof excerpt === "string" && excerpt.trim() ? excerpt :
+      typeof item.evidence_summary === "string" ? item.evidence_summary : undefined;
     const findingSeverity = normalizedSeverity(
       String(item.effective_severity || item.severity || "INFO"),
     );
@@ -302,6 +363,12 @@ function groupFindings(findings: ReportFinding[]): Group[] {
       ? item.file_refs.map(String)
       : [];
     if (current) {
+      if (actionabilityRank(actionability) > actionabilityRank(current.actionability) ||
+          (actionability === current.actionability && severityRank(findingSeverity) > severityRank(current.severity))) {
+        current.snippet = snippet;
+        current.summary = String(item.summary || item.evidence_summary || rule.replaceAll("-", " "));
+        current.locations = [...new Set([...locations, ...current.locations])];
+      }
       current.count += 1;
       current.occurrences += findingOccurrences(item, locations);
       current.severity =
@@ -322,6 +389,7 @@ function groupFindings(findings: ReportFinding[]): Group[] {
     } else
       groups.set(rule, {
         rule,
+        snippet,
         summary: String(
           item.summary || item.evidence_summary || rule.replaceAll("-", " "),
         ),
@@ -337,7 +405,7 @@ function groupFindings(findings: ReportFinding[]): Group[] {
     (a, b) =>
       actionabilityRank(b.actionability) - actionabilityRank(a.actionability) ||
       severityRank(b.severity) - severityRank(a.severity) ||
-      b.count - a.count,
+      a.rule.localeCompare(b.rule),
   );
 }
 function findingOccurrences(item: ReportFinding, locations: string[]) {

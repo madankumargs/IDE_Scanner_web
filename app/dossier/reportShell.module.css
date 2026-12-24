@@ -1,6 +1,8 @@
 .shell {
   color-scheme: dark;
   --reader-panel: var(--ui-panel);
+  --report-ink: var(--ui-type);
+  --surface-3: var(--ui-raised);
   --ink: var(--ui-type);
   --ink-2: var(--ui-secondary);
   --text: var(--ui-type);
@@ -38,6 +40,15 @@
   font: 400 14px/1.55 var(--sans);
   padding: 0 max(5.5vw, (100% - 1180px)/2) 70px;
   overflow-wrap: anywhere;
+}
+.filterChip {
+  color: var(--ui-type);
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-accent);
+  border-radius: 20px;
+  padding: 6px 12px;
+  margin-bottom: 12px;
+  cursor: pointer;
 }
 .dossierLayout,
 .workflow {
@@ -376,4 +387,33 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
+}
+
+.decisionGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.decisionGrid h2 { font-size: 19px; margin: 0; line-height: 1.35; }
+.decisionGrid .sectionHeading { flex-wrap: wrap; gap: 4px 12px; }
+.scores {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-panel);
+}
+.scores h2 { margin: 0 0 14px; font: 500 18px/1.3 var(--sans); color: var(--ui-type); }
+.scores p, .scores > strong {
+  display: block;
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ui-secondary);
+}
+.scores > strong { color: var(--ui-review); }
+.decisionGrid [data-report-section], .evidenceOverview > [data-report-section] { scroll-margin-top: 96px; }
+@media (max-width: 900px) {
+  .decisionGrid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }

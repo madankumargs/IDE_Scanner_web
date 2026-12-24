@@ -1,3 +1,5 @@
+import { compactArtifactIdentity, compactPublicCoverage } from "./publicReportEvidence.mjs";
+import { recordedScores } from "./reportScores";
 import { readStoredReportJson } from "./cloudflareReportJson";
 import "server-only";
 import { cache } from "react";
@@ -451,7 +453,7 @@ async function readCloudflareScanProduct(db: PrivateDatabase, extensionId: strin
     extension_id: extensionId,
     version,
     artifact_sha256: String(reportRow.artifact_sha256 || identity.sha256 || ""),
-    artifact_identity: { registry: identity.registry, target_platform: identity.target_platform },
+    artifact_identity: compactArtifactIdentity(identity),
     profile: String(metadata.profile || "deep"),
     schema_version: String(metadata.schema_version || "unknown"),
     scanner_version: String(metadata.scanner_version || "unknown"),
@@ -471,8 +473,8 @@ async function readCloudflareScanProduct(db: PrivateDatabase, extensionId: strin
     baseline_diff: jsonObject(detail.baseline_diff),
     verdict: retainVerdict ? String(detail.verdict || "review") : "review",
     severity: String(detail.severity || "INFO"),
-    risk_score: Number(detail.risk_score || 0),
-    malware_score: Number(detail.malware_score || 0),
+    ...recordedScores(detail),
+    analysis_coverage: coverage,
     coverage_percent: Number(coverage.coverage_percent || 0),
     provider_coverage: jsonObject(coverage.providers),
     created_at: String(reportRow.created_at || metadata.created_at || nowIso()),
@@ -644,6 +646,7 @@ export async function getCloudflareScanSummary(extensionId: string, version: str
     public_outcome: scan.public_outcome,
     decision_basis: scan.decision_basis,
     evidence_confidence: scan.evidence_confidence,
+    analysis_coverage: compactPublicCoverage(scan),
     coverage_percent: scan.coverage_percent,
     risk_score: scan.risk_score,
     malware_score: scan.malware_score,
