@@ -56,7 +56,10 @@ export function decodeReportObject(markerValue, compressed) {
   if (!marker || !(compressed instanceof Uint8Array) || compressed.byteLength < 1
     || compressed.byteLength > MAX_COMPRESSED_BYTES) return null;
   try {
-    const raw = gunzipSync(compressed, { maxOutputLength: marker.bytes });
+    // Workerd may reserve gzip output in blocks beyond the final byte length.
+    // Permit a bounded allocation margin, not extra accepted data. The exact
+    // length and SHA checks below still reject decompression bombs or tampering.
+    const raw = gunzipSync(compressed, { maxOutputLength: marker.bytes + 64 * 1024 });
     if (raw.byteLength !== marker.bytes || hash(raw) !== marker.sha256) return null;
     const json = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
     JSON.parse(json);
