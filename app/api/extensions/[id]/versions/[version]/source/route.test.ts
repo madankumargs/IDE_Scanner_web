@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ from: vi.fn() }));
 vi.mock("@/lib/supabaseServer", () => ({ serverDb: async () => ({ from: mocks.from }) }));
-vi.mock("@/lib/requestScanEvidence", () => ({ requestScanEvidence: async () => vi.fn() }));
+vi.mock("@/lib/requestScanEvidence", () => ({ requestScanEvidence: async () => vi.fn(async () => ({ scan: { id: "scan-1" } })) }));
 import { GET } from "./route";
 
 describe("artifact source preview", () => {

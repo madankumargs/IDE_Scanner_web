@@ -12,7 +12,7 @@ import Page from "@/app/extensions/[id]/versions/[version]/scans/[scanId]/page";
 import { safeNext } from "@/lib/cloudflarePrivate";
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(), load: vi.fn(), catalog: vi.fn(), db: vi.fn(), admin: vi.fn(), list: vi.fn(), summary: vi.fn(),
+  auth: vi.fn(), load: vi.fn(), catalog: vi.fn(), db: vi.fn(), admin: vi.fn(), list: vi.fn(), summary: vi.fn(), published: vi.fn(),
 }));
 vi.mock("@/lib/agentReports", () => ({ readAgentReport: mocks.load, listAgentReportJobs: mocks.list, agentReportToJob: (report: unknown) => report }));
 vi.mock("@/lib/admin/access", () => ({ isAdminUser: mocks.admin }));
@@ -26,7 +26,7 @@ vi.mock("@/lib/cloudflareDeepScan", () => ({
   cloudflarePrivateAvailable: () => false, getCloudflareSourcePreview: mocks.load,
 }));
 vi.mock("@/lib/productData", () => ({
-  getVersionScanProduct: mocks.load, getVersionProduct: mocks.load, getExtensionProduct: mocks.catalog, getPublicVersionSummary: mocks.summary,
+  getVersionScanProduct: mocks.load, getVersionProduct: mocks.load, getExtensionProduct: mocks.catalog, getPublicVersionSummary: mocks.summary, getPublishedVersionScanProduct: mocks.published,
 }));
 vi.mock("@/lib/supabaseServer", () => ({ serverDb: mocks.db }));
 
@@ -41,18 +41,43 @@ beforeEach(() => {
   mocks.auth.mockRejectedValue(new Error("signed out"));
   mocks.db.mockResolvedValue({ from: mocks.load });
   mocks.summary.mockResolvedValue(null);
+  mocks.published.mockResolvedValue(null);
   mocks.admin.mockReturnValue(false);
   mocks.list.mockResolvedValue([]);
 });
 
-it.each(Object.entries({ jobReport, jobStatus, version, exact, exportVersion, exportExact, compare, source }))(
-  "%s denies anonymous access before reading evidence", async (_, get) => {
+it.each(Object.entries({ jobReport, jobStatus }))(
+  "%s denies anonymous unowned legacy access before reading evidence", async (_, get) => {
     const response = await get(request, context);
     expect(mocks.load).not.toHaveBeenCalled();
     expect(response.status).toBe(401);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   },
 );
+it.each(Object.entries({ version, exact, exportVersion, exportExact, source }))(
+  "%s denies an unpublished private report to a signed-out visitor", async (_, get) => {
+    const response = await get(request, context);
+    expect(mocks.published).toHaveBeenCalled();
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  },
+);
+it("opens exact published evidence, export and two-version comparison without login", async () => {
+  const report = (v: string, id: string) => ({
+    scan: { id, extension_id: "p.ext", version: v, analysis_status: "complete", artifact_sha256: "a".repeat(64), decision: "allow" },
+    findings: [], files: [], dependencies: [],
+  });
+  mocks.published.mockImplementation(async (_extension: string, v: string, scanId?: string) =>
+    report(v, scanId || "public-" + v));
+  expect((await exact(request, context)).status).toBe(200);
+  const download = await exportExact(request, context);
+  expect(download.status).toBe(200);
+  expect(download.headers.get("content-disposition")).toContain("scan-7");
+  const comparison = await compare(request, context);
+  expect(await comparison.json()).toMatchObject({ comparable: true });
+  expect(mocks.load).not.toHaveBeenCalled();
+});
 
 it("redirects to the exact report before loading protected scan data", async () => {
   await expect(Page(context)).rejects.toThrow("/account?next=" + encodeURIComponent(destination));

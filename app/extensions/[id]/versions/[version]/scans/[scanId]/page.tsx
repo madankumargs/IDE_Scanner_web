@@ -42,7 +42,8 @@ export default async function ImmutableScanPage({
   const version = decodeURIComponent(route.version);
   const scanId = decodeURIComponent(route.scanId);
   const read = await requestScanEvidence(new Request("https://abscissa.dev", { headers: await headers() }));
-  if (!read) {
+  const versionProduct = await read(id, version, scanId);
+  if (!versionProduct?.scan && !read.signedIn) {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(await searchParams)) {
       if (value !== undefined) for (const item of [value].flat()) query.append(key, item);
@@ -50,7 +51,6 @@ export default async function ImmutableScanPage({
     const path = "/extensions/" + encodeURIComponent(id) + "/versions/" + encodeURIComponent(version) + "/scans/" + encodeURIComponent(scanId);
     redirect("/account?next=" + encodeURIComponent(path + (query.size ? "?" + query : "")));
   }
-  const versionProduct = await read(id, version, scanId);
   if (!versionProduct?.scan) notFound();
   const extensionProduct = await releaseIdentity(id);
   if (!extensionProduct) notFound();

@@ -17,11 +17,11 @@ describe("public analysis action", () => {
     });
   });
 
-  it("preserves the sign-in handoff for a signed-out user", () => {
+  it("opens the attested full report to a signed-out visitor", () => {
     expect(publicAnalysisAction({ ...input, signedIn: false })).toEqual({
-      href: "/account?next=%2Fextensions%2Fmhutchie.git-graph%2Fversions%2F1.30.0%2Fscans%2Fscan-1",
-      label: "Sign in for Full Analysis",
-      requiresSignIn: true,
+      href: input.fullAnalysisHref,
+      label: "Open Full Analysis",
+      requiresSignIn: false,
     });
   });
 });

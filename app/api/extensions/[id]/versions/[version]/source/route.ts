@@ -24,11 +24,14 @@ async function preview(request: Request, context: { params: Promise<{ id: string
   if (!path || path.length > 300 || path.includes("\\") || path.split("/").some((part) => !part || part === "." || part === "..") || !TEXT_FILE.test(path)) return NextResponse.json({ error: "This path cannot be previewed safely." }, { status: 400 });
   const extensionId = decodeURIComponent(id);
   const releaseVersion = decodeURIComponent(version);
+  // Both storage providers must use the already-authorized exact scan ID.
+  const product = await read(extensionId, releaseVersion, requestedScanId || undefined);
+  const authorizedScan = product?.scan as Record<string, unknown> | undefined;
+  if (!authorizedScan?.id) return NextResponse.json({ error: "This report is not available." }, { status: 404 });
+  const authorizedId = String(authorizedScan.id);
+  if (requestedScanId && requestedScanId !== authorizedId) return NextResponse.json({ error: "This report is not available." }, { status: 404 });
   if (cloudflarePrivateAvailable()) {
-    const product = await read(extensionId, releaseVersion, requestedScanId || undefined);
-    const scan = product?.scan as Record<string, unknown> | undefined;
-    if (!scan?.id) return NextResponse.json({ error: "This report is not available." }, { status: 404 });
-    const preview = await getCloudflareSourcePreview(extensionId, releaseVersion, String(scan.id), path);
+    const preview = await getCloudflareSourcePreview(extensionId, releaseVersion, authorizedId, path);
     if (!preview) return NextResponse.json({ error: "No stored source snapshot exists for this exact artifact. Re-scan this version to capture a verified preview." }, { status: 404 });
     if (Buffer.byteLength(String(preview.content)) > MAX_PREVIEW_BYTES) return NextResponse.json({ error: "This source preview exceeds the display limit." }, { status: 422 });
     return NextResponse.json({ path, content: preview.content, content_sha256: String(preview.content_sha256 || "recorded in report"), truncated: Boolean(preview.truncated), source: "cloudflare-d1" });
@@ -37,10 +40,8 @@ async function preview(request: Request, context: { params: Promise<{ id: string
   // while an authenticated owner can also read the exact private report they
   // just created. The old anonymous client made every private README fail.
   const db = await serverDb();
-  let scanQuery = db.from("scans").select("id,canonical_report").eq("extension_id", extensionId).eq("version", releaseVersion);
-  if (requestedScanId) scanQuery = scanQuery.eq("id", requestedScanId);
-  else scanQuery = scanQuery.is("superseded_at", null).order("scanned_at", { ascending: false }).limit(1);
-  const { data: scan } = await scanQuery.maybeSingle();
+  const { data: scan } = await db.from("scans").select("id,canonical_report")
+    .eq("extension_id", extensionId).eq("version", releaseVersion).eq("id", authorizedId).maybeSingle();
   if (!scan) return NextResponse.json({ error: "This report is not available." }, { status: 404 });
   const { data: preview } = await db.from("artifact_file_previews").select("content,content_sha256,byte_length,truncated").eq("scan_id", scan.id).eq("path", path).maybeSingle();
   if (preview) {

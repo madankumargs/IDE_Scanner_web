@@ -11,7 +11,7 @@ vi.mock("@/lib/cloudflarePrivate", async (importOriginal) => ({
   legacyScanDb: binding.legacyScanDb,
 }));
 
-import { getCloudflareAuthorizedScanProduct, getCloudflareScanProduct } from "@/lib/cloudflareDeepScan";
+import { getCloudflareAuthorizedScanProduct, getCloudflarePublishedScanProduct, getCloudflareScanProduct } from "@/lib/cloudflareDeepScan";
 import { sessionHash } from "@/lib/cloudflarePrivate";
 import { isPublicRoutePath } from "@/lib/publicRequestPolicy";
 
@@ -116,6 +116,9 @@ beforeEach(() => {
   add(active, "collision", "public_intelligence", newer);
   add(archive, "collision", "guest_trial");
   add(archive, "unattested", "public_intelligence", newer);
+  add(archive, "past-public", "public_intelligence");
+  add(archive, "never-published", "public_intelligence");
+  add(archive, "wrong-member-hash", "public_intelligence");
   const subscriber = archive.prepare("INSERT INTO app_scan_job_subscribers(job_id,user_id,created_at) VALUES(?,'legacy-member',?)");
   for (const job of [publicJob, privateJob, corruptJob]) subscriber.run(job, ts);
   const access = archive.prepare("INSERT INTO app_guest_scan_access(job_id,token_hash,trial_key,created_at) VALUES(?,?,'fixture-key',?)");
@@ -123,6 +126,13 @@ beforeEach(() => {
   access.run("job-collision", sessionHash(fixtureGuest), ts);
   archive.prepare("INSERT INTO app_scan_publication_releases(id,policy_version,ruleset_version,score_schema_version,scanner_build,expected_reports,report_count_at_activation,active,created_at,accuracy_gate_corpus_id,accuracy_gate_corpus_version,accuracy_gate_sha256) VALUES('attested','fixture','fixture','fixture','fixture',1,1,1,?,'fixture','1',?)").run(ts, digest);
   archive.prepare("INSERT INTO app_scan_publication_release_reports(release_id,scan_id,extension_id,version,artifact_sha256) VALUES('attested','public',?,?,?)").run(extensionId, version, digest);
+  const historical = archive.prepare("INSERT INTO app_scan_publication_releases(id,policy_version,ruleset_version,score_schema_version,scanner_build,expected_reports,report_count_at_activation,active,created_at,activated_at,accuracy_gate_corpus_id,accuracy_gate_corpus_version,accuracy_gate_sha256) VALUES(?,'fixture','fixture','fixture','fixture',1,1,0,?,?,'fixture','1',?)");
+  historical.run("past-release", ts, ts, digest);
+  historical.run("never-active", ts, null, digest);
+  const addMembership = archive.prepare("INSERT INTO app_scan_publication_release_reports(release_id,scan_id,extension_id,version,artifact_sha256) VALUES(?,?,?,?,?)");
+  addMembership.run("past-release", "past-public", extensionId, version, digest);
+  addMembership.run("never-active", "never-published", extensionId, version, digest);
+  addMembership.run("past-release", "wrong-member-hash", extensionId, version, wrongDigest);
   archive.exec("PRAGMA query_only=ON");
   active.exec("PRAGMA query_only=ON");
   binding.privateDb.mockReset().mockImplementation(() => readOnlyD1(active));
@@ -170,6 +180,16 @@ afterEach(() => {
 });
 
 describe("synthetic legacy exact report cutover rehearsal", () => {
+  it("serves a previously activated exact public scan but not a candidate or mismatched member", async () => {
+    binding.legacyScanDb.mockImplementation(accessArchive);
+    expect(await getCloudflarePublishedScanProduct(extensionId, version, "past-public")).toMatchObject({ scan: { id: "past-public", artifact_sha256: digest } });
+    expect(await getCloudflarePublishedScanProduct(extensionId, newer, "past-public")).toBeNull();
+    expect(await getCloudflarePublishedScanProduct(extensionId, version, "never-published")).toBeNull();
+    expect(await getCloudflarePublishedScanProduct(extensionId, version, "wrong-member-hash")).toBeNull();
+    expect(await getCloudflarePublishedScanProduct(extensionId, version, "private")).toBeNull();
+    expect(await getCloudflarePublishedScanProduct(extensionId, version, "collision")).toBeNull();
+  });
+
   it("restores the legacy member and guest through the application reader only when configured", async () => {
     const read = (id: string, user?: string, token?: string) =>
       getCloudflareAuthorizedScanProduct(extensionId, version, id, user, token);

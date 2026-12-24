@@ -22,7 +22,8 @@ const polling = readFileSync(
 );
 
 describe("immutable Deep Scan product", () => {
-  it("keeps exact reports sign-in protected, identified, shareable, and exportable", () => {
+  it("protects private exact reports while preserving shareable public evidence", () => {
+    expect(page).toContain("!versionProduct?.scan && !read.signedIn");
     expect(page).toContain("redirect(");
     expect(report).toContain("Saved scan report");
     expect(reportActions).toContain("Copy link");

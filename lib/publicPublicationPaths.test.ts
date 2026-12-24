@@ -39,7 +39,7 @@ vi.mock("@/lib/publicationHealth", () => ({
   ),
 }));
 
-import { getPublicVersionSummary, getBadgeDecision, getPublicAnalysisHistory, getVersionScanProduct } from "./productData";
+import { getPublishedVersionScanProduct, getPublicVersionSummary, getBadgeDecision, getPublicAnalysisHistory, getVersionScanProduct } from "./productData";
 
 const build = "a".repeat(40);
 const attestedRelease = {
@@ -106,6 +106,28 @@ const mirroredHistory = {
 };
 
 describe("public publication boundaries", () => {
+  it("returns an older exact attested snapshot report and never promotes a different or private ID", async () => {
+    harness.product.mockReset().mockResolvedValue({
+      extension: { id: "publisher.extension" }, versions: [{ version: "2" }, { version: "1" }],
+      scans: [{ version: "1", scan: { id: "previously-published", extension_id: "publisher.extension", version: "1",
+        artifact_sha256: "a".repeat(64), analysis_status: "complete" }, findings: [{ rule_id: "published-finding" }], files: [], dependencies: [] }],
+    });
+    harness.snapshot.mockReset().mockResolvedValue(null);
+    configureDatabase(null);
+    expect(await getPublishedVersionScanProduct("publisher.extension", "1", "previously-published")).toMatchObject({
+      scan: { id: "previously-published" }, findings: [{ rule_id: "published-finding" }],
+    });
+    expect(await getPublishedVersionScanProduct("publisher.extension", "1", "private")).toBeNull();
+    expect(await getPublishedVersionScanProduct("publisher.extension", "2", "previously-published")).toBeNull();
+    expect(harness.calls.some(call => call.table === "scan_job_results")).toBe(false);
+    expect(harness.calls.some(call => call.table === "scans")).toBe(false);
+    harness.product.mockReset().mockResolvedValue(null);
+    harness.catalog.mockReset().mockResolvedValue(null);
+    harness.snapshot.mockReset().mockResolvedValue(null);
+    harness.publicDb.mockReset();
+    harness.calls = [];
+  });
+
   it("projects only published summary fields without touching the evidence mirror or owner tables", async () => {
     harness.catalog.mockResolvedValueOnce({ id: "p.ext", latest_version: "1", registry: "vs-marketplace" });
     configureDatabase(attestedRelease, [{ scan_id: "published" }], [

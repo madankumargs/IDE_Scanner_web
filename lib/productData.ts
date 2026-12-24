@@ -6,7 +6,7 @@ import { getPublicRegistryProduct, getPublicRegistrySnapshot } from "@/lib/publi
 import { getCloudflareRegistryCatalogExtension, getCloudflareRegistryProduct, getCloudflareRegistrySection } from "@/lib/cloudflareRegistry";
 import { unstable_cache } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cloudflarePrivateAvailable, getCloudflareAuthorizedScanProduct, getCloudflareScanProduct, getCloudflareScanSummary } from "@/lib/cloudflareDeepScan";
+import { cloudflarePrivateAvailable, getCloudflareAuthorizedScanProduct, getCloudflarePublishedScanProduct, getCloudflareScanProduct, getCloudflareScanSummary } from "@/lib/cloudflareDeepScan";
 import { publishedReportCorrection } from "@/lib/publishedReportCorrections";
 import { mergeReleaseHistory } from "@/lib/marketplaceReleaseHistory";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
@@ -37,7 +37,7 @@ export type CatalogExtension = {
 
 export type ScanDecision = "allow" | "review" | "block" | "incomplete";
 export type PublicSecurityFeedItem = { artifact_sha256?: string; scan_id: string; extension_id: string; version: string; display_name: string; severity: string; decision: ScanDecision; public_outcome: string; decision_basis: string; evidence_confidence: string; scanned_at: string; coverage_percent: number; decision_reason: string };
-export type PublicInventoryItem = PublicSecurityFeedItem & { required_providers_complete?: boolean; registry?: "vs-marketplace" | "openvsx"; publisher: string; publisher_verified: boolean; description: string; icon_url: string; risk_score: number; malware_score: number; artifact_sha256: string; provenance_tier: string; expected_profile_id: string; capability_assessment: Record<string, unknown>; scanner_build: string; ruleset_version: string; score_schema_version: string };
+export type PublicInventoryItem = PublicSecurityFeedItem & { required_providers_complete?: boolean; analysis_coverage?: Record<string, unknown>; registry?: "vs-marketplace" | "openvsx"; publisher: string; publisher_verified: boolean; description: string; icon_url: string; risk_score: number; malware_score: number; artifact_sha256: string; provenance_tier: string; expected_profile_id: string; capability_assessment: Record<string, unknown>; scanner_build: string; ruleset_version: string; score_schema_version: string };
 export type PublicInventory = { availability?: "unavailable"; lastSuccessfulRefresh?: string | null; items: PublicInventoryItem[]; totals: { extensions: number; releases: number; complete: number; allowed: number; expected: number; investigate: number; review: number; blocked: number; lastScannedAt: string | null }; publication?: { accuracy_gate_corpus_id?: unknown; accuracy_gate_corpus_version?: unknown; accuracy_gate_sha256?: unknown } };
 export type PublicAnalysisHistory = { items: PublicInventoryItem[]; total: number; complete: number; pending: number };
 
@@ -357,13 +357,23 @@ export async function getPublicVersionSummary(id: string, requested?: string) {
     .filter(item => item.extension_id.toLowerCase() === id.toLowerCase())
     .map(item => [item.version, item]));
   const item = published.get(version);
+  const storedCoverage = objectValue(item?.analysis_coverage);
+  const completion = storedCoverage.required_providers_complete === false || item?.required_providers_complete === false
+    ? false : typeof storedCoverage.required_providers_complete === "boolean"
+      ? storedCoverage.required_providers_complete : item?.required_providers_complete;
+  const coverage = {
+    ...(typeof completion === "boolean" ? { required_providers_complete: completion } : {}),
+    ...Object.fromEntries(["executable_file_coverage_percent", "coverage_percent", "discovered_files"]
+      .filter(key => typeof storedCoverage[key] === "number" && Number.isFinite(storedCoverage[key]))
+      .map(key => [key, storedCoverage[key]])),
+  };
   const scan = item ? {
     id: item.scan_id, extension_id: item.extension_id, version,
     analysis_status: "complete", artifact_sha256: item.artifact_sha256,
     decision: item.decision, decision_reason: item.decision_reason,
     public_outcome: item.public_outcome, severity: item.severity,
     coverage_percent: item.coverage_percent, scanned_at: item.scanned_at,
-    ...(typeof item.required_providers_complete === "boolean" ? { analysis_coverage: { required_providers_complete: item.required_providers_complete } } : {}),
+    ...(Object.keys(coverage).length ? { analysis_coverage: coverage } : {}),
     capability_assessment: { matched: item.capability_assessment?.matched },
   } : null;
   if (!releases.length && latest) releases.push({ version: latest, is_latest: true });
@@ -427,6 +437,84 @@ async function getVersionProductWithoutNotice(id: string, version: string, clien
     // Fall through to the read-only mirror.
   }
   return (await mirroredVersionProduct(id, version)) || liveVersionProduct(id, version);
+}
+
+/** Anonymous evidence: authorize the exact published artifact before fetching any
+ *  detailed report. This path never consults a caller's owner/subscriber links. */
+export async function getPublishedVersionScanProduct(id: string, version: string, requestedScanId?: string): Promise<Record<string, unknown> | null> {
+  const matches = (scan: Record<string, unknown>, scanId?: string) =>
+    Boolean(scan.id && (!scanId || scan.id === scanId) &&
+      String(scan.extension_id || "").toLowerCase() === id.toLowerCase() &&
+      scan.version === version && ["complete", "incomplete", "failed"].includes(String(scan.analysis_status)) &&
+      /^[a-f0-9]{64}$/i.test(String(scan.artifact_sha256 || "")));
+
+  if (requestedScanId && cloudflarePrivateAvailable()) {
+    const exact = await getCloudflarePublishedScanProduct(id, version, requestedScanId).catch(() => null);
+    if (exact && matches(objectValue(exact.scan), requestedScanId)) return attachReportNotice(exact);
+  }
+
+  // The attested public snapshot can contain older exact published scan IDs.
+  // Read only that published product, never an arbitrary private report for a
+  // caller-supplied scan ID. Its access boundary is enforced by productRead.
+  const snapshot = await getPublicRegistryProduct(id).catch(() => null);
+  const published = snapshot?.scans.find(row => row.version === version && matches(row.scan, requestedScanId));
+  if (published) {
+    // An attested compact catalog is not a substitute for the saved full report.
+    if (cloudflarePrivateAvailable() && !requestedScanId) {
+      const exact = await getCloudflarePublishedScanProduct(id, version, String(published.scan.id)).catch(() => null);
+      const scan = objectValue(exact?.scan);
+      if (exact && matches(scan, String(published.scan.id)) && scan.artifact_sha256 === published.scan.artifact_sha256) return attachReportNotice(exact);
+    }
+    return attachReportNotice({
+      version: snapshot?.versions.find(row => String(row.version) === version) || { extension_id: id, version },
+      scan: published.scan,
+      findings: published.findings || [], files: published.files || [], dependencies: published.dependencies || [],
+    });
+  }
+
+  // When the active D1 summary exists but the snapshot is unavailable, resolve
+  // its exact ID. The active summary projection is attested and has no owner rows.
+  const summary = await getPublicVersionSummary(id, version).catch(() => null);
+  const identity = objectValue(summary?.scan);
+  const scanId = String(identity.id || "");
+  if (matches(identity, requestedScanId) && cloudflarePrivateAvailable()) {
+    const exact = await getCloudflarePublishedScanProduct(id, version, scanId).catch(() => null);
+    const scan = objectValue(exact?.scan);
+    if (exact && matches(scan, scanId) && scan.artifact_sha256 === identity.artifact_sha256) return attachReportNotice(exact);
+  }
+
+  // Legacy SQL: require an explicit release membership and its gate, then
+  // verify the row matches that release's build/policy and exact artifact.
+  // No scan_job_results or request-scoped client is used here.
+  const legacyId = requestedScanId || (matches(identity) ? scanId : "");
+  const db = publicDb();
+  if (!legacyId || !db) return null;
+  try {
+    const { data: members, error: memberError } = await db.from("scan_publication_release_scans").select("release_id").eq("scan_id", legacyId);
+    if (memberError || !members?.length) return null;
+    const releaseIds = [...new Set(members.map(row => String(row.release_id || "")).filter(Boolean))];
+    if (!releaseIds.length) return null;
+    const { data: releases, error: releaseError } = await db.from("scan_publication_releases")
+      .select("id,policy_version,ruleset_version,score_schema_version,scanner_build,accuracy_gate_corpus_id,accuracy_gate_corpus_version,accuracy_gate_sha256,activated_at")
+      .in("id", releaseIds);
+    const gates = (releases || []).filter(release => Boolean(release.activated_at) && hasAccuracyGateAttestation(release));
+    if (releaseError || !gates.length) return null;
+    const storedId = await resolveStoredExtensionId(db, id);
+    if (!storedId) return null;
+    const { data: row, error: identityError } = await db.from("scans")
+      .select("id,extension_id,version,artifact_sha256,analysis_status,scan_purpose,policy_version,ruleset_version,score_schema_version,scanner_build")
+      .eq("id", legacyId).eq("extension_id", storedId).eq("version", version)
+      .in("scan_purpose", ["public_intelligence", "benchmark"]).eq("analysis_status", "complete").maybeSingle();
+    if (identityError || !row || !matches(row, legacyId) ||
+      !gates.some(gate => gate.policy_version && gate.ruleset_version && gate.score_schema_version && gate.scanner_build
+        && gate.policy_version === row.policy_version && gate.ruleset_version === row.ruleset_version
+        && gate.score_schema_version === row.score_schema_version && gate.scanner_build === row.scanner_build)) return null;
+    const result = await loadVersionScan(db, storedId, version, legacyId, { extension_id: storedId, version });
+    const scan = objectValue(result?.scan);
+    return result && matches(scan, legacyId) && scan.artifact_sha256 === row.artifact_sha256 ? attachReportNotice(result) : null;
+  } catch {
+    return null;
+  }
 }
 
 export type VersionScanProductOptions = {

@@ -6,11 +6,11 @@ type Input = {
   signedIn: boolean;
 };
 
-export function publicAnalysisAction({ extensionId, version, fullAnalysisHref, scanned, signedIn }: Input) {
+export function publicAnalysisAction({ extensionId, version, fullAnalysisHref, scanned }: Input) {
   const versionHref = `/extensions/${encodeURIComponent(extensionId)}/versions/${encodeURIComponent(version)}`;
   const accountHref = `/account?next=${encodeURIComponent(fullAnalysisHref || versionHref)}`;
 
-  if (scanned && fullAnalysisHref && signedIn) {
+  if (scanned && fullAnalysisHref) {
     return { href: fullAnalysisHref, label: "Open Full Analysis", requiresSignIn: false };
   }
 

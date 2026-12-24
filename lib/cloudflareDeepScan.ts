@@ -399,6 +399,41 @@ export async function getCloudflareScanProduct(extensionId: string, version: str
   return readCloudflareScanProduct(privateDb(), extensionId, version, scanId, publishedOnly);
 }
 
+/** Exact immutable public reports remain readable after a newer cohort is activated.
+ *  Historical membership must attest the same extension, version, scan and digest.
+ *  A primary ID is authoritative; do not substitute an archived collision. */
+export async function getCloudflarePublishedScanProduct(extensionId: string, version: string, scanId: string): Promise<Row | null> {
+  if (!cloudflarePrivateAvailable()) return null;
+  const primary = privateDb();
+  async function read(db: PrivateDatabase) {
+    const member = await db.prepare(`
+      SELECT report.extension_id,report.artifact_sha256
+      FROM app_scan_reports report
+      JOIN app_scan_publication_release_reports member ON member.scan_id=report.scan_id
+        AND lower(member.extension_id)=lower(report.extension_id) AND member.version=report.version
+        AND member.artifact_sha256=report.artifact_sha256
+      JOIN app_scan_publication_releases release ON release.id=member.release_id
+      WHERE report.scan_id=? AND lower(report.extension_id)=lower(?) AND report.version=?
+        AND coalesce(release.activated_at,'')<>''
+        AND coalesce(release.accuracy_gate_corpus_id,'')<>''
+        AND coalesce(release.accuracy_gate_corpus_version,'')<>''
+        AND length(coalesce(release.accuracy_gate_sha256,''))=64
+        AND coalesce(release.accuracy_gate_sha256,'') NOT GLOB '*[^0-9a-f]*'
+      LIMIT 1
+    `).bind(scanId, extensionId, version).first<Row>();
+    if (!member?.extension_id || !/^[a-f0-9]{64}$/i.test(String(member.artifact_sha256 || ""))) return null;
+    const product = await readCloudflareScanProduct(db, String(member.extension_id), version, scanId);
+    const scan = jsonObject(product?.scan);
+    return scan.id === scanId && scan.version === version &&
+      String(scan.extension_id || "").toLowerCase() === extensionId.toLowerCase() &&
+      scan.artifact_sha256 === member.artifact_sha256 && ["complete", "incomplete", "failed"].includes(String(scan.analysis_status)) ? product : null;
+  }
+  const result = await read(primary);
+  if (result || await primary.prepare("SELECT 1 FROM app_scan_reports WHERE scan_id=?").bind(scanId).first()) return result;
+  const archive = legacyScanDb();
+  return archive && archive !== primary ? read(archive) : null;
+}
+
 // A successful job only establishes that a report was stored. Require the same
 // explicit evidence for displaying a completed analysis and for reusing it.
 function storedAnalysisStatus(detail: Row, coverage: Row) {

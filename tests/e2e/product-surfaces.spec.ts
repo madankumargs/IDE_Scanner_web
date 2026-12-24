@@ -71,15 +71,18 @@ test("extension profile and report use one current outcome", async ({ page }) =>
   await expect(page.getByText("Operational action", { exact: true })).toHaveCount(0);
 });
 
-test("public security summary preserves the exact sign-in destination", async ({ page }) => {
+test("public summary links to an exact published report and private IDs remain gated", async ({ page }) => {
   await page.goto("/extensions/GitHub.copilot/versions/1.388.0");
   await expect(page.getByText("Extension Security Summary", { exact: true })).toBeVisible();
   await expect(page.getByText("Raw evidence", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /Sign in for Full Analysis/i })).toBeVisible();
-  const action = page.getByRole("link", { name: /Sign in for Full Analysis/i });
-  const next = new URL(await action.getAttribute("href") || "", "http://localhost").searchParams.get("next");
+  await expect(page.getByRole("link", { name: /Open Full Analysis/i })).toBeVisible();
+  const action = page.getByRole("link", { name: /Open Full Analysis/i });
+  const next = await action.getAttribute("href");
   expect(next).toMatch(/^\/extensions\/GitHub\.copilot\/versions\/1\.388\.0\/scans\/[^/]+$/);
-  const destination = next + "?tab=files&path=a%2Fb&path=a%2Bb";
+  await page.goto(next!);
+  await expect(page.getByText("Saved scan report", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
+  const destination = next!.replace(/[^/]+$/, "unpublished-fixture-id") + "?tab=files&path=a%2Fb&path=a%2Bb";
   await page.goto(destination);
   await expect(page).toHaveURL(/\/account\?next=/);
   expect(new URL(page.url()).searchParams.get("next")).toBe(destination);
@@ -152,4 +155,20 @@ test("release comparison discloses when no analyzed baseline exists", async ({ p
   await page.goto("/extensions/GitHub.copilot");
   await expect(page.getByText("Check two versions to see which permissions changed.")).toBeVisible();
   await expect(page.getByText("Each scan covers one version.")).toBeVisible();
+});
+
+test("signed-out published release APIs compare both exact versions and export original evidence", async ({ request }) => {
+  const base = "/api/extensions/e2e.compare-fixture";
+  const from = await request.get(base + "/versions/1.0.0/scans/e2e-published-v1");
+  expect(from.ok()).toBe(true);
+  expect((await from.json()).scan.id).toBe("e2e-published-v1");
+  const comparison = await request.get(base + "/compare?from=1.0.0&to=2.0.0&fromScanId=e2e-published-v1&toScanId=e2e-published-v2");
+  expect(comparison.ok()).toBe(true);
+  expect(await comparison.json()).toMatchObject({ comparable: true });
+  const download = await request.get(base + "/versions/1.0.0/scans/e2e-published-v1/export");
+  expect(download.ok()).toBe(true);
+  expect(download.headers()["content-disposition"]).toContain("e2e-published-v1");
+  expect((await download.json()).identity.id).toBe("e2e-published-v1");
+  const privateReport = await request.get(base + "/versions/1.0.0/scans/unpublished-fixture-id");
+  expect(privateReport.status()).toBe(404);
 });
