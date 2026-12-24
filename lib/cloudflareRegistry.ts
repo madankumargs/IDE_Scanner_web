@@ -1,3 +1,4 @@
+import { compactRegistryPublicationHeader, MAX_REGISTRY_PUBLICATION_HEADER_BYTES } from "./registryPublicationHeader.mjs";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { unstable_cache } from "next/cache";
 
@@ -114,6 +115,124 @@ export async function getCloudflareRegistryProduct<T>(
   } catch {
     return null;
   }
+}
+
+type RegistryPublicationHeaderRow = {
+  active_publication_id: string;
+  attestation_chunk_index: number | null;
+  attestation_payload: string | null;
+};
+
+const ACTIVE_ATTESTATION_QUERY = `
+  SELECT s.publication_id AS active_publication_id,
+         p.chunk_index AS attestation_chunk_index, p.payload AS attestation_payload
+  FROM registry_publication_state s
+  LEFT JOIN registry_section_chunks_v2 p
+    ON p.publication_id = s.publication_id AND p.section = 'publication'
+  WHERE s.state_key = 'active'
+  ORDER BY p.chunk_index
+  LIMIT 2
+`;
+
+// Unlike active-state cache keys, these are immutable generation IDs. A
+// concurrent pointer switch can make an old shard unavailable, but cannot
+// substitute a new shard under the old attestation.
+const readGenerationChunksCached = unstable_cache(
+  async (generation: string, kind: "section" | "product", key: string): Promise<string | null> => {
+    const db = registryDb();
+    if (!db) return null;
+    const query = kind === "section"
+      ? "SELECT payload FROM registry_section_chunks_v2 WHERE publication_id=? AND section=? ORDER BY chunk_index"
+      : "SELECT payload FROM registry_product_chunks_v2 WHERE publication_id=? AND extension_id=? ORDER BY chunk_index";
+    try {
+      const result = await db.prepare(query).bind(generation, key).all<RegistryChunk>();
+      return result.results.length ? result.results.map(row => row.payload).join("") : null;
+    } catch {
+      return null;
+    }
+  },
+  ["cloudflare-registry-generation-chunks-v1"],
+  { revalidate: 300, tags: ["registry-catalog"] },
+);
+
+function parsedRecord(payload: string | null): Record<string, unknown> | null {
+  if (!payload) return null;
+  try {
+    const value: unknown = JSON.parse(payload);
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+type RegistryProductProof<T> = {
+  source: "active" | "legacy" | "unavailable";
+  product: T | null;
+};
+
+type PublicationCheck = (publication: Record<string, unknown> | null) => boolean;
+
+function legacyPublication(payload: string | null) {
+  const publication = parsedRecord(payload)?.publication;
+  return publication && typeof publication === "object" && !Array.isArray(publication)
+    ? publication as Record<string, unknown>
+    : null;
+}
+
+async function readLegacyProductProof<T>(extensionId: string, isAttested: PublicationCheck): Promise<RegistryProductProof<T>> {
+  const inventory = await readChunksCached("SELECT payload FROM registry_section_chunks WHERE section=? ORDER BY chunk_index", "inventory");
+  if (!isAttested(legacyPublication(inventory))) return { source: "legacy", product: null };
+  const query = "SELECT payload FROM registry_product_chunks WHERE extension_id=? ORDER BY chunk_index";
+  const key = extensionId.toLowerCase();
+  const payload = await readChunksCached(query, key)
+    || (key !== extensionId ? await readChunksCached(query, extensionId) : null);
+  return { source: "legacy", product: parsedRecord(payload) as T | null };
+}
+
+/**
+ * Exact public product lookup. Prefer the bounded generation header, not the
+ * full inventory. Deployments made before that section existed can still use
+ * their own inventory, but an invalid present header is not a legacy signal.
+ */
+export async function getCloudflareRegistryProductWithProof<T>(
+  extensionId: string,
+  isAttested: PublicationCheck,
+): Promise<RegistryProductProof<T>> {
+  const db = registryDb();
+  if (!db) return { source: "unavailable", product: null };
+  let rows: RegistryPublicationHeaderRow[];
+  try {
+    rows = (await db.prepare(ACTIVE_ATTESTATION_QUERY).all<RegistryPublicationHeaderRow>()).results;
+  } catch (error) {
+    // The original v1 schema had no generation pointer. Other D1 problems
+    // are not proof that the active publication is absent.
+    if (/no such table: (?:main\.)?registry_publication_state\b/i.test(String(error))) {
+      return readLegacyProductProof(extensionId, isAttested);
+    }
+    return { source: "unavailable", product: null };
+  }
+  if (!rows.length) return readLegacyProductProof(extensionId, isAttested);
+  const generation = rows[0]?.active_publication_id;
+  const denied: RegistryProductProof<T> = { source: "active", product: null };
+  if (!generation || rows.length !== 1) return denied;
+  const row = rows[0];
+  let publication: Record<string, unknown> | null;
+  if (row.attestation_chunk_index === null && row.attestation_payload === null) {
+    // Existing v2 generation without the new header: read its own immutable
+    // inventory, not the current pointer a second time.
+    publication = legacyPublication(await readGenerationChunksCached(generation, "section", "inventory"));
+  } else {
+    const data = row.attestation_payload;
+    if (row.attestation_chunk_index !== 0 || typeof data !== "string"
+      || data.length > MAX_REGISTRY_PUBLICATION_HEADER_BYTES
+      || new TextEncoder().encode(data).length > MAX_REGISTRY_PUBLICATION_HEADER_BYTES) return denied;
+    publication = compactRegistryPublicationHeader(parsedRecord(data));
+  }
+  if (!isAttested(publication)) return denied;
+  const key = extensionId.toLowerCase();
+  const payload = await readGenerationChunksCached(generation, "product", key)
+    || (key !== extensionId ? await readGenerationChunksCached(generation, "product", extensionId) : null);
+  return { source: "active", product: parsedRecord(payload) as T | null };
 }
 
 export async function getCloudflareRegistryCatalogExtension<T>(
