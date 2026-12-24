@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ authenticated: vi.fn(), role: vi.fn(), maybeSingle: vi.fn(), from: vi.fn(), entitlement: vi.fn(), resolveMarketplace: vi.fn(), visible: vi.fn(), identity: vi.fn(), workspace: vi.fn(), save: vi.fn(), product: vi.fn() }));
+const mocks = vi.hoisted(() => ({ authenticated: vi.fn(), role: vi.fn(), maybeSingle: vi.fn(), from: vi.fn(), entitlement: vi.fn(), resolveMarketplace: vi.fn(), resolveSource: vi.fn(), visible: vi.fn(), identity: vi.fn(), workspace: vi.fn(), save: vi.fn(), product: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ authenticated: mocks.authenticated, AuthenticationError: class extends Error {} }));
 vi.mock("@/lib/teams", () => ({ requireTeamRole: mocks.role }));
 vi.mock("@/lib/supabase", () => ({ serviceDb: () => ({ from: mocks.from }) }));
 vi.mock("@/lib/entitlements", () => ({ requireEntitlement: mocks.entitlement, EntitlementError: class extends Error {} }));
-vi.mock("@/lib/marketplace", () => ({ resolveMarketplaceExtension: mocks.resolveMarketplace }));
+vi.mock("@/lib/marketplace", () => ({ resolveMarketplaceExtension: mocks.resolveMarketplace, resolveMarketplaceSource: mocks.resolveSource }));
 vi.mock("@/lib/productData", () => ({ getVersionScanProduct: mocks.visible }));
 vi.mock("@/lib/supabaseServer", () => ({ serverDb: async () => ({}) }));
 vi.mock("@/lib/cloudflareScanAccess", () => ({ getCloudflareAccessibleScanIdentity: mocks.identity }));
@@ -21,7 +21,7 @@ describe("team watchlist removal", () => {
     mocks.visible.mockResolvedValue({ scan: { id: "11111111-1111-4111-8111-111111111111", version: "1.2.3", artifact_sha256: "a".repeat(64), analysis_status: "complete", coverage_percent: 100 } });
     mocks.identity.mockResolvedValue({ scan_id: "11111111-1111-4111-8111-111111111111", extension_id: "GitHub.copilot", version: "1.2.3" });
     mocks.workspace.mockResolvedValue({ watchlist: [] });
-    mocks.product.mockResolvedValue({ extension: { id: "GitHub.copilot", display_name: "Copilot" }, versions: [{ version: "9.0.0", is_latest: true }] });
+    mocks.product.mockResolvedValue({ extension: { id: "GitHub.copilot", display_name: "Copilot", registry: "vs-marketplace" }, versions: [{ version: "9.0.0", is_latest: true }] });
     mocks.save.mockResolvedValue(undefined);
     mocks.maybeSingle.mockResolvedValue({ data: { extension_id: "GitHub.copilot" }, error: null });
     mocks.from.mockReturnValue({ delete: () => ({ eq: () => ({ ilike: () => ({ select: () => ({ maybeSingle: mocks.maybeSingle }) }) }) }) });
@@ -139,6 +139,83 @@ describe("team watchlist removal", () => {
     mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
     const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", version: "9.0.0", baseline_scan_id: "11111111-1111-4111-8111-111111111111" }) }), { params: Promise.resolve({ id: "team-1" }) });
     expect(response.status).toBe(400);
+  });
+
+  it("returns unknown monitoring health before the first check instead of an empty state", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    mocks.workspace.mockResolvedValue({ watchlist: [], monitoring: {} });
+    const response = await GET(new Request("http://localhost"), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ health: { status: "unknown", last_checked_at: null } });
+  });
+
+  it("binds a catalog Open VSX product to its real provider when registry is omitted", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    mocks.product.mockResolvedValue({ extension: { id: "eclipse.assistant", display_name: "Assistant", registry: "openvsx" }, versions: [{ version: "3.0.0", is_latest: true }] });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "eclipse.assistant" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ registry: "openvsx", last_observed_version: "3.0.0" });
+    expect(mocks.resolveMarketplace).not.toHaveBeenCalled();
+  });
+
+  it("uses the exact authorized baseline's provider instead of colliding catalog metadata", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    mocks.visible.mockResolvedValue({ scan: { id: "11111111-1111-4111-8111-111111111111", version: "1.2.3", artifact_sha256: "a".repeat(64), analysis_status: "complete", coverage_percent: 100, artifact_identity: { registry: "openvsx" } } });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", version: "1.2.3", baseline_scan_id: "11111111-1111-4111-8111-111111111111" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ registry: "openvsx", baseline_scan_id: "11111111-1111-4111-8111-111111111111", baseline_version: "1.2.3" });
+  });
+
+  it("rejects an explicit registry that contradicts the pinned baseline provider", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    mocks.visible.mockResolvedValue({ scan: { id: "11111111-1111-4111-8111-111111111111", version: "1.2.3", artifact_sha256: "a".repeat(64), analysis_status: "complete", coverage_percent: 100, artifact_identity: { registry: "openvsx" } } });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", registry: "vs-marketplace", baseline_scan_id: "11111111-1111-4111-8111-111111111111" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(409);
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("does not treat a legacy source-unknown baseline as belonging to a colliding selected provider", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", registry: "openvsx", baseline_scan_id: "11111111-1111-4111-8111-111111111111" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(409);
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("verifies an explicitly chosen source without falling back to the colliding provider", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    mocks.resolveSource.mockResolvedValue({ extension_id: "GitHub.copilot", registry: "openvsx", version: "2.0.0", display_name: "Open VSX Copilot" });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", registry: "openvsx" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ registry: "openvsx", last_observed_version: "2.0.0", monitoring_state: "baseline_pending" });
+    expect(mocks.resolveSource).toHaveBeenCalledWith("GitHub.copilot", "openvsx");
+    expect(mocks.resolveMarketplace).not.toHaveBeenCalled();
+  });
+
+  it("never silently rebinds an existing provider-bound watch", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    mocks.workspace.mockResolvedValue({ watchlist: [{ extension_id: "GitHub.copilot", registry: "vs-marketplace" }] });
+    mocks.resolveSource.mockResolvedValue({ extension_id: "GitHub.copilot", registry: "openvsx", version: "2.0.0" });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "github.copilot", registry: "openvsx" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(409);
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("rejects a wrong-provider response even if the returned extension ID is identical", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    mocks.resolveSource.mockResolvedValue({ extension_id: "GitHub.copilot", registry: "vs-marketplace", version: "2.0.0" });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", registry: "openvsx" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(404);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.resolveMarketplace).not.toHaveBeenCalled();
+  });
+
+  it("repairs an unbound watch from a confirmed selected registry without changing baseline", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    mocks.workspace.mockResolvedValue({ watchlist: [{ extension_id: "GitHub.copilot", baseline_version: "1.2.3", baseline_scan_id: "existing-baseline" }] });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", registry: "vs-marketplace" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ registry: "vs-marketplace", baseline_version: "1.2.3", baseline_scan_id: "existing-baseline" });
+    expect(mocks.save).toHaveBeenCalledTimes(1);
   });
 
 });

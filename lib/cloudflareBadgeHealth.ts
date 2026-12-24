@@ -1,97 +1,121 @@
 import { randomUUID } from "node:crypto";
+import { monitoringRegistry, type MonitoringRegistry } from "./teamMonitoring";
 
 type JsonObject = Record<string, unknown>;
-type CatalogEntry = { id?: unknown; latest_version?: unknown };
-type CatalogChunk = { payload?: string | null; active_publication_id?: string | null };
+// Bound provider subrequests per invocation: four batches of twenty
+// Marketplace IDs plus eight individual Open VSX requests. The oldest
+// per-watch attempt rotates deferred identities into future checks.
+const MARKETPLACE_BATCH_SIZE = 20;
+const MAX_MARKETPLACE_IDS = 80;
+const MAX_OPEN_VSX_IDS = 8;
+const PROVIDER_CONCURRENCY = 3;
+const MAX_RELEASE_CHANGES = 8;
+const EXTENSION_ID = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+$/;
+const CONCRETE_VERSION = /^[0-9][0-9A-Za-z.+-]{0,127}$/;
+type WatchLookup = { extensionId: string; registry: MonitoringRegistry; lastAttempt: string; pending: boolean };
 
 /**
- * Reconcile Cloudflare workspace watches with the catalog mirror.
+ * Reconcile Cloudflare workspace watches with their bound upstream provider.
+ * The published catalog is report evidence, not a live release observation.
  *
  * The Supabase catalog refresh already emits release events in SQL. D1 stores
  * private workspace state as a JSON document, so the scheduled Worker needs a
  * small equivalent bridge. It only advances last_observed_version and appends
- * a release queue item; it never rewrites a badge or its historical report.
+ * a release queue item; it may mark an exact badge stale, but never rewrites its historical report.
  */
 export async function reconcileCloudflareBadgeHealth(
   db: D1Database,
   now = new Date().toISOString(),
-  catalogDb = db,
 ): Promise<{ teams_checked: number; teams_changed: number; releases_detected: number }> {
-  let catalogResult: { results: CatalogChunk[] };
-  try {
-    catalogResult = await catalogDb
-      .prepare(`
-        SELECT c.payload, s.publication_id AS active_publication_id
-        FROM registry_publication_state s
-        LEFT JOIN registry_section_chunks_v2 c
-          ON c.publication_id = s.publication_id AND c.section=?
-        WHERE s.state_key='active'
-        ORDER BY c.chunk_index
-      `)
-      .bind("catalog")
-      .all<CatalogChunk>();
-  } catch {
-    catalogResult = { results: [] };
-  }
-  const activePublication = catalogResult.results.some((row) => Boolean(row.active_publication_id));
-  if (!activePublication) {
-    catalogResult = await catalogDb
-      .prepare("SELECT payload FROM registry_section_chunks WHERE section=? ORDER BY chunk_index")
-      .bind("catalog")
-      .all<CatalogChunk>();
-  }
-  const latestByExtension = latestCatalogVersions(catalogResult.results.map((row) => row.payload || "").join(""));
-
   const teams = await db
     .prepare("SELECT team_id,state_json FROM app_team_state")
     .bind()
     .all<{ team_id: string; state_json: string }>();
-  const watched = teams.results.flatMap((team) =>
-    array(parseState(team.state_json).watchlist).map((watch) => ({
-      extensionId: stringValue(watch.extension_id),
-      registry: stringValue(watch.registry) === "openvsx" ? "openvsx" : "vs-marketplace",
-    })),
-  ).filter((watch) => Boolean(watch.extensionId));
-  const missingMarketplaceIds = watched
-    .filter((watch) => watch.registry === "vs-marketplace" && !latestByExtension.has(watch.extensionId.toLowerCase()))
-    .map((watch) => watch.extensionId);
-  const openVsxIds = watched
-    .filter((watch) => watch.registry === "openvsx")
-    .map((watch) => watch.extensionId);
-  const [marketplaceVersions, openVsxVersions] = await Promise.all([
-    fetchMarketplaceVersions(missingMarketplaceIds),
-    fetchOpenVsxVersions(openVsxIds),
-  ]);
-  for (const [extensionId, version] of marketplaceVersions) latestByExtension.set(extensionId, version);
-  if (!latestByExtension.size && !openVsxVersions.size) {
-    for (const team of teams.results) {
-      const state = parseState(team.state_json);
-      state.monitoring = { status: "degraded", last_checked_at: now, next_check_at: null, cadence_hours: 6, error: "The registry catalog was unavailable during the last monitoring check." };
-      await db.prepare("UPDATE app_team_state SET state_json=?,updated_at=? WHERE team_id=? AND state_json=?")
-        .bind(JSON.stringify(state), now, team.team_id, team.state_json).run();
+  const teamStates = teams.results.map(team => ({ team, state: parseState(team.state_json) }));
+  const watched = new Map<string, WatchLookup>();
+  for (const { state } of teamStates) {
+    for (const watch of array(state.watchlist)) {
+      const extensionId = stringValue(watch.extension_id);
+      const source = monitoringRegistry(watch.registry);
+      if (!source || !EXTENSION_ID.test(extensionId)) continue;
+      const key = watchKey(source, extensionId);
+      const lastAttempt = stringValue(watch.last_registry_attempt_at);
+      const existing = watched.get(key);
+      const pending = Boolean(stringValue(watch.pending_observed_version));
+      // At least one workspace waiting for this identity makes it eligible
+      // earlier; one lookup then serves every same-provider duplicate.
+      if (!existing || lastAttempt < existing.lastAttempt) {
+        watched.set(key, { extensionId, registry: source, lastAttempt, pending: pending || Boolean(existing?.pending) });
+      } else if (pending) {
+        existing.pending = true;
+      }
     }
-    return { teams_checked: teams.results.length, teams_changed: 0, releases_detected: 0 };
   }
+  const ordered = [...watched.values()].sort((left, right) =>
+    left.lastAttempt.localeCompare(right.lastAttempt) || Number(right.pending) - Number(left.pending) ||
+    watchKey(left.registry, left.extensionId).localeCompare(watchKey(right.registry, right.extensionId)),
+  );
+  const marketplaceIds = ordered.filter(watch => watch.registry === "vs-marketplace").slice(0, MAX_MARKETPLACE_IDS).map(watch => watch.extensionId);
+  const openVsxIds = ordered.filter(watch => watch.registry === "openvsx").slice(0, MAX_OPEN_VSX_IDS).map(watch => watch.extensionId);
+  const attempted = new Set([
+    ...marketplaceIds.map(id => watchKey("vs-marketplace", id)),
+    ...openVsxIds.map(id => watchKey("openvsx", id)),
+  ]);
+  // Separate provider phases share the same connection concurrency ceiling.
+  const marketplaceVersions = await fetchMarketplaceVersions(marketplaceIds);
+  const openVsxVersions = await fetchOpenVsxVersions(openVsxIds);
   let teamsChanged = 0;
   let releasesDetected = 0;
-
-  for (const team of teams.results) {
-    const state = parseState(team.state_json);
+  let releaseChangesRemaining = MAX_RELEASE_CHANGES;
+  // Metadata observations can be much cheaper than release-event writes.
+  // Service deferred changes first, and keep a bounded mutation wave.
+  const hasPending = (state: JsonObject) => array(state.watchlist).some(watch => Boolean(stringValue(watch.pending_observed_version)));
+  teamStates.sort((left, right) => Number(hasPending(right.state)) - Number(hasPending(left.state)));
+  for (const { team, state } of teamStates) {
     const watchlist = array(state.watchlist);
     if (!watchlist.length) continue;
-    // A populated catalog is not enough: each workspace's watched entries
-    // must have a resolved version from their own registry.
-    const unavailable = watchlist.filter((watch) => {
-      const id = stringValue(watch.extension_id).toLowerCase();
-      const versions = stringValue(watch.registry) === "openvsx" ? openVsxVersions : latestByExtension;
-      return !id || !versions.get(id);
-    });
+    let unresolved = 0;
+    let unknownSource = 0;
+    let deferred = 0;
+    let checked = 0;
+    for (const watch of watchlist) {
+      const id = stringValue(watch.extension_id);
+      const source = monitoringRegistry(watch.registry);
+      if (!source || !EXTENSION_ID.test(id)) {
+        unknownSource += 1;
+        continue;
+      }
+      if (!attempted.has(watchKey(source, id))) {
+        deferred += 1;
+        continue;
+      }
+      watch.last_registry_attempt_at = now;
+      const versions = source === "openvsx" ? openVsxVersions : marketplaceVersions;
+      if (!versions.has(id.toLowerCase())) {
+        unresolved += 1;
+        continue;
+      }
+      checked += 1;
+      // Only a successful exact upstream lookup updates this timestamp.
+      // This is release metadata, not a completed scan or artifact digest.
+      watch.last_registry_checked_at = now;
+    }
+    const errors = [
+      ...(unknownSource ? [`${unknownSource} monitored extension${unknownSource === 1 ? " has" : "s have"} no confirmed registry identity.`] : []),
+      ...(unresolved ? [`Could not check ${unresolved} monitored extension${unresolved === 1 ? "" : "s"} during the last registry check.`] : []),
+      ...(deferred ? [`${deferred} monitored extension${deferred === 1 ? " was" : "s were"} deferred by the provider lookup budget.`] : []),
+    ];
     const monitoring = {
-      status: unavailable.length ? "degraded" : "healthy",
+      status: unknownSource === watchlist.length ? "unknown" : errors.length ? "degraded" : "healthy",
       last_checked_at: now,
       next_check_at: new Date(new Date(now).getTime() + 6 * 60 * 60 * 1000).toISOString(),
       cadence_hours: 6,
-      error: unavailable.length ? `Could not check ${unavailable.length} monitored extension${unavailable.length === 1 ? "" : "s"} during the last registry check.` : null,
+      checked_count: checked,
+      unavailable_count: unresolved,
+      unknown_source_count: unknownSource,
+      deferred_count: deferred,
+      deferred_release_count: 0,
+      error: errors.length ? errors.join(" ") : null,
     };
     const releaseEvents = array(state.release_events);
     const audit = array(state.audit);
@@ -99,14 +123,41 @@ export async function reconcileCloudflareBadgeHealth(
     let changed = false;
     let teamReleasesDetected = 0;
 
-    for (const watch of watchlist) {
+    const pendingFirst = [...watchlist].sort((left, right) => Number(Boolean(stringValue(right.pending_observed_version))) - Number(Boolean(stringValue(left.pending_observed_version))));
+    for (const watch of pendingFirst) {
       const extensionId = stringValue(watch.extension_id);
-      const registry = stringValue(watch.registry) === "openvsx" ? "openvsx" : "vs-marketplace";
+      const registry = monitoringRegistry(watch.registry);
+      if (!registry) continue;
       const latestVersion = registry === "openvsx"
         ? openVsxVersions.get(extensionId.toLowerCase())
-        : latestByExtension.get(extensionId.toLowerCase());
+        : marketplaceVersions.get(extensionId.toLowerCase());
       const observedVersion = stringValue(watch.last_observed_version || watch.baseline_version);
-      if (!extensionId || !latestVersion || !observedVersion || latestVersion === observedVersion) continue;
+      if (!extensionId || !latestVersion) continue;
+      if (latestVersion === observedVersion) {
+        delete watch.pending_observed_version;
+        delete watch.pending_observed_at;
+        continue;
+      }
+      if (!observedVersion) {
+        // Establish the first observation without inventing a release-change
+        // event or replacing a pending historical baseline.
+        watch.last_observed_version = latestVersion;
+        delete watch.pending_observed_version;
+        delete watch.pending_observed_at;
+        changed = true;
+        continue;
+      }
+      if (releaseChangesRemaining <= 0) {
+        // Preserve the previous observed release until the queued release
+        // event can be written. Re-resolve this provider on the next run.
+        watch.pending_observed_version = latestVersion;
+        watch.pending_observed_at = now;
+        monitoring.deferred_release_count += 1;
+        continue;
+      }
+      releaseChangesRemaining -= 1;
+      delete watch.pending_observed_version;
+      delete watch.pending_observed_at;
 
       watch.last_observed_version = latestVersion;
       watch.last_event_at = now;
@@ -127,6 +178,8 @@ export async function reconcileCloudflareBadgeHealth(
       const alreadyQueued = releaseEvents.some((event) =>
         stringValue(event.extension_id).toLowerCase() === extensionId.toLowerCase()
         && stringValue(event.target_version) === latestVersion
+        && (!monitoringRegistry(event.registry) || monitoringRegistry(event.registry) === registry)
+        && (!stringValue(watch.created_at) || !stringValue(event.created_at) || stringValue(event.created_at) >= stringValue(watch.created_at))
         && stringValue(event.state) !== "superseded",
       );
       if (alreadyQueued) continue;
@@ -137,6 +190,7 @@ export async function reconcileCloudflareBadgeHealth(
         extension_id: extensionId,
         baseline_version: stringOrNull(watch.baseline_version),
         target_version: latestVersion,
+        registry,
         state: "release_detected",
         materiality: "analysis_unavailable",
         error: null,
@@ -170,8 +224,8 @@ export async function reconcileCloudflareBadgeHealth(
         state: "unread",
         title: `New release detected: ${extensionId}@${latestVersion}`,
         summary: "A watched release changed. Refresh the exact badge after reviewing its new report.",
-        metadata: { release_event: true, baseline_version: observedVersion, badge_refresh_recommended: true },
-        dedupe_key: `release:${extensionId}@${latestVersion}`,
+        metadata: { release_event: true, registry, baseline_version: observedVersion, badge_refresh_recommended: true },
+        dedupe_key: `release:${registry}:${extensionId.toLowerCase()}@${latestVersion}`,
         created_at: now,
       };
       const preferences = jsonObject(state.preferences);
@@ -187,10 +241,11 @@ export async function reconcileCloudflareBadgeHealth(
             extension_id: extensionId,
             baseline_version: observedVersion,
             target_version: latestVersion,
+            registry,
             message: alert.summary,
             badge_refresh_recommended: true,
           };
-          const deliveryKey = `badge-release:${team.team_id}:${extensionId}:${latestVersion}:${String(channel.id)}`;
+          const deliveryKey = `badge-release:${team.team_id}:${registry}:${extensionId.toLowerCase()}:${latestVersion}:${String(channel.id)}`;
           const existingDelivery = await db.prepare("SELECT id FROM app_notification_deliveries WHERE team_id=? AND (delivery_key=? OR payload_json LIKE ?) LIMIT 1")
             .bind(team.team_id, deliveryKey, `%${deliveryKey}%`).first<Record<string, unknown>>();
           if (!existingDelivery) {
@@ -202,10 +257,16 @@ export async function reconcileCloudflareBadgeHealth(
       teamReleasesDetected += 1;
     }
 
+    if (monitoring.deferred_release_count) {
+      monitoring.status = "degraded";
+      const pending = `${monitoring.deferred_release_count} release change${monitoring.deferred_release_count === 1 ? " was" : "s were"} deferred by the release-event budget.`;
+      monitoring.error = [monitoring.error, pending].filter(Boolean).join(" ");
+    }
     if (!changed) {
-      // A successful scheduled check is useful evidence even when the catalog
-      // has no newer release. Keep the workspace health timestamp current so
-      // the UI does not report a healthy-but-stale monitor.
+      // A successful scheduled check is useful evidence even when upstream
+      // has no newer release. Keep per-watch attempts and observations
+      // separate, and record workspace health even without a release event.
+      state.watchlist = watchlist;
       state.monitoring = monitoring;
       await db
         .prepare("UPDATE app_team_state SET state_json=?,updated_at=? WHERE team_id=? AND state_json=?")
@@ -232,62 +293,71 @@ export async function reconcileCloudflareBadgeHealth(
   return { teams_checked: teams.results.length, teams_changed: teamsChanged, releases_detected: releasesDetected };
 }
 
+function watchKey(registry: MonitoringRegistry, extensionId: string): string {
+  return `${registry}:${extensionId.toLowerCase()}`;
+}
+
+async function boundedLookups<T>(items: T[], run: (item: T) => Promise<void>) {
+  for (let index = 0; index < items.length; index += PROVIDER_CONCURRENCY) {
+    await Promise.allSettled(items.slice(index, index + PROVIDER_CONCURRENCY).map(run));
+  }
+}
+
 async function fetchMarketplaceVersions(extensionIds: string[]): Promise<Map<string, string>> {
   const result = new Map<string, string>();
-  if (!extensionIds.length) return result;
-  try {
-    const response = await fetch("https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery", {
+  const batches: string[][] = [];
+  for (let index = 0; index < extensionIds.length; index += MARKETPLACE_BATCH_SIZE) {
+    batches.push(extensionIds.slice(index, index + MARKETPLACE_BATCH_SIZE));
+  }
+  await boundedLookups(batches, async (batch) => {
+    const response = await fetch("https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery?api-version=7.2-preview.1", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json;api-version=7.2-preview.1" },
-      body: JSON.stringify({ filters: [{ criteria: extensionIds.map((id) => ({ filterType: 7, value: id })) }], flags: 914 }),
+      // Each filter is a separate query and the matching result has the same
+      // index in the response. Do not combine unrelated names in one filter.
+      body: JSON.stringify({ filters: batch.map(id => ({
+        criteria: [{ filterType: 7, value: id }, { filterType: 8, value: "Microsoft.VisualStudio.Code" }],
+        pageNumber: 1, pageSize: 1,
+      })), flags: 914 }),
+      cache: "no-store",
       signal: AbortSignal.timeout(12_000),
     });
-    if (!response.ok) return result;
+    if (!response.ok) return;
     const payload = await response.json() as { results?: Array<{ extensions?: Array<{ publisher?: { publisherName?: string }; extensionName?: string; versions?: Array<{ version?: string }> }> }> };
-    for (const extension of payload.results?.[0]?.extensions || []) {
-      const id = `${stringValue(extension.publisher?.publisherName)}.${stringValue(extension.extensionName)}`.toLowerCase();
-      const version = stringValue(extension.versions?.[0]?.version);
-      if (id && version) result.set(id, version);
+    for (const [index, expectedId] of batch.entries()) {
+      const matches = (payload.results?.[index]?.extensions || []).filter(extension =>
+        `${stringValue(extension.publisher?.publisherName)}.${stringValue(extension.extensionName)}`.toLowerCase() === expectedId.toLowerCase(),
+      );
+      const versions = new Set(matches.map(extension => stringValue(extension.versions?.[0]?.version)));
+      if (versions.size === 1) {
+        const version = [...versions][0];
+        if (CONCRETE_VERSION.test(version)) result.set(expectedId.toLowerCase(), version);
+      }
     }
-  } catch { /* catalog health remains degraded when the provider is unavailable */ }
+  });
   return result;
 }
 
 async function fetchOpenVsxVersions(extensionIds: string[]): Promise<Map<string, string>> {
   const result = new Map<string, string>();
-  const uniqueIds = new Map(extensionIds.map((id) => [id.toLowerCase(), id]));
-  await Promise.allSettled([...uniqueIds].map(async ([key, extensionId]) => {
-    const [publisher, name] = extensionId.split(".", 2);
+  await boundedLookups(extensionIds, async (extensionId) => {
+    const [publisher, ...nameParts] = extensionId.split(".");
+    const name = nameParts.join(".");
     if (!publisher || !name) return;
     const response = await fetch(
       `https://open-vsx.org/api/${encodeURIComponent(publisher)}/${encodeURIComponent(name)}`,
       { cache: "no-store", signal: AbortSignal.timeout(12_000) },
     );
     if (!response.ok) return;
-    const payload = await response.json() as { version?: unknown };
+    const payload = await response.json() as { namespace?: unknown; name?: unknown; version?: unknown };
     const version = stringValue(payload.version);
-    if (version) result.set(key, version);
-  }));
+    if (stringValue(payload.namespace).toLowerCase() === publisher.toLowerCase()
+      && stringValue(payload.name).toLowerCase() === name.toLowerCase()
+      && CONCRETE_VERSION.test(version)) {
+      result.set(extensionId.toLowerCase(), version);
+    }
+  });
   return result;
-}
-
-function latestCatalogVersions(payload: string): Map<string, string> {
-  if (!payload) return new Map();
-  try {
-    const parsed = JSON.parse(payload) as unknown;
-    const entries = Array.isArray(parsed)
-      ? parsed
-      : parsed && typeof parsed === "object" && Array.isArray((parsed as JsonObject).catalog)
-        ? (parsed as JsonObject).catalog
-        : [];
-    return new Map(
-      (entries as CatalogEntry[])
-        .map((entry) => [stringValue(entry.id).toLowerCase(), stringValue(entry.latest_version)] as const)
-        .filter(([extensionId, version]) => Boolean(extensionId && version)),
-    );
-  } catch {
-    return new Map();
-  }
 }
 
 function parseState(value: string): JsonObject {

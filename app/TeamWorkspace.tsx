@@ -1389,8 +1389,10 @@ function WorkspaceSetup({
       const payload: Record<string, string> = {
         extension_id: pinnedRelease?.extensionId || selected!.extension_id,
         version: pinnedRelease?.version || selected!.version,
-        registry: selected?.registry || "vs-marketplace",
       };
+      // An exact pinned report carries its own registry identity. Do not
+      // silently force Marketplace when the selected source is unknown.
+      if (!pinnedRelease && selected?.registry) payload.registry = selected.registry;
       if (scan?.id) payload.baseline_scan_id = String(scan.id);
       let response = await fetch(
         `/api/teams/${encodeURIComponent(team.id)}/watchlist`,
