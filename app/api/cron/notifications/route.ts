@@ -54,9 +54,11 @@ export async function POST(request: Request) {
     try {
       const db = privateDb();
       const now = nowIso();
-      const digest = await queueCloudflareTeamDigests(db, now);
+      const encryptionKey = runtimeEnv("MONITORING_ENCRYPTION_KEY");
+      if (!encryptionKey) return NextResponse.json({ error: "Outbound notification encryption is not configured." }, { status: 503 });
+      const digest = await queueCloudflareTeamDigests(db, now, encryptionKey);
       const delivery = await deliverCloudflareNotifications(db, now, (kind, target, payload) =>
-        cloudflareNotificationRequest(cloudflareNotificationProvider(kind, target, payload), target, payload));
+        cloudflareNotificationRequest(cloudflareNotificationProvider(kind, target, payload), target, payload), encryptionKey);
       return NextResponse.json({ ...delivery, skipped: 0, queued_digests: digest.queued, storage: "cloudflare_d1" });
     } catch (error) {
       if (isD1DailyReadLimitError(error)) {
