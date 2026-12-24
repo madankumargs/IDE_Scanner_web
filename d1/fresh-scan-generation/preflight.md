@@ -37,6 +37,7 @@ A classification describes the *proposed* treatment, not permission to export, c
 
 | Tables | Proposed disposition and prerequisites |
 | --- | --- |
+| `app_team_state` | Current workspace JSON can contain channel targets, invitations, schedules/digests and delivery settings even when relational delivery rows are empty. Nonempty state always requires an operator disposition; never parse or print private JSON in preflight or replay outbound configuration from history. |
 | `app_admin_members` | Current admin ACL only; exact user ID, role and active flag. Require operator review. Never inherit historical admin roles or infer roles from email. |
 | `app_admin_audit` | Preserve current immutable audit records and historical source, authorized retention/access review; no regenerated audit entries or replay. |
 | `app_admin_incidents` | Preserve current acknowledgement and notification/deduplication state; operator settles pending/sending notifications before cutover. Never replay historical incidents. |
