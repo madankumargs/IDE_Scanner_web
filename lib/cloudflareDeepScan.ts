@@ -1,3 +1,4 @@
+import { compactPublicCoverage } from "./publicReportEvidence.mjs";
 import { recordedScores } from "./reportScores";
 import { readStoredReportJson } from "./cloudflareReportJson";
 import "server-only";
@@ -645,6 +646,7 @@ export async function getCloudflareScanSummary(extensionId: string, version: str
     public_outcome: scan.public_outcome,
     decision_basis: scan.decision_basis,
     evidence_confidence: scan.evidence_confidence,
+    analysis_coverage: compactPublicCoverage(scan),
     coverage_percent: scan.coverage_percent,
     risk_score: scan.risk_score,
     malware_score: scan.malware_score,
