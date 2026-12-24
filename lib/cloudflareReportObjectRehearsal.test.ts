@@ -44,9 +44,9 @@ describe("isolated scan storage generation fixture", () => {
       { scan_id: "new", report_json: JSON.stringify(marker) },
     ];
     const oldChunks = chunks.map((chunk) => ({ ...chunk, scan_id: "old-chunks" }));
-    expect(mergeChunkedCloudflareReports(rows, oldChunks).map((row) => row.report_json)).toEqual([report, report, ""]);
+    expect(mergeChunkedCloudflareReports(rows, oldChunks).map((row: { report_json: string }) => row.report_json)).toEqual([report, report, ""]);
     const hydrated = await hydrateCloudflareReportObjects(rows, bucket);
-    expect(mergeChunkedCloudflareReports(hydrated, oldChunks).map((row) => row.report_json)).toEqual([report, report, report]);
+    expect(mergeChunkedCloudflareReports(hydrated, oldChunks).map((row: { report_json: string }) => row.report_json)).toEqual([report, report, report]);
     objects.delete(marker.key);
     expect(await readStoredReportJson("new", JSON.stringify(marker), db, bucket)).toBeNull();
     expect((await hydrateCloudflareReportObjects(rows, bucket))[2].report_json).toBe("");
