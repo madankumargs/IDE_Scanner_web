@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { sealCloudflareTarget } from "@/lib/notificationTargetEnvelope";
+import { runtimeEnv } from "@/lib/runtimeEnv";
 import { authenticated } from "@/lib/auth";
 import {
   emailDeliveryConfigured,
@@ -26,6 +28,13 @@ const severities = new Set([
 ]);
 type Context = { params: Promise<{ id: string }> };
 
+function safeCloudflareRow(row: Record<string, unknown>, keys: string[]) {
+  return { ...Object.fromEntries(keys.map(key => [key, row[key]])), last_error: row.last_error ? "Notification delivery failed or target is unavailable." : null };
+}
+const channelKeys = ["id", "kind", "label", "enabled", "minimum_severity", "last_validated_at", "created_at"];
+const deliveryKeys = ["id", "channel_id", "status", "attempts", "delivered_at", "next_attempt_at", "created_at"];
+const digestKeys = ["id", "channel_id", "status", "period_start", "period_end", "channel_count", "delivered_at", "created_at"];
+
 export async function GET(request: Request, context: Context) {
   try {
     const { user, provider } = await authenticated(request);
@@ -35,9 +44,9 @@ export async function GET(request: Request, context: Context) {
       const state = await getWorkspaceState(id);
       return NextResponse.json({
         configured: outboundNotificationsConfigured(),
-        channels: state.channels.map((channel) => Object.fromEntries(Object.entries(channel).filter(([key]) => key !== "target"))),
-        deliveries: state.deliveries,
-        digest_deliveries: state.digest_deliveries,
+        channels: state.channels.map(channel => safeCloudflareRow(channel, channelKeys)),
+        deliveries: state.deliveries.map(delivery => safeCloudflareRow(delivery, deliveryKeys)),
+        digest_deliveries: state.digest_deliveries.map(delivery => safeCloudflareRow(delivery, digestKeys)),
       });
     }
     const db = serviceDb();
@@ -153,10 +162,10 @@ export async function POST(request: Request, context: Context) {
     if (provider === "cloudflare") {
       const state = await getWorkspaceState(id);
       const createdAt = nowIso();
-      const channel = { id: newId(), kind, label, enabled: true, minimum_severity: severity, last_validated_at: createdAt, last_error: null, created_at: createdAt, target };
+      const channel = { id: newId(), kind, label, enabled: true, minimum_severity: severity, last_validated_at: createdAt, last_error: null, created_at: createdAt, target: sealCloudflareTarget(target, runtimeEnv("MONITORING_ENCRYPTION_KEY")) };
       state.channels.push(channel);
       await saveState(id, state);
-      const safeChannel = Object.fromEntries(Object.entries(channel).filter(([key]) => key !== "target"));
+      const safeChannel = safeCloudflareRow(channel, channelKeys);
       return NextResponse.json(safeChannel, { status: 201 });
     }
     const { data, error } = await serviceDb()
