@@ -2,7 +2,7 @@ import { hashApiKey } from "@/lib/apiKeys";
 import { AuthenticationError } from "@/lib/auth";
 import { EntitlementError, workspaceEntitlements } from "@/lib/entitlements";
 import { serviceDb } from "@/lib/supabase";
-import { authenticateCloudflareApiKey, type ApiKeyScope } from "@/lib/cloudflareApiKeys";
+import { lookupCloudflareApiKey, LEGACY_API_KEY_SCOPES, type ApiKeyScope } from "@/lib/cloudflareApiKeys";
 
 export type ApiKeyAuth = { teamId: string; keyId: string; provider: "cloudflare" | "supabase"; scopes: ApiKeyScope[] };
 
@@ -14,18 +14,9 @@ export type ApiKeyAuth = { teamId: string; keyId: string; provider: "cloudflare"
 export async function authenticatedByApiKey(request: Request, requiredScope?: ApiKeyScope): Promise<ApiKeyAuth> {
   const raw = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
   if (!raw) throw new AuthenticationError("Provide an API key as: Authorization: Bearer <key>.");
-  let cloudflare = null;
-  try {
-    cloudflare = await authenticateCloudflareApiKey(raw);
-  } catch {
-    // D1 is unavailable in local and legacy Supabase deployments. Continue to
-    // the compatibility key store rather than turning an availability detail
-    // into an authentication verdict.
-  }
-  if (cloudflare) {
-    if (requiredScope && !cloudflare.scopes.includes(requiredScope)) throw new AuthenticationError("This API key does not have the required scope.");
-    return { ...cloudflare, provider: "cloudflare" };
-  }
+  const cloudflare = await lookupCloudflareApiKey(raw, requiredScope);
+  if (cloudflare.status === "denied") throw new AuthenticationError("This API key is invalid or does not have the required scope.");
+  if (cloudflare.status === "authenticated") return { ...cloudflare.key, provider: "cloudflare" };
   const db = serviceDb();
   const { data, error } = await db
     .from("api_keys")
@@ -35,6 +26,7 @@ export async function authenticatedByApiKey(request: Request, requiredScope?: Ap
   if (error) throw error;
   if (!data || data.revoked_at) throw new AuthenticationError("This API key is invalid or has been revoked.");
 
+  if (requiredScope && !LEGACY_API_KEY_SCOPES.includes(requiredScope)) throw new AuthenticationError("This API key does not have the required scope.");
   const entitlements = await workspaceEntitlements(data.team_id);
   if (entitlements.plan === "free") {
     throw new EntitlementError("ENTITLEMENT_REQUIRED", "Bulk API access requires the Team plan or higher.");
@@ -45,5 +37,5 @@ export async function authenticatedByApiKey(request: Request, requiredScope?: Ap
     () => {},
   );
 
-  return { teamId: data.team_id, keyId: data.id, provider: "supabase", scopes: ["gate:read", "collector:write"] };
+  return { teamId: data.team_id, keyId: data.id, provider: "supabase", scopes: [...LEGACY_API_KEY_SCOPES] };
 }
