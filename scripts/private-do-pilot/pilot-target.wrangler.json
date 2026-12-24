@@ -1,0 +1,34 @@
+{
+  "name": "abscissa-report-do-pilot",
+  "main": "pilot-worker.mjs",
+  "compatibility_date": "2026-09-10",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PILOT_OBJECTS",
+        "class_name": "PilotObject"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "PilotObject"
+      ]
+    }
+  ]
+}
