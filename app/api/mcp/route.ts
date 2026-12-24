@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { rankAlternatives } from "@/lib/alternatives";
 import { isValidGateCheck, lookupGateVerdict } from "@/lib/gateLookup";
 import { getBadgeDecision, getPublicVersionSummary, getPublicAnalysisHistory, getPublicInventory, getPublishedVersionScanProduct, listCatalog } from "@/lib/productData";
-import { publicDb } from "@/lib/supabase";
 import { deriveTrustTier } from "@/lib/trustTiers";
 import { validBearerSecret } from "@/lib/internalRunnerAuth";
 import { runtimeEnv } from "@/lib/runtimeEnv";
@@ -488,8 +487,8 @@ async function handleToolCall(id: JsonRpcId, params: Record<string, unknown>, re
 }
 
 function recommendation(decision: string | null, verdict?: string): string {
-  if (decision === "allow") return "safe to recommend";
   if (decision === "block" || verdict === "fail") return "do not recommend";
+  if (decision === "allow") return "safe to recommend";
   return "needs human review";
 }
 
@@ -503,9 +502,7 @@ async function checkExtensionRisk(args: Record<string, unknown>, origin: string)
   if (version) {
     const check = { extension, version };
     if (!isValidGateCheck(check)) return toolError("Provide a valid version string, e.g. 1.2.3.");
-    const db = publicDb();
-    if (!db) return toolError("The analysis backend is unavailable.");
-    const result = await lookupGateVerdict(db, check, false);
+    const result = await lookupGateVerdict(check, false);
     return toolJson({
       extension,
       version,

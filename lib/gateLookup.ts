@@ -1,5 +1,8 @@
 import { attachReportNotice } from "@/lib/admin/reportNotices";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { getCloudflareRegistryGateEvidence } from "@/lib/cloudflareRegistry";
+import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
+import { parseGateRelationshipReview, projectGateRelationshipReview } from "@/lib/gateRelationshipReview.mjs";
+import { reportVerdict } from "@/lib/reportVerdict";
 
 export type GateCheck = { extension: string; version: string };
 
@@ -50,11 +53,18 @@ export function formatGateResult(check: GateCheck, scan: ScanRow, failOnUnreview
       relationship_review: { declared: 0, scanned: 0, required: false },
     };
   }
-  const decision = String(scan.decision || "incomplete");
-  const relationshipReview = relationshipReviewForScan(scan);
+  const evaluated = reportVerdict(scan, extension, version, scan.registry);
+  const decision = evaluated.decision;
+  const review = scan.artifact_inventory != null ? projectGateRelationshipReview(scan) : parseGateRelationshipReview(scan.gate_relationship_review);
+  const relationshipReview = review || { declared: 0, scanned: 0, required: true };
   const requiresRelationshipReview = relationshipReview.required;
   const notice=objectValue(scan.report_notice);
-  const noticeBlocks=scan.report_notice_availability==='unavailable'||Boolean(notice.state&&notice.state!=='resolved');
+  const noticePresent=scan.report_notice != null;
+  const noticeMatches = !noticePresent || (notice.scan_id === scan.id &&
+    String(notice.extension_id || "").toLowerCase() === extension.toLowerCase() &&
+    notice.version === version && notice.artifact_sha256 === scan.artifact_sha256);
+  const noticeBlocks=scan.report_notice_availability!=="available"||scan.assessment_current===false||
+    !noticeMatches||(noticePresent&&notice.state!=="resolved");
   const verdict = decision === "allow" && !requiresRelationshipReview && !noticeBlocks ? "pass" : "fail";
   return {
     extension,
@@ -64,11 +74,12 @@ export function formatGateResult(check: GateCheck, scan: ScanRow, failOnUnreview
     severity: scan.severity ?? null,
     public_outcome: scan.public_outcome ?? null,
     coverage_percent: Number(scan.coverage_percent || 0),
-    reason: noticeBlocks ? "The historical assessment has an active report notice or its current notice status could not be verified. Human review is required." : requiresRelationshipReview
+    reason: noticeBlocks ? "The assessment has an active report notice or its current notice status could not be verified. Human review is required."
+      : decision !== "allow" ? evaluated.reason
+      : !review ? "Related-extension evidence could not be verified. Human review is required."
+      : requiresRelationshipReview
       ? "The parent release is allowed, but one or more declared related extensions lack completed exact-release evidence. The gate fails until each related release is reviewed."
-      : decision === "allow"
-      ? "Latest completed public analysis allows this exact release."
-      : "Latest completed public analysis requires review or blocks this exact release.",
+      : "Current attested public analysis allows this exact release.",
     report: `/extensions/${encodeURIComponent(extension)}/versions/${encodeURIComponent(version)}/scans/${encodeURIComponent(String(scan.id))}`,
     scan_id: scan.id,
     checked: { extension_id: scan.extension_id, version: scan.version, scanned_at: scan.scanned_at },
@@ -76,53 +87,38 @@ export function formatGateResult(check: GateCheck, scan: ScanRow, failOnUnreview
   };
 }
 
-async function fetchLatestScan(db: SupabaseClient, check: GateCheck): Promise<ScanRow> {
-  const { data: rows, error } = await db
-    .from("scans")
-    .select("id,extension_id,version,decision,severity,public_outcome,coverage_percent,scanned_at,artifact_inventory")
-    .eq("extension_id", check.extension)
-    .eq("version", check.version)
-    .in("scan_purpose", ["public_intelligence", "benchmark"])
-    .eq("analysis_status", "complete")
-    .is("superseded_at", null)
-    .order("scanned_at", { ascending: false })
-    .limit(1);
-  if (error) throw new Error("Gate lookup failed.");
-  return (rows || [])[0] as ScanRow;
-}
-
-function relationshipReviewForScan(scan: Record<string, unknown>) {
-  const inventory = objectValue(scan.artifact_inventory);
-  const relationships = objectValue(inventory.extension_relationship_inventory);
-  const declared = Array.isArray(relationships.entries) ? relationships.entries : [];
-  const resolution = Array.isArray(relationships.resolution) ? relationships.resolution : [];
-  const scanned = resolution.filter((item) => objectValue(item).status === "scanned").length;
-  const required = declared.some((entry) => {
-    const relation = objectValue(entry);
-    const extensionId = String(relation.extension_id || "").toLowerCase();
-    const relationship = String(relation.relationship || "");
-    const result = resolution.find((candidate) => {
-      const item = objectValue(candidate);
-      return String(item.extension_id || "").toLowerCase() === extensionId
-        && String(item.relationship || "") === relationship;
-    });
-    const item = objectValue(result);
-    return item.status !== "scanned" || !item.resolved_version || !validSha256(item.resolved_artifact_sha256);
-  });
-  return { declared: declared.length, scanned, required };
-}
-
 function objectValue(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-function validSha256(value: unknown) {
-  return typeof value === "string" && /^[a-f0-9]{64}$/i.test(value);
+export class GateLookupUnavailableError extends Error {
+  constructor() { super("Current public analysis is unavailable."); }
 }
 
-/** Shared by the single (`/api/gate`) and bulk (`/api/gate/bulk`) endpoints so the verdict logic never drifts between them. */
-export async function lookupGateVerdict(db: SupabaseClient, check: GateCheck, failOnUnreviewed: boolean): Promise<GateResult> {
-  const scan = await fetchLatestScan(db, check);
-  const product = scan ? await attachReportNotice({scan}) : null;
+/** All gate callers use exactly the same current attested public identity.
+ * Missing release is not approval; unavailable attestation is an error, not
+ * a miss. No Supabase/private/legacy/historical positive lookup is attempted. */
+export async function lookupGateVerdict(check: GateCheck, failOnUnreviewed: boolean): Promise<GateResult> {
+  if (!isValidGateCheck(check)) throw new Error("Invalid gate check.");
+  const proof = await getCloudflareRegistryGateEvidence(check.extension, check.version, hasAccuracyGateAttestation);
+  if (proof.status === "unavailable") throw new GateLookupUnavailableError();
+  if (proof.status === "missing") return formatGateResult(check, null, failOnUnreviewed);
+  const item = proof.item;
+  // Preserve contradictory provider-completion flags. The catalog's current
+  // registry is never used to infer the analyzed artifact's origin.
+  const storedCoverage = objectValue(item.analysis_coverage);
+  const requiredComplete = storedCoverage.required_providers_complete === false || item.required_providers_complete === false
+    ? false : storedCoverage.required_providers_complete ?? item.required_providers_complete;
+  const scan = {
+    id: item.scan_id, extension_id: item.extension_id, version: item.version,
+    artifact_sha256: item.artifact_sha256, artifact_identity: item.artifact_identity,
+    registry: item.registry, analysis_status: "complete", decision: item.decision,
+    public_outcome: item.public_outcome, severity: item.severity, coverage_percent: item.coverage_percent,
+    scanned_at: item.scanned_at, gate_relationship_review: item.gate_relationship_review,
+    analysis_coverage: { ...storedCoverage, required_providers_complete: requiredComplete },
+  };
+  if (typeof scan.id !== "string" || !scan.id || String(scan.extension_id).toLowerCase() !== check.extension.toLowerCase() ||
+    scan.version !== check.version || !/^[a-f0-9]{64}$/i.test(String(scan.artifact_sha256 || ""))) throw new GateLookupUnavailableError();
+  const product = await attachReportNotice({ scan });
   return formatGateResult(check, product?.scan as ScanRow, failOnUnreviewed);
 }

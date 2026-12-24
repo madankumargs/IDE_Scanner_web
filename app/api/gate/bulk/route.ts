@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { authenticatedByApiKey } from "@/lib/apiKeyAuth";
 import { AuthenticationError } from "@/lib/auth";
 import { EntitlementError } from "@/lib/entitlements";
-import { isValidGateCheck, lookupGateVerdict, type GateCheck } from "@/lib/gateLookup";
-import { publicDb } from "@/lib/supabase";
+import { GateLookupUnavailableError, isValidGateCheck, lookupGateVerdict, type GateCheck } from "@/lib/gateLookup";
 
 export const dynamic = "force-dynamic";
 
@@ -50,16 +49,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const db = publicDb();
-  if (!db) return NextResponse.json({ error: "Analysis backend is unavailable." }, { status: 503 });
-
   let results;
   try {
-    results = await lookupGateChecks(db, checks, failOnUnreviewed);
-  } catch {
+    results = await lookupGateChecks(checks, failOnUnreviewed);
+  } catch (error) {
     return NextResponse.json(
       { error: "Bulk gate lookup failed. No policy result was produced; retry after the analysis backend recovers." },
-      { status: 502, headers: { "Cache-Control": "no-store", "Retry-After": "30" } },
+      { status: error instanceof GateLookupUnavailableError ? 503 : 502, headers: { "Cache-Control": "no-store", "Retry-After": "30" } },
     );
   }
   const summary = results.reduce(
@@ -73,14 +69,13 @@ export async function POST(request: Request) {
 }
 
 async function lookupGateChecks(
-  db: NonNullable<ReturnType<typeof publicDb>>,
   checks: GateCheck[],
   failOnUnreviewed: boolean,
 ) {
   const results = [];
   for (let index = 0; index < checks.length; index += MAX_CONCURRENT_LOOKUPS) {
     const batch = checks.slice(index, index + MAX_CONCURRENT_LOOKUPS);
-    results.push(...await Promise.all(batch.map((check) => lookupGateVerdict(db, check, failOnUnreviewed))));
+    results.push(...await Promise.all(batch.map((check) => lookupGateVerdict(check, failOnUnreviewed))));
   }
   return results;
 }

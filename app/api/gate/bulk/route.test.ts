@@ -1,15 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { authenticatedByApiKey, publicDb, lookupGateVerdict, isValidGateCheck } = vi.hoisted(() => ({
+const { authenticatedByApiKey, lookupGateVerdict, isValidGateCheck } = vi.hoisted(() => ({
   authenticatedByApiKey: vi.fn(),
-  publicDb: vi.fn(),
   lookupGateVerdict: vi.fn(),
   isValidGateCheck: vi.fn(() => true),
 }));
 
 vi.mock("@/lib/apiKeyAuth", () => ({ authenticatedByApiKey }));
-vi.mock("@/lib/supabase", () => ({ publicDb }));
-vi.mock("@/lib/gateLookup", () => ({ lookupGateVerdict, isValidGateCheck }));
+vi.mock("@/lib/gateLookup", () => ({ lookupGateVerdict, isValidGateCheck, GateLookupUnavailableError: class extends Error {} }));
+import { GateLookupUnavailableError } from "@/lib/gateLookup";
 
 import { POST } from "./route";
 
@@ -25,13 +24,12 @@ describe("bulk gate reliability", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authenticatedByApiKey.mockResolvedValue({ teamId: "team-1" });
-    publicDb.mockReturnValue({});
   });
 
   it("limits lookup fan-out while preserving input order", async () => {
     let active = 0;
     let peak = 0;
-    lookupGateVerdict.mockImplementation(async (_db, check) => {
+    lookupGateVerdict.mockImplementation(async (check) => {
       active += 1;
       peak = Math.max(peak, active);
       await new Promise((resolve) => setTimeout(resolve, 2));
@@ -44,6 +42,13 @@ describe("bulk gate reliability", () => {
     expect(response.status).toBe(200);
     expect(peak).toBeLessThanOrEqual(8);
     expect(body.results.map((item: { extension: string }) => item.extension)).toEqual(checks.map((item) => item.extension));
+  });
+
+  it("returns no policy result on unavailable canonical attestation", async () => {
+    lookupGateVerdict.mockRejectedValue(new GateLookupUnavailableError());
+    const response=await POST(request([{extension:"publisher.extension",version:"1.0.0"}]));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({error:expect.stringContaining("No policy result")});
   });
 
   it("returns an explicit retryable error when a lookup backend fails", async () => {
