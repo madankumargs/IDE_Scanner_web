@@ -1,4 +1,5 @@
 import type { PrivateDatabase } from "@/lib/cloudflarePrivate";
+import { CLOUDFLARE_TARGET_PREFIX, requireNotificationKey, revealCloudflareTarget } from "./notificationTargetEnvelope";
 
 type DeliveryRequest = (kind: string, target: string, payload: unknown) => {
   destination: string;
@@ -18,13 +19,17 @@ export async function deliverCloudflareNotifications(
   db: PrivateDatabase,
   now = new Date().toISOString(),
   deliveryRequest?: DeliveryRequest,
+  encryptionKey = "",
 ) {
+  // Misconfiguration must not consume delivery attempts, even for legacy rows.
+  requireNotificationKey(encryptionKey);
   // Email and Jira require the authenticated delivery route. Filter before
   // applying the queue limit so those jobs neither lose attempts nor block webhooks.
   const workerFilter = deliveryRequest ? "" : `
     AND kind NOT IN ('email_resend','jira_cloud')
+    AND (CASE WHEN json_valid(payload_json) THEN COALESCE(json_extract(payload_json, '$.provider'), '') ELSE '' END) NOT IN ('email_resend','jira_cloud')
     AND (kind IN ('slack_webhook','generic_webhook') OR target LIKE 'https://hooks.slack.com/services/%')
-    AND target LIKE 'https://%'
+    AND (target LIKE 'https://%' OR target LIKE '${CLOUDFLARE_TARGET_PREFIX}%')
   `;
   const pending = await db
     .prepare(`SELECT id,kind,target,payload_json,attempts FROM app_notification_deliveries WHERE status IN ('pending','failed') AND next_attempt_at<=?${workerFilter} ORDER BY created_at LIMIT 50`)
@@ -37,7 +42,7 @@ export async function deliverCloudflareNotifications(
     const attempts = Number(row.attempts || 0) + 1;
     try {
       const payload = JSON.parse(String(row.payload_json || "{}"));
-      const target = String(row.target);
+      const target = revealCloudflareTarget(String(row.target), encryptionKey);
       const kind = String(row.kind || "generic_webhook");
       const delivery = (deliveryRequest ?? workerSafeDelivery)(kind, target, payload);
       const response = await fetch(delivery.destination, {
@@ -51,11 +56,12 @@ export async function deliverCloudflareNotifications(
       await db.prepare("UPDATE app_notification_deliveries SET status='sent',attempts=?,delivered_at=?,last_error=NULL WHERE id=?")
         .bind(attempts, new Date().toISOString(), String(row.id)).run();
       sent += 1;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Notification delivery failed.";
+    } catch {
+      // Provider/network exceptions may embed a destination or credentials.
+      const message = "Notification delivery failed or target is unavailable.";
       const status = attempts >= MAX_NOTIFICATION_DELIVERY_ATTEMPTS ? "dead_letter" : "failed";
       await db.prepare("UPDATE app_notification_deliveries SET status=?,attempts=?,last_error=?,next_attempt_at=? WHERE id=?")
-        .bind(status, attempts, message.slice(0, 1000), notificationRetryAt(attempts), String(row.id)).run();
+        .bind(status, attempts, message, notificationRetryAt(attempts), String(row.id)).run();
       failed += 1;
       if (status === "dead_letter") deadLettered += 1;
     }
