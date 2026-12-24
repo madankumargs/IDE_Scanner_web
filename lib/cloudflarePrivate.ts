@@ -67,6 +67,17 @@ export function legacyScanDb(): PrivateDatabase | null {
   }
 }
 
+// Explicit historical binding for the former writable generation. This is
+// read-only by contract; it is never used by privateDb() or any writer.
+export function previousScanDb(): PrivateDatabase | null {
+  try {
+    const env = getCloudflareContext().env as unknown as Record<string, unknown>;
+    return (env.ABSCISSA_PREVIOUS_SCAN_DATA as PrivateDatabase | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function nowIso(): string {
   return new Date().toISOString();
 }
