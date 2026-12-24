@@ -5,6 +5,7 @@ import { activeRegistryRowMismatch } from "./publication-canonical.mjs";
 import { defaultMarketplacePageCount } from "./marketplace-pagination.mjs";
 import { compareCursorTuples, pageReportRows } from "./cloudflare-report-pages.mjs";
 import { configuredReportObjectReader } from "./cloudflare-report-object-reader.mjs";
+import { configuredScanArchiveReader } from "./cloudflare-scan-archive-reader.mjs";
 
 const VALID_DECISIONS = new Set(["allow", "review", "block"]);
 const scanDatabase = process.env.CLOUDFLARE_SCAN_DATABASE || "abscissa-scan-data";
@@ -25,12 +26,14 @@ const marketplacePageCount = boundedInteger(
   100,
 );
 
+const objectReader = configuredReportObjectReader();
 const rows = pageReportRows(
   (cursor, limit) => queryD1(`
     SELECT p.extension_id,p.version,p.artifact_sha256,r.scan_id,r.created_at,r.report_json
     FROM app_scan_publication_release_reports p
     JOIN app_scan_publication_releases release ON release.id=p.release_id
     JOIN app_scan_reports r ON r.scan_id=p.scan_id
+      AND lower(p.extension_id)=lower(r.extension_id) AND p.version=r.version AND p.artifact_sha256=r.artifact_sha256
     WHERE release.id=${sql(activeRelease.id)}
     ${cursor ? `AND (p.extension_id,p.version)>(${sql(cursor.extension_id)},${sql(cursor.version)})` : ""}
     ORDER BY p.extension_id,p.version LIMIT ${limit}`),
@@ -40,8 +43,9 @@ const rows = pageReportRows(
     FROM app_scan_report_chunks
     WHERE scan_id IN (${scanIds.map(sql).join(",")})
     ORDER BY scan_id,chunk_index`),
-  configuredReportObjectReader(),
+  objectReader,
   (left, right) => compareCursorTuples([left.extension_id, left.version], [right.extension_id, right.version]),
+  configuredScanArchiveReader(scanDatabase, objectReader),
 );
 
 const marketplace = (await Promise.all(
