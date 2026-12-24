@@ -43,7 +43,8 @@ const request = (body: unknown) => new Request("https://example.invalid", {
   method: "POST", headers: { Authorization: "Bearer " + mockCredential, "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 const gateRequest = () => request({ checks: [{ extension: "fixture.extension", version: "1.0.0" }] });
-const match = (scopes_json: unknown, active = 1) => ({ id: "fixture-key", team_id: "fixture-team", scopes_json, active });
+const match = (scopes_json: unknown, overrides: Record<string, unknown> = {}) => ({ id: "fixture-key", team_id: "fixture-team", scopes_json, revoked_at: null, expires_at: null, ...overrides });
+const successfulWrite = { success: true, meta: { changes: 1 } };
 const selectLegacy = () => ({ select: () => ({ eq: () => ({ maybeSingle: mocks.legacySelect, is: async () => ({ count: 0, error: null }) }) }), update: () => ({ eq: mocks.legacyUpdate }), insert: mocks.legacyInsert });
 const collectorFixture = { inventory: { device: { id: "fixture-device", name: "Fixture", platform: "linux" }, reported_at: "2026-12-24T00:00:00.000Z", extensions: [{ extension_id: "fixture.extension", version: "1.0.0", registry: "vs-marketplace", artifact_sha256: null }] }, graph: { subjects: [{ id: "mcp_server:fixture", kind: "mcp_server", name: "Fixture MCP", version: "1", publisher: "Fixture", artifactSha256: null, evidenceState: "observed", observedAt: "2026-12-24T00:00:00.000Z", capabilities: ["network"], source: "collector" }], relationships: [] } };
 
@@ -55,8 +56,8 @@ beforeEach(() => {
   }));
   mocks.privateDb.mockReturnValue({ prepare: mocks.prepare, batch: mocks.batch });
   mocks.first.mockImplementation((sql: string) => Promise.resolve(sql.includes("COUNT(*)") ? { count: 0 } : match('["gate:read"]')));
-  mocks.run.mockResolvedValue({ success: true });
-  mocks.batch.mockResolvedValue([]);
+  mocks.run.mockResolvedValue(successfulWrite);
+  mocks.batch.mockResolvedValue([successfulWrite, successfulWrite]);
   mocks.publicDb.mockReturnValue({});
   mocks.lookup.mockResolvedValue({ verdict: "pass" });
   mocks.authenticated.mockResolvedValue({ user: { id: "fixture-user" }, provider: "cloudflare" });
@@ -85,7 +86,7 @@ describe("stored machine scopes enforce actual gate and collector routes", () =>
   it("keeps gate-only and collector-only scopes distinct at the real route entry points", async () => {
     mocks.first.mockResolvedValue(match('["gate:read"]'));
     expect((await gate(gateRequest())).status).toBe(200);
-    expect(mocks.first).toHaveBeenCalledWith(expect.stringContaining("WHERE key_hash=?"), ["2026-12-24T00:00:00.000Z", hashApiKey(mockCredential)]);
+    expect(mocks.first).toHaveBeenCalledWith(expect.stringContaining("WHERE key_hash=?"), [hashApiKey(mockCredential)]);
     expect((await collect(request(collectorFixture))).status).toBe(401);
     expect(mocks.save).not.toHaveBeenCalled();
     mocks.lookup.mockClear();
@@ -103,11 +104,30 @@ describe("stored machine scopes enforce actual gate and collector routes", () =>
   });
 
   it("never falls through to the legacy provider for a matching revoked or expired key", async () => {
-    mocks.first.mockResolvedValue(match('["gate:read","collector:write"]', 0));
+    mocks.first.mockResolvedValue(match('["gate:read","collector:write"]', { revoked_at: "2026-12-23T00:00:00.000Z" }));
     expect((await gate(gateRequest())).status).toBe(401);
     expect((await collect(request(collectorFixture))).status).toBe(401);
     expect(mocks.serviceDb).not.toHaveBeenCalled();
     expect(mocks.batch).not.toHaveBeenCalled();
+  });
+
+  it.each(["malformed","9999-invalid","2026-02-30T00:00:00Z","2026-12-24T00:00:00Z","2026-12-23T23:59:59.999Z"])("rejects invalid or expired timestamp %s without legacy fallback", async (expires_at) => {
+    mocks.first.mockResolvedValue(match('["gate:read"]', {expires_at}));
+    expect((await gate(gateRequest())).status).toBe(401);
+    expect(mocks.batch).not.toHaveBeenCalled();
+    expect(mocks.serviceDb).not.toHaveBeenCalled();
+  });
+
+  it.each(["2026-12-24T00:00:01Z","2026-12-24T00:00:00.001Z"])("accepts valid UTC future expiry %s", async (expires_at) => {
+    mocks.first.mockResolvedValue(match('["gate:read"]', {expires_at}));
+    expect((await gate(gateRequest())).status).toBe(200);
+  });
+
+  it.each([[], [successfulWrite], [successfulWrite, {success:false,meta:{changes:1}}], [successfulWrite, {success:true,meta:{changes:0}}], [{meta:{changes:1}},successfulWrite]].map(value=>[value]))("denies unconfirmed accounting results %j", async (results) => {
+    mocks.batch.mockResolvedValue(results);
+    expect((await gate(gateRequest())).status).toBe(503);
+    expect(mocks.lookup).not.toHaveBeenCalled();
+    expect(mocks.serviceDb).not.toHaveBeenCalled();
   });
 
   it("fails unavailable when configured D1 lookup or accounting fails, without legacy fallback", async () => {
@@ -143,10 +163,18 @@ describe("workspace API key creation validates requested scopes", () => {
   it.each([["gate:read"], ["collector:write"]])("stores only the explicitly requested single permission %s", async (scope) => {
     const result = await issue(request({label:"fixture", scopes:[scope]}), teamContext);
     expect(result.status).toBe(201);
+    expect(result.headers.get("cache-control")).toBe("private, no-store");
     const apiKey = (await result.json()).api_key;
     expect(apiKey.scopes).toEqual([scope]);
     expect(mocks.run).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO app_workspace_api_keys"), expect.arrayContaining([JSON.stringify([scope]), hashApiKey(apiKey.key)]));
     expect(mocks.run.mock.calls[0][1]).not.toContain(apiKey.key);
+  });
+
+  it.each([{success:false,meta:{changes:1}}, {success:true,meta:{changes:0}}, {meta:{changes:1}}])("does not return a raw key when insertion is not confirmed %j", async (result) => {
+    mocks.run.mockResolvedValue(result);
+    const response = await issue(request({label:"fixture",scopes:["gate:read"]}), teamContext);
+    expect(response.status).toBe(503);
+    expect(await response.json()).not.toHaveProperty("api_key");
   });
 
   it("keeps label-only existing Cloudflare clients compatible with explicitly stored full scopes", async () => {
@@ -161,6 +189,7 @@ describe("workspace API key creation validates requested scopes", () => {
     for (const body of [{label:"fixture"}, {label:"fixture",scopes:["gate:read"]}]) {
       const result = await issue(request(body), teamContext);
       expect(result.status).toBe(201);
+      expect(result.headers.get("cache-control")).toBe("private, no-store");
       const key = (await result.json()).api_key;
       expect(key.scopes).toEqual(["gate:read"]);
       expect(mocks.legacyInsert).toHaveBeenLastCalledWith(expect.objectContaining({ key_hash: hashApiKey(key.key) }));
