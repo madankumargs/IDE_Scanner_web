@@ -94,3 +94,21 @@ it("the actual D1 importer stages all SEO metadata before activation and the ver
     expect(assertRegistryPublicationState(expectedRegistryPublication(input, { seo: false }), row())).toEqual(row());
   } finally { db.close(); }
 });
+
+it("excludes explicit artifact identity contradictions from the sitemap without treating unsupported signing as a mismatch", () => {
+  const input = snapshot(5);
+  const contradictions = [
+    { verified: false },
+    { original_registry_artifact: false },
+    { signature: { package_integrity: { matched: false } } },
+    { signature: { metadata_matches_artifact: false } },
+    { signature: { verified: false, verification_supported: false } },
+  ];
+  contradictions.forEach((identity, i) => {
+    const scan = input.products["publisher.extension-" + i].scans[0].scan;
+    scan.artifact_identity = { ...scan.artifact_identity, ...identity };
+  });
+  const sections = buildSeoPublicationSections(input);
+  expect(sections[0][1].entryCount).toBe(1);
+  expect(sections[1][1].map(row => row.scanId)).toEqual(["scan-4"]);
+});
