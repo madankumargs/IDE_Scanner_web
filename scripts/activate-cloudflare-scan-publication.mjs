@@ -8,6 +8,7 @@ import { validatePublicationManifest } from "./publication-manifest.mjs";
 import { cloudflarePublicationMismatches } from "./cloudflare-publication-revalidation.mjs";
 import { hydrateReportRows } from "./cloudflare-report-pages.mjs";
 import { configuredReportObjectReader } from "./cloudflare-report-object-reader.mjs";
+import { configuredScanArchiveReader } from "./cloudflare-scan-archive-reader.mjs";
 
 const args = process.argv.slice(2);
 const reportPath = valueAfter("--report");
@@ -71,6 +72,7 @@ if ((report.fresh_since || null) !== freshSince) throw new Error("Publication fr
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 if (apply) {
   const objectReader = configuredReportObjectReader();
+  const archiveReader = configuredScanArchiveReader(scanDatabase, objectReader);
   const mismatches = [];
   // Revalidate every manifest member but never put thousands of scan IDs
   // into one SQL statement or thousands of decoded bodies into memory.
@@ -109,7 +111,7 @@ if (apply) {
         maxBuffer: 128 * 1024 * 1024,
       }));
       return Array.isArray(chunkPayload?.[0]?.results) ? chunkPayload[0].results : [];
-    }, objectReader)) rows.push(row);
+    }, objectReader, archiveReader)) rows.push(row);
     mismatches.push(...cloudflarePublicationMismatches({ extensions: members, rows, scannerBuild }));
   }
   if (mismatches.length) throw new Error(`Cloudflare activation revalidation failed:\n- ${mismatches.join("\n- ")}`);
