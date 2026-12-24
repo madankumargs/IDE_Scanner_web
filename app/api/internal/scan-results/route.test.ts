@@ -2,11 +2,14 @@ import { createHmac } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { rpc, ingestScanBundle, incompleteArtifactReason } = vi.hoisted(() => ({
+const { rpc, ingestScanBundle, incompleteArtifactReason, d1 } = vi.hoisted(() => ({
   rpc: vi.fn(),
   ingestScanBundle: vi.fn(),
   incompleteArtifactReason: vi.fn(),
+  d1: { available: vi.fn(), save: vi.fn(), fail: vi.fn() },
 }));
+
+vi.mock("@/lib/cloudflareDeepScan", () => ({ cloudflarePrivateAvailable: d1.available, saveCloudflareScanResult: d1.save, failCloudflareScan: d1.fail }));
 
 vi.mock("@/lib/scanIngest", () => ({
   ingestScanBundle,
@@ -64,6 +67,9 @@ describe("signed scan result callback", () => {
   beforeEach(() => {
     process.env.SCAN_CALLBACK_SECRET = secret;
     rpc.mockReset();
+    d1.available.mockReset().mockReturnValue(false);
+    d1.save.mockReset();
+    d1.fail.mockReset();
     ingestScanBundle.mockReset();
     incompleteArtifactReason.mockReset();
     incompleteArtifactReason.mockReturnValue(null);
@@ -140,6 +146,30 @@ describe("signed scan result callback", () => {
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("2");
     expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("authenticates prepared attachment bytes before forwarding them to the D1 callback contract", async () => {
+    const bundle = { extensions: [{ extension_id: "publisher.extension" }] };
+    const attachment = { format: "fixture", compaction: "fixture", report: {}, previews: [] };
+    const raw = gzipSync(Buffer.from(JSON.stringify({ job_id: jobId, bundle, prepared_report_objects: attachment })));
+    d1.available.mockReturnValue(true);
+    d1.save.mockResolvedValue("scan-d1");
+    expect((await POST(request(null,{raw,encoding:"gzip",signed:false}))).status).toBe(401);
+    expect(d1.save).not.toHaveBeenCalled();
+    const response = await POST(request(null,{raw,encoding:"gzip"}));
+    expect(response.status).toBe(200);
+    expect(d1.save).toHaveBeenCalledWith(jobId,bundle,attachment);
+    expect(await response.json()).toEqual({scan_id:"scan-d1"});
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("does not terminalize a prepared storage failure", async () => {
+    d1.available.mockReturnValue(true);
+    d1.save.mockRejectedValue(Object.assign(new Error("Prepared report object storage is temporarily unavailable."),{status:503}));
+    const response=await POST(request({job_id:jobId,bundle:{extensions:[{}]},prepared_report_objects:{}}));
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("2");
+    expect(d1.fail).not.toHaveBeenCalled();
   });
 
   it("atomically records a permanent ingestion rejection", async () => {

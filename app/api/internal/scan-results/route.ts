@@ -71,7 +71,7 @@ export async function POST(request: Request) {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return NextResponse.json({ error: "Scan callback payload must be an object." }, { status: 400 });
     }
-    const payload = parsed as { job_id?: unknown; bundle?: unknown; error?: unknown };
+    const payload = parsed as { job_id?: unknown; bundle?: unknown; error?: unknown; prepared_report_objects?: unknown };
     if (typeof payload.job_id !== "string" || !payload.job_id) return NextResponse.json({ error: "job_id is required." }, { status: 400 });
     if (payload.error !== undefined && typeof payload.error !== "string") {
       return NextResponse.json({ error: "error must be a string." }, { status: 400 });
@@ -85,7 +85,9 @@ export async function POST(request: Request) {
         await failCloudflareScan(payload.job_id, String(payload.error));
         return finishBatch(payload.job_id, NextResponse.json({ status: "failed" }));
       }
-      const scanId = await saveCloudflareScanResult(payload.job_id, payload.bundle as Record<string, unknown>);
+      const scanId = payload.prepared_report_objects === undefined
+        ? await saveCloudflareScanResult(payload.job_id, payload.bundle as Record<string, unknown>)
+        : await saveCloudflareScanResult(payload.job_id, payload.bundle as Record<string, unknown>, payload.prepared_report_objects);
       return finishBatch(payload.job_id, NextResponse.json({ scan_id: scanId }));
     }
     const db = serviceDb();

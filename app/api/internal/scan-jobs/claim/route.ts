@@ -4,9 +4,16 @@ import { serviceDb } from "@/lib/supabase";
 import { claimCloudflareJob, cloudflarePrivateAvailable } from "@/lib/cloudflareDeepScan";
 import { runtimeEnv } from "@/lib/runtimeEnv";
 import { classifyD1ScanQueueError, scanQueueFailureResponse } from "@/lib/d1ScanQueueError";
+import { SCAN_PURPOSES } from "../../../../../scripts/prepared-report-protocol-v1.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function claimedPurpose(value: unknown): { scan_purpose?: string } {
+  // Only disclose the server-selected, known purpose to the authenticated
+  // runner. Never derive it from the claim request or invent a public purpose.
+  return typeof value === "string" && SCAN_PURPOSES.includes(value) ? { scan_purpose: value } : {};
+}
 
 const scanJobIdPattern = /^(?:candidate-)?[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -26,7 +33,7 @@ export async function POST(request: Request) {
     try {
       const job = await claimCloudflareJob({ runnerId, jobId, githubRunId, githubSha });
       if (!job) return new NextResponse(null, { status: 204 });
-      return NextResponse.json({ id: job.id, extension_id: job.extension_id, version: job.version, target_platform: String(job.target_platform || ""), callback_url: `${runtimeEnv("NEXT_PUBLIC_SITE_URL") || "https://abscissa.dev"}/api/internal/scan-results` });
+      return NextResponse.json({ id: job.id, extension_id: job.extension_id, version: job.version, ...claimedPurpose(job.scan_purpose), target_platform: String(job.target_platform || ""), callback_url: `${runtimeEnv("NEXT_PUBLIC_SITE_URL") || "https://abscissa.dev"}/api/internal/scan-results` });
     } catch (error) {
       const failure = classifyD1ScanQueueError(error);
       console.error("Cloudflare scan claim failed: " + failure);
@@ -42,5 +49,5 @@ export async function POST(request: Request) {
   if (!job.expected_scanner_build || String(job.expected_scanner_build).toLowerCase() !== githubSha) {
     return NextResponse.json({ error: "Claimed job is not bound to this scanner build." }, { status: 409 });
   }
-  return NextResponse.json({ id: job.id, extension_id: job.extension_id, version: job.version, target_platform: String(job.target_platform || ""), callback_url: `${process.env.NEXT_PUBLIC_SITE_URL || "https://abscissa.dev"}/api/internal/scan-results` });
+  return NextResponse.json({ id: job.id, extension_id: job.extension_id, version: job.version, ...claimedPurpose(job.scan_purpose), target_platform: String(job.target_platform || ""), callback_url: `${process.env.NEXT_PUBLIC_SITE_URL || "https://abscissa.dev"}/api/internal/scan-results` });
 }
