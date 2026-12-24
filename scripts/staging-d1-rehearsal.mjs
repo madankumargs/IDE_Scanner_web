@@ -130,7 +130,15 @@ const metrics={
   guest_entitled:"SELECT COUNT(*) FROM app_scan_reports r JOIN app_scan_jobs j ON r.job_id=j.id JOIN app_guest_scan_access g ON j.id=g.job_id WHERE g.token_hash="+q(guestHash)+" AND j.scan_purpose='guest_trial'",
   guest_wrong_token:"SELECT COUNT(*) FROM app_scan_reports r JOIN app_scan_jobs j ON r.job_id=j.id JOIN app_guest_scan_access g ON j.id=g.job_id WHERE g.token_hash="+q(hash("wrong-fixture-token"))+" AND j.scan_purpose='guest_trial'",
 };
-const verifySQL=Object.entries(metrics).map(([name,sql])=>`SELECT ${q(name)} AS metric, (${sql}) AS value`).join("\nUNION ALL\n")+";";
+// D1 limits compound SELECT terms more tightly than desktop SQLite.
+// Each bounded SELECT returns a single count-only row with at most seven
+// named columns. Run the statements individually or in read-only sequence.
+const metricEntries=Object.entries(metrics);
+const verifyQueries=[];
+for(let start=0;start<metricEntries.length;start+=7){
+  verifyQueries.push("SELECT "+metricEntries.slice(start,start+7).map(([name,sql])=>`(${sql}) AS ${name}`).join(",\n  ")+";");
+}
+const verifySQL=verifyQueries.join("\n\n");
 const expected={application_tables:49,registry_tables:7,batch_slots:2,users:2,profiles:2,teams:1,members:1,team_state:1,jobs:6,complete_jobs:6,dispatchable_jobs:0,reports:6,inline_reports:2,previous_pointers:2,legacy_pointers:2,malformed_pointer_identity:0,chunks:0,previews:2,events:6,subscribers:2,guest_acl:1,guest_trials:1,active_releases:1,exact_public_members:2,public_private_or_guest:0,subscriber_entitled:2,subscriber_denied:0,guest_entitled:1,guest_wrong_token:0};
 function schema(files){return [...files,extra].map(path=>readFileSync(new URL("../"+path,import.meta.url),"utf8")).join("\n\n");}
 function init(files){
@@ -145,7 +153,7 @@ function check(){
   const fresh=init(migrationFiles), previous=init(core), legacy=init(core), empty=init(core);
   try{
     fresh.exec(seed);
-    const result=Object.fromEntries(fresh.prepare(verifySQL).all().map(r=>[r.metric,r.value]));
+    const result=Object.assign({},...verifyQueries.map(sql=>fresh.prepare(sql).get()));
     const fk=fresh.prepare("PRAGMA foreign_key_check").all().length;
     const exact=Object.keys(expected).every(k=>expected[k]===result[k])&&fk===0;
     // Actual distinct read-only local archive bodies and current ACL metadata;
