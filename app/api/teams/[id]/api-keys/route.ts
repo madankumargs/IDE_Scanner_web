@@ -94,7 +94,7 @@ export async function POST(request: Request, context: Context) {
       .select("id,label,key_prefix,created_at")
       .single();
     if (error || !data) throw new Error("API key issuance could not be confirmed.");
-    return NextResponse.json({ api_key: { ...data, scopes: [...LEGACY_API_KEY_SCOPES], key: raw } }, { status: 201 });
+    return NextResponse.json({ api_key: { ...data, scopes: [...LEGACY_API_KEY_SCOPES], key: raw } }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     const failure = teamApiError(error, "API keys are temporarily unavailable.");
     return NextResponse.json({ error: failure.error }, { status: failure.status });
