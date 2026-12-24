@@ -157,3 +157,21 @@ it("does not invent a clear outcome when the stored report lacks it", async () =
   const summary = await getCloudflareScanSummary(id, version);
   expect(reportVerdict(summary!, id, version, extension.registry).decision).toBe("review");
 });
+
+it.each([
+  { sha256: "c".repeat(64) }, { extension_id: "other.extension" }, { version: "2.0.0" },
+  { original_registry_artifact: false }, { verified: false },
+  { signature: { package_integrity: { matched: false, raw: "private-test-signature" } } },
+  { signature: { metadata_matches_artifact: false, raw: "private-test-signature" } },
+])("preserves negative exact identity evidence on the actual D1 fallback (%j)", identity => {
+  // The direct source is intentionally contradictory for this fixture. Do not
+  // let the reader's compact identity allow it merely by dropping the flags.
+  const s = scan("allow");
+  const contradictory = { ...s, artifact_identity: { ...s.artifact_identity, ...identity } };
+  mockPublication(contradictory, false);
+  return getCloudflareScanSummary(id, version).then(summary => {
+    expect(summary).not.toBeNull();
+    expect(reportVerdict(summary!, id, version, extension.registry).decision).toBe("incomplete");
+    expect(JSON.stringify(summary)).not.toContain("private-test-signature");
+  });
+});
