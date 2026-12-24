@@ -1,4 +1,4 @@
-import { extensionMetadataSection, MAX_EXTENSION_METADATA_CHUNKS, REGISTRY_EXTENSION_METADATA_INDEX, parseExtensionMetadata, validateExtensionMetadataIndex } from "./publicRegistryExtensionMetadata.mjs";
+import { extensionMetadataSection, MAX_EXTENSION_METADATA_CHUNKS, REGISTRY_EXTENSION_METADATA_INDEX, parseExtensionMetadata, projectLegacyExtensionMetadata, validateExtensionMetadataIndex } from "./publicRegistryExtensionMetadata.mjs";
 import { compactRegistryPublicationHeader, MAX_REGISTRY_PUBLICATION_HEADER_BYTES } from "./registryPublicationHeader.mjs";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { unstable_cache } from "next/cache";
@@ -285,6 +285,31 @@ function boundedHeader(chunk: number | null, payload: string | null) {
     && new TextEncoder().encode(payload).length <= MAX_REGISTRY_PUBLICATION_HEADER_BYTES ? parsedRecord(payload) : null;
 }
 
+async function readLegacyGenerationExtensionMetadata<T>(
+  generation: string, extensionId: string, isAttested: PublicationCheck,
+  header?: Record<string, unknown> | null,
+): Promise<ExtensionMetadataProof<T>> {
+  const denied: ExtensionMetadataProof<T> = { source: "denied", metadata: null };
+  const [catalogPayload, inventoryPayload] = await Promise.all([
+    readGenerationChunksCached(generation, "section", "catalog"),
+    readGenerationChunksCached(generation, "section", "inventory"),
+  ]);
+  const inventory = parsedRecord(inventoryPayload);
+  const publication = inventory?.publication;
+  const attestation = publication && typeof publication === "object" && !Array.isArray(publication)
+    ? publication as Record<string, unknown> : null;
+  if (!inventory || !isAttested(attestation)) return denied;
+  // A valid older header is bound to its own inventory just like a new
+  // metadata index. Never combine independent active-pointer cache reads.
+  if (header && JSON.stringify(compactRegistryPublicationHeader(attestation)) !== JSON.stringify(header)) return denied;
+  try {
+    const metadata = projectLegacyExtensionMetadata(catalogPayload ? JSON.parse(catalogPayload) : null, inventory, extensionId);
+    return { source: "metadata", metadata: metadata as T | null };
+  } catch {
+    return denied;
+  }
+}
+
 /** Bounded public metadata-only lookup for the ISR release summary. */
 export async function getCloudflareRegistryExtensionMetadata<T>(
   extensionId: string,
@@ -307,14 +332,19 @@ export async function getCloudflareRegistryExtensionMetadata<T>(
   if (rows.length !== 1 || !row.active_publication_id) return denied;
   const headerAbsent = row.attestation_chunk_index === null && row.attestation_payload === null;
   const markerAbsent = row.metadata_chunk_index === null && row.metadata_payload === null;
-  if (headerAbsent && markerAbsent) return legacy;
+  if (headerAbsent && markerAbsent) return readLegacyGenerationExtensionMetadata(row.active_publication_id, extensionId, isAttested);
   const publication = compactRegistryPublicationHeader(boundedHeader(row.attestation_chunk_index, row.attestation_payload));
   if (!isAttested(publication)) return denied;
-  if (markerAbsent) return legacy; // explicit older header-only generation
+  if (markerAbsent) return readLegacyGenerationExtensionMetadata(row.active_publication_id, extensionId, isAttested, publication);
   if (!validateExtensionMetadataIndex(boundedHeader(row.metadata_chunk_index, row.metadata_payload))) return denied;
   if (!/^[a-z0-9_-]+[.][a-z0-9_.-]+$/.test(extensionId.toLowerCase())) return denied;
   const shard = await readExtensionMetadataCached(row.active_publication_id, extensionMetadataSection(extensionId));
-  if (shard.status === "missing") return { source: "metadata", metadata: null };
+  if (shard.status === "missing") {
+    // A genuinely unpublished ID may use live metadata; a cleaned-up old
+    // generation after a pointer switch is not evidence of "not scanned."
+    if ((await getCloudflareRegistryPublication())?.id !== row.active_publication_id) return denied;
+    return { source: "metadata", metadata: null };
+  }
   if (shard.status !== "present") return denied;
   const metadata = parseExtensionMetadata(parsedRecord(shard.payload), extensionId);
   return metadata ? { source: "metadata", metadata: metadata as T } : denied;
