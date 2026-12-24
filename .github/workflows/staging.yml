@@ -37,6 +37,7 @@ jobs:
           STAGING_REGISTRY_ID: ${{ vars.STAGING_REGISTRY_ID }}
           STAGING_SCAN_DATA_ID: ${{ vars.STAGING_SCAN_DATA_ID }}
           STAGING_ADMIN_USER_IDS: ${{ vars.STAGING_ADMIN_USER_IDS }}
+          STAGING_REVIEWER_GITHUB_IDS: ${{ vars.STAGING_REVIEWER_GITHUB_IDS }}
           STAGING_GITHUB_CLIENT_ID: ${{ vars.STAGING_GITHUB_CLIENT_ID }}
         run: node scripts/staging-config.mjs
       - name: Build the test site and admin dashboard
