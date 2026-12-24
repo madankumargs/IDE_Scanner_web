@@ -129,10 +129,11 @@ beforeEach(() => {
   const historical = archive.prepare("INSERT INTO app_scan_publication_releases(id,policy_version,ruleset_version,score_schema_version,scanner_build,expected_reports,report_count_at_activation,active,created_at,activated_at,accuracy_gate_corpus_id,accuracy_gate_corpus_version,accuracy_gate_sha256) VALUES(?,'fixture','fixture','fixture','fixture',1,1,0,?,?,'fixture','1',?)");
   historical.run("past-release", ts, ts, digest);
   historical.run("never-active", ts, null, digest);
+  historical.run("wrong-hash-release", ts, ts, digest);
   const addMembership = archive.prepare("INSERT INTO app_scan_publication_release_reports(release_id,scan_id,extension_id,version,artifact_sha256) VALUES(?,?,?,?,?)");
   addMembership.run("past-release", "past-public", extensionId, version, digest);
   addMembership.run("never-active", "never-published", extensionId, version, digest);
-  addMembership.run("past-release", "wrong-member-hash", extensionId, version, wrongDigest);
+  addMembership.run("wrong-hash-release", "wrong-member-hash", extensionId, version, wrongDigest);
   archive.exec("PRAGMA query_only=ON");
   active.exec("PRAGMA query_only=ON");
   binding.privateDb.mockReset().mockImplementation(() => readOnlyD1(active));
