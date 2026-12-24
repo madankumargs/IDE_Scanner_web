@@ -25,6 +25,8 @@ type Settings = {
   key: string;
   db: PrivateDatabase;
   tenant: string;
+  draining: boolean;
+  readOnly: boolean;
 };
 
 function httpsOrigin(value: unknown): value is string {
@@ -62,6 +64,10 @@ export function configuration(
     ABSCISSA_AGENT_DATA: db,
   } = env;
   if (
+    !["open", "draining"].includes(String(env.AGENT_TRAFFIC ?? "open")) ||
+    !["save", "view"].includes(String(env.AGENT_ACCESS ?? "save")) ||
+    (env.AGENT_GENERATION !== undefined &&
+      (typeof env.AGENT_GENERATION !== "string" || !/^[1-9][0-9]{0,11}$/.test(env.AGENT_GENERATION))) ||
     env.AGENT_ENABLED !== "1" ||
     !httpsOrigin(origin) ||
     requestOrigin !== origin ||
@@ -81,7 +87,11 @@ export function configuration(
     client,
     key,
     db: db as PrivateDatabase,
-    tenant: JSON.stringify([origin, issuer, client]),
+    // Preserve existing sessions until the operator explicitly changes generation.
+    tenant: JSON.stringify(env.AGENT_GENERATION === undefined
+      ? [origin, issuer, client] : [origin, issuer, client, env.AGENT_GENERATION]),
+    draining: env.AGENT_TRAFFIC === "draining",
+    readOnly: env.AGENT_ACCESS === "view",
   };
 }
 
@@ -266,7 +276,7 @@ function hasHumanSession(cookies: string) {
 // affects display. The start route independently enforces the same checks.
 export function accountProviders(request: Request, env: Record<string, unknown>, response: Response) {
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.pathname !== "/api/auth/session" ||
+  if (env.AGENT_TRAFFIC === "draining" || request.method !== "GET" || url.pathname !== "/api/auth/session" ||
       url.searchParams.get("account") !== "1" || !response.ok ||
       hasHumanSession(request.headers.get("cookie") ?? "") || !configuration(env, url.origin)) return response;
   const result = new Response(response.body, response);
@@ -293,6 +303,8 @@ export async function agentRoute(
   const now = Date.now();
   try {
     if (request.method !== "GET" && !post) return issue(405);
+    if (settings.draining && !post && (action === "status" || action === "start"))
+      return issue(503);
     if (!post && action === "status")
       return Response.json({ enabled: true }, { headers });
     if (!post && action === "start") {
@@ -319,10 +331,10 @@ export async function agentRoute(
     }
     const user = await db
       .prepare(
-        "SELECT account FROM agent_sessions WHERE digest=? AND tenant=? AND expires>?",
+        "SELECT account,expires FROM agent_sessions WHERE digest=? AND tenant=? AND expires>?",
       )
       .bind(hash, tenant, now)
-      .first<{ account: string }>();
+      .first<{ account: string; expires: number }>();
     if (!user && !post && action === "workspace")
       return issue(401);
     if (!user)
@@ -336,18 +348,19 @@ export async function agentRoute(
         .bind(user.account)
         .all<{ report: string }>();
       return Response.json(
-        { saved: results.map(({ report }) => report).filter(slug => getResearch(slug)) },
+        { expires: user.expires, readOnly: settings.readOnly, saved: results.map(({ report }) => report).filter(slug => getResearch(slug)) },
         { headers },
       );
     }
     const match = /^(save|remove)\/([a-z0-9-]+)$/.exec(action);
     if (!post || !match || !getResearch(match[2]))
       return issue(404);
+    if (settings.readOnly) return issue(403);
     const sql =
       match[1] === "save"
-        ? "INSERT OR IGNORE INTO agent_reading_list(account,report) VALUES(?,?)"
-        : "DELETE FROM agent_reading_list WHERE account=? AND report=?";
-    await db.prepare(sql).bind(user.account, match[2]).run();
+        ? "INSERT OR IGNORE INTO agent_reading_list(account,report) SELECT account,? FROM agent_sessions WHERE digest=? AND tenant=? AND expires>?"
+        : "DELETE FROM agent_reading_list WHERE report=? AND account IN (SELECT account FROM agent_sessions WHERE digest=? AND tenant=? AND expires>?)";
+    await db.prepare(sql).bind(match[2], hash, tenant, Date.now()).run();
     return redirect(origin + "/workspace");
   } catch {
     if ((action === "start" || action === "callback"))

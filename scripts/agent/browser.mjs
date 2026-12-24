@@ -112,6 +112,7 @@ test("Abscissa saves a public investigation and restores it to the same agent in
       await expect(
         tab.getByRole("heading", { name: "Investigations" }),
       ).toBeVisible();
+      await expect(tab.locator("[data-agent-expiry] time")).toBeVisible();
       await expect(tab.getByRole("status")).toHaveText(visit - 1 + " saved");
       expect(
         await tab.evaluate(
