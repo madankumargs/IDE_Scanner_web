@@ -283,7 +283,7 @@ function ComparisonEvidencePanel({ extensionId, registry, versions, baseline, cu
   const right = reportedEvidence(versions.find(item => item.version === current), toScanId);
   const finishedAlternative = versions.some(item => item.version && item.version !== current && reportedEvidence(item).kind === "complete");
   const heading = !versions.length ? "No releases listed"
-    : !current ? "Choose the release to inspect"
+    : !current ? "Choose the target release"
       : !baseline ? (finishedAlternative ? "Choose an analyzed baseline" : "No analyzed baseline listed")
         : baseline === current ? "Choose two different releases"
           : left.kind === "pinned" || right.kind === "pinned" ? "Verify the requested scans"
