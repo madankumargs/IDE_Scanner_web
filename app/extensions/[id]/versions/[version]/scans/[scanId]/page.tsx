@@ -6,19 +6,19 @@ import { headers } from "next/headers";
 import { requestScanEvidence } from "@/lib/requestScanEvidence";
 import { notFound, redirect } from "next/navigation";
 import AnalysisReport from "@/app/ExtensionDossier";
-import { getExtensionProduct } from "@/lib/productData";
+import { getExtensionProduct, getPublicVersionSummary } from "@/lib/productData";
 import { cloudflarePrivateAvailable } from "@/lib/cloudflareDeepScan";
 import { runtimeSupabase } from "@/lib/supabaseRuntime";
 import { parseExtensionDossierData } from "@/lib/reportContract";
 
 export const dynamic = "force-dynamic";
 
-// Use the same per-request identity lookup for metadata and the report.
+// Full product lookup runs only after the exact report ACL succeeds.
 const releaseIdentity = cache((id: string) => getExtensionProduct(id, cloudflarePrivateAvailable() ? runtimeSupabase() || undefined : undefined));
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string; version: string; scanId: string }> }): Promise<Metadata> {
   const route = await params;
-  const product = await releaseIdentity(decodeURIComponent(route.id));
+  const product = await getPublicVersionSummary(decodeURIComponent(route.id), decodeURIComponent(route.version));
   if (!product) return { title: "Analysis report unavailable", robots: { index: false } };
   const name = product.extension.display_name || product.extension.id;
   const version = decodeURIComponent(route.version);
@@ -26,6 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
     title: `${name} ${version} analysis report`,
     description: `Security analysis report for ${name} ${version}, including exact-release evidence and observed capabilities.`,
     alternates: { canonical: `/extensions/${product.extension.id}/versions/${version}/scans/${route.scanId}` },
+    robots: { index: false },
   };
 }
 
@@ -49,11 +50,10 @@ export default async function ImmutableScanPage({
     const path = "/extensions/" + encodeURIComponent(id) + "/versions/" + encodeURIComponent(version) + "/scans/" + encodeURIComponent(scanId);
     redirect("/account?next=" + encodeURIComponent(path + (query.size ? "?" + query : "")));
   }
-  const [extensionProduct, versionProduct] = await Promise.all([
-    releaseIdentity(id),
-    read(id, version, scanId),
-  ]);
-  if (!extensionProduct || !versionProduct?.scan) notFound();
+  const versionProduct = await read(id, version, scanId);
+  if (!versionProduct?.scan) notFound();
+  const extensionProduct = await releaseIdentity(id);
+  if (!extensionProduct) notFound();
   let data = null;
   try {
     data = parseExtensionDossierData({
@@ -84,5 +84,5 @@ export default async function ImmutableScanPage({
       </main>
     );
   }
-  return <><ReportNoticeBanner scanId={scanId} initial={((versionProduct.scan as Record<string,unknown>).report_notice||null) as ReportNotice|null}/><AnalysisReport data={data} signedIn /></>;
+  return <><ReportNoticeBanner scanId={scanId} initial={((versionProduct.scan as Record<string,unknown>).report_notice||null) as ReportNotice|null}/><AnalysisReport data={data} signedIn={read.signedIn} /></>;
 }

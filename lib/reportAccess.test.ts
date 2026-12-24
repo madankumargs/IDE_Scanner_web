@@ -1,3 +1,5 @@
+import { GET as jobStatus } from "@/app/api/scans/[id]/route";
+import { GET as jobHistory } from "@/app/api/scans/history/route";
 import { GET as jobReport } from "@/app/api/scans/[id]/report/route";
 import { beforeEach, expect, it, vi } from "vitest";
 import { GET as version } from "@/app/api/extensions/[id]/versions/[version]/route";
@@ -10,9 +12,10 @@ import Page from "@/app/extensions/[id]/versions/[version]/scans/[scanId]/page";
 import { safeNext } from "@/lib/cloudflarePrivate";
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(), load: vi.fn(), catalog: vi.fn(), db: vi.fn(),
+  auth: vi.fn(), load: vi.fn(), catalog: vi.fn(), db: vi.fn(), admin: vi.fn(), list: vi.fn(), summary: vi.fn(),
 }));
-vi.mock("@/lib/agentReports", () => ({ readAgentReport: mocks.load }));
+vi.mock("@/lib/agentReports", () => ({ readAgentReport: mocks.load, listAgentReportJobs: mocks.list, agentReportToJob: (report: unknown) => report }));
+vi.mock("@/lib/admin/access", () => ({ isAdminUser: mocks.admin }));
 vi.mock("@/lib/auth", () => ({ authenticated: mocks.auth }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(url); }, notFound: () => { throw new Error("404"); } }));
@@ -23,7 +26,7 @@ vi.mock("@/lib/cloudflareDeepScan", () => ({
   cloudflarePrivateAvailable: () => false, getCloudflareSourcePreview: mocks.load,
 }));
 vi.mock("@/lib/productData", () => ({
-  getVersionScanProduct: mocks.load, getVersionProduct: mocks.load, getExtensionProduct: mocks.catalog, getPublicVersionSummary: async () => null,
+  getVersionScanProduct: mocks.load, getVersionProduct: mocks.load, getExtensionProduct: mocks.catalog, getPublicVersionSummary: mocks.summary,
 }));
 vi.mock("@/lib/supabaseServer", () => ({ serverDb: mocks.db }));
 
@@ -37,9 +40,12 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.auth.mockRejectedValue(new Error("signed out"));
   mocks.db.mockResolvedValue({ from: mocks.load });
+  mocks.summary.mockResolvedValue(null);
+  mocks.admin.mockReturnValue(false);
+  mocks.list.mockResolvedValue([]);
 });
 
-it.each(Object.entries({ jobReport, version, exact, exportVersion, exportExact, compare, source }))(
+it.each(Object.entries({ jobReport, jobStatus, version, exact, exportVersion, exportExact, compare, source }))(
   "%s denies anonymous access before reading evidence", async (_, get) => {
     const response = await get(request, context);
     expect(mocks.load).not.toHaveBeenCalled();
@@ -61,6 +67,7 @@ it("looks up the signed-in page by exact identity and fails closed for inaccessi
   mocks.load.mockResolvedValue(null);
   await expect(Page(context)).rejects.toThrow("404");
   expect(mocks.load).toHaveBeenCalledExactlyOnceWith("p.ext", "1.0", "scan-7", db, expect.objectContaining({ skipCloudflareCatalog: true }));
+  expect(mocks.catalog).not.toHaveBeenCalled();
 });
 
 it("uses the authenticated client and exact scan, including for missing reports", async () => {
@@ -84,4 +91,33 @@ it("the public version page only calls the summary projection", async () => {
   expect(mocks.catalog).not.toHaveBeenCalled();
   expect(mocks.load).not.toHaveBeenCalled();
   expect(mocks.auth).not.toHaveBeenCalled();
+});
+
+it("signed-in non-owners cannot fetch legacy job reports, status or history", async () => {
+  mocks.auth.mockResolvedValue({ user: { id: "ordinary-user" } });
+  const legacy = { params: Promise.resolve({ id: "agent-123" }) };
+  expect((await jobReport(request, legacy)).status).toBe(404);
+  expect((await jobStatus(request, legacy)).status).toBe(404);
+  expect((await jobHistory(request)).status).toBe(404);
+  expect(mocks.load).not.toHaveBeenCalled();
+  expect(mocks.list).not.toHaveBeenCalled();
+});
+
+it("configured owners can read legacy agent reports with private caching", async () => {
+  mocks.auth.mockResolvedValue({ user: { id: "bootstrap-owner" } });
+  mocks.admin.mockReturnValue(true);
+  mocks.load.mockResolvedValue({ report: { summary: "owner-only" } });
+  const response = await jobReport(request, { params: Promise.resolve({ id: "agent-123" }) });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect(await response.json()).toEqual({ summary: "owner-only" });
+  expect(mocks.admin).toHaveBeenCalledWith("bootstrap-owner");
+});
+
+it("metadata reads only the public projection", async () => {
+  const { generateMetadata } = await import("@/app/extensions/[id]/versions/[version]/scans/[scanId]/page");
+  await generateMetadata(context);
+  expect(mocks.summary).toHaveBeenCalledWith("p.ext", "1.0");
+  expect(mocks.catalog).not.toHaveBeenCalled();
+  expect(mocks.load).not.toHaveBeenCalled();
 });

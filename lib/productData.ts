@@ -37,7 +37,7 @@ export type CatalogExtension = {
 
 export type ScanDecision = "allow" | "review" | "block" | "incomplete";
 export type PublicSecurityFeedItem = { artifact_sha256?: string; scan_id: string; extension_id: string; version: string; display_name: string; severity: string; decision: ScanDecision; public_outcome: string; decision_basis: string; evidence_confidence: string; scanned_at: string; coverage_percent: number; decision_reason: string };
-export type PublicInventoryItem = PublicSecurityFeedItem & { registry?: "vs-marketplace" | "openvsx"; publisher: string; publisher_verified: boolean; description: string; icon_url: string; risk_score: number; malware_score: number; artifact_sha256: string; provenance_tier: string; expected_profile_id: string; capability_assessment: Record<string, unknown>; scanner_build: string; ruleset_version: string; score_schema_version: string };
+export type PublicInventoryItem = PublicSecurityFeedItem & { required_providers_complete?: boolean; registry?: "vs-marketplace" | "openvsx"; publisher: string; publisher_verified: boolean; description: string; icon_url: string; risk_score: number; malware_score: number; artifact_sha256: string; provenance_tier: string; expected_profile_id: string; capability_assessment: Record<string, unknown>; scanner_build: string; ruleset_version: string; score_schema_version: string };
 export type PublicInventory = { availability?: "unavailable"; lastSuccessfulRefresh?: string | null; items: PublicInventoryItem[]; totals: { extensions: number; releases: number; complete: number; allowed: number; expected: number; investigate: number; review: number; blocked: number; lastScannedAt: string | null }; publication?: { accuracy_gate_corpus_id?: unknown; accuracy_gate_corpus_version?: unknown; accuracy_gate_sha256?: unknown } };
 export type PublicAnalysisHistory = { items: PublicInventoryItem[]; total: number; complete: number; pending: number };
 
@@ -123,10 +123,11 @@ async function fetchPublicInventory(limit = 240, offset = 0, retry = false, exte
     };
   }
   const mirror = async () => {
-    if (extensionId) return emptyInventory();
     const inventory = (await getPublicRegistrySnapshot(retry))?.inventory;
     return inventory && hasAccuracyGateAttestation(inventory.publication)
-      ? { ...inventory, items: inventory.items.slice(offset, offset + limit) }
+      ? { ...inventory, items: extensionId
+          ? inventory.items.filter(item => item.extension_id.toLowerCase() === extensionId.toLowerCase())
+          : inventory.items.slice(offset, offset + limit) }
       : emptyInventory();
   };
   const db = publicDb();
@@ -134,7 +135,7 @@ async function fetchPublicInventory(limit = 240, offset = 0, retry = false, exte
   try {
     const classification = await activePublicClassification(db);
     if (!classification || !classification.scanIds || classification.scanIds.length === 0) return mirror();
-    let request = db.from("scans").select("id,extension_id,version,artifact_sha256,severity,decision,decision_reason,public_outcome,decision_basis,evidence_confidence,provenance_tier,expected_profile_id,capability_assessment,score_schema_version,risk_score,malware_score,coverage_percent,scanner_build,ruleset_version,scanned_at").in("scan_purpose", ["public_intelligence", "benchmark"]).eq("score_schema_version", classification.scoreSchemaVersion).eq("analysis_status", "complete").eq("policy_version", classification.policyVersion).eq("ruleset_version", classification.rulesetVersion).eq("scanner_build", classification.scannerBuild).in("decision", ["allow", "review", "block"]).order("scanned_at", { ascending: false }).limit(Math.min(offset + limit, 10000));
+    let request = db.from("scans").select("id,extension_id,version,artifact_sha256,severity,decision,decision_reason,public_outcome,decision_basis,evidence_confidence,provenance_tier,expected_profile_id,capability_assessment,score_schema_version,risk_score,malware_score,coverage_percent,scanner_build,ruleset_version,scanned_at,required_providers_complete:analysis_coverage->required_providers_complete").in("scan_purpose", ["public_intelligence", "benchmark"]).eq("score_schema_version", classification.scoreSchemaVersion).eq("analysis_status", "complete").eq("policy_version", classification.policyVersion).eq("ruleset_version", classification.rulesetVersion).eq("scanner_build", classification.scannerBuild).in("decision", ["allow", "review", "block"]).order("scanned_at", { ascending: false }).limit(Math.min(offset + limit, 10000));
     request = classification.scanIds ? request.in("id", classification.scanIds) : request.is("superseded_at", null);
     if (extensionId) request = request.eq("extension_id", extensionId);
     const { data: scans, error } = await request;
@@ -161,6 +162,7 @@ async function fetchPublicInventory(limit = 240, offset = 0, retry = false, exte
         decision: normalizeDecision(row.decision), public_outcome: String(row.public_outcome || legacyPublicOutcome(row)), decision_basis: String(row.decision_basis || "legacy_scanner_result"),
         evidence_confidence: String(row.evidence_confidence || "none"), provenance_tier: String(row.provenance_tier || "unknown"), expected_profile_id: String(row.expected_profile_id || ""), capability_assessment: assessment,
         scanned_at: String(row.scanned_at), coverage_percent: Number(row.coverage_percent || 0), decision_reason: String(row.decision_reason || "Open the exact artifact evidence."),
+        ...(typeof row.required_providers_complete === "boolean" ? { required_providers_complete: row.required_providers_complete } : {}),
         risk_score: Number(row.risk_score || 0), malware_score: Number(row.malware_score || 0), scanner_build: String(row.scanner_build || "unknown"), ruleset_version: String(row.ruleset_version || "unknown"), score_schema_version: String(row.score_schema_version || "1"),
       };
     });
@@ -361,6 +363,7 @@ export async function getPublicVersionSummary(id: string, requested?: string) {
     decision: item.decision, decision_reason: item.decision_reason,
     public_outcome: item.public_outcome, severity: item.severity,
     coverage_percent: item.coverage_percent, scanned_at: item.scanned_at,
+    ...(typeof item.required_providers_complete === "boolean" ? { analysis_coverage: { required_providers_complete: item.required_providers_complete } } : {}),
     capability_assessment: { matched: item.capability_assessment?.matched },
   } : null;
   if (!releases.length && latest) releases.push({ version: latest, is_latest: true });

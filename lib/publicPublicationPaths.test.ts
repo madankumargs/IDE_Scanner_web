@@ -109,10 +109,11 @@ describe("public publication boundaries", () => {
   it("projects only published summary fields without touching the evidence mirror or owner tables", async () => {
     harness.catalog.mockResolvedValueOnce({ id: "p.ext", latest_version: "1", registry: "vs-marketplace" });
     configureDatabase(attestedRelease, [{ scan_id: "published" }], [
-      { id: "published", extension_id: "p.ext", version: "1", decision: "allow", canonical_report: "secret" },
+      { id: "published", extension_id: "p.ext", version: "1", decision: "allow", canonical_report: "secret", required_providers_complete: true, analysis_coverage: { analyzed_executable_files: ["private-path"] } },
     ]);
     const summary = await getPublicVersionSummary("p.ext", "1");
-    expect(summary?.scan).toMatchObject({ id: "published", decision: "allow" });
+    expect(summary?.scan).toMatchObject({ id: "published", decision: "allow", analysis_coverage: { required_providers_complete: true } });
+    expect(JSON.stringify(summary)).not.toContain("private-path");
     expect(JSON.stringify(summary)).not.toContain("secret");
     expect(harness.product).not.toHaveBeenCalled();
     expect(harness.snapshot).not.toHaveBeenCalled();

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), cloudflare: vi.fn(), owned: vi.fn(), version: vi.fn(), exact: vi.fn(), server: vi.fn(), legacy: {} }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), cloudflare: vi.fn(), owned: vi.fn(), ownedExact: vi.fn(), version: vi.fn(), exact: vi.fn(), server: vi.fn(), legacy: {} }));
 vi.mock("@/lib/auth", () => ({ authenticated: mocks.auth }));
-vi.mock("@/lib/cloudflareDeepScan", () => ({ cloudflarePrivateAvailable: mocks.cloudflare, getCloudflareAuthorizedVersionProduct: mocks.owned }));
+vi.mock("@/lib/cloudflareDeepScan", () => ({ cloudflarePrivateAvailable: mocks.cloudflare, getCloudflareAuthorizedVersionProduct: mocks.owned, getCloudflareAuthorizedScanProduct: mocks.ownedExact }));
 vi.mock("@/lib/cloudflarePrivate", () => ({ parseCookies: (header: string) => ({ gr_trial: header.split("gr_trial=")[1] || "" }) }));
 vi.mock("@/lib/productData", () => ({ getVersionProduct: mocks.version, getVersionScanProduct: mocks.exact }));
 vi.mock("@/lib/supabaseServer", () => ({ serverDb: mocks.server }));
@@ -14,6 +14,7 @@ describe("request-scoped evidence access", () => {
     mocks.cloudflare.mockReturnValue(true);
     mocks.auth.mockRejectedValue(new Error("signed out"));
     mocks.owned.mockResolvedValue(null);
+    mocks.ownedExact.mockResolvedValue(null);
     mocks.version.mockResolvedValue(null);
     mocks.exact.mockResolvedValue(null);
   });
@@ -32,12 +33,38 @@ describe("request-scoped evidence access", () => {
     expect(mocks.owned).not.toHaveBeenCalled();
     expect(mocks.version).not.toHaveBeenCalled();
   });
-  it("denies signed-out requests even with a guest token before any lookup", async () => {
-    const request = new Request("https://example.test", { headers: { cookie: "gr_trial=guest-cookie" } });
-    expect(await requestScanEvidence(request)).toBeNull();
+  it("rejects guests without a token before any lookup", async () => {
+    expect(await requestScanEvidence(new Request("https://example.test"))).toBeNull();
     expect(mocks.owned).not.toHaveBeenCalled();
+    expect(mocks.ownedExact).not.toHaveBeenCalled();
     expect(mocks.version).not.toHaveBeenCalled();
     expect(mocks.exact).not.toHaveBeenCalled();
+  });
+  it("opens only a hash-bound guest-owned exact scan, not an arbitrary scan", async () => {
+    const request = new Request("https://example.test", { headers: { cookie: "gr_trial=guest-cookie" } });
+    const read = await requestScanEvidence(request);
+    expect(read?.signedIn).toBe(false);
+    mocks.ownedExact.mockResolvedValueOnce({ scan: { id: "own" } });
+    expect(await read!("publisher.extension", "1", "own")).toMatchObject({ scan: { id: "own" } });
+    expect(await read!("publisher.extension", "1", "other")).toBeNull();
+    expect(mocks.ownedExact).toHaveBeenCalledWith("publisher.extension", "1", "own", undefined, "guest-cookie");
+    expect(mocks.ownedExact).toHaveBeenCalledWith("publisher.extension", "1", "other", undefined, "guest-cookie");
+    expect(mocks.version).not.toHaveBeenCalled();
+    expect(mocks.exact).not.toHaveBeenCalled();
+    expect(mocks.server).not.toHaveBeenCalled();
+  });
+  it("does not fall back to a public release if the guest has no owned version", async () => {
+    const request = new Request("https://example.test", { headers: { cookie: "gr_trial=unknown-token" } });
+    const read = await requestScanEvidence(request);
+    expect(await read!("publisher.extension", "1")).toBeNull();
+    expect(mocks.owned).toHaveBeenCalledWith("publisher.extension", "1", undefined, "unknown-token");
+    expect(mocks.version).not.toHaveBeenCalled();
+    expect(mocks.exact).not.toHaveBeenCalled();
+  });
+  it("does not treat a Cloudflare guest cookie as authentication on the legacy provider", async () => {
+    mocks.cloudflare.mockReturnValue(false);
+    const request = new Request("https://example.test", { headers: { cookie: "gr_trial=guest-cookie" } });
+    expect(await requestScanEvidence(request)).toBeNull();
   });
   it("retains the caller's RLS client for the Supabase compatibility path", async () => {
     const client = { auth: {} };

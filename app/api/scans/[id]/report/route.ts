@@ -1,4 +1,4 @@
-import { authenticated } from "@/lib/auth";
+import { legacyScanAccess, legacyScanHeaders } from "@/lib/legacyScanAccess";
 import { NextResponse } from "next/server";
 import { readAgentReport } from "@/lib/agentReports";
 import { getJob } from "@/lib/jobs";
@@ -8,10 +8,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
-  const session = await authenticated(request).catch(() => null);
-  if (!session?.user?.id) return NextResponse.json({ error: "Authentication required." }, { status: 401, headers: { "Cache-Control": "private, no-store" } });
+  const denied = await legacyScanAccess(request);
+  if (denied) return denied;
   const response = await report((await context.params).id);
-  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set("Cache-Control", legacyScanHeaders["Cache-Control"]);
   return response;
 }
 
