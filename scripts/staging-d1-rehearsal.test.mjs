@@ -11,6 +11,6 @@ test("staging rehearsal regenerates exact SQL and verifies isolated schema, ACLs
     foreign_key_violations:0,
     metrics:{application_tables:49,registry_tables:7,batch_slots:2,reports:6,dispatchable_jobs:0,subscriber_entitled:2,subscriber_denied:0,guest_entitled:1,guest_wrong_token:0},
     pointer_checks:{verified:4,mismatched_generation_denied:4,corrupt_digest_denied:4},
-    core_preflight:{status:"READY_FOR_OPERATOR_REVIEW",activation_authorized:false,blocker_count:0},
+    core_preflight:{status:"CORE_FIXTURE_ONLY",schema_scope:"core_fixture_only",full_schema_verified:false,activation_authorized:false,blocker_count:0},
   });
 });

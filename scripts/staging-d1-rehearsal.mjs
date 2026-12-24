@@ -158,7 +158,10 @@ function check(){
     const exact=Object.keys(expected).every(k=>expected[k]===result[k])&&fk===0;
     // Actual distinct read-only local archive bodies and current ACL metadata;
     // never create or query a second remote database.
-    previous.exec(account.join("\n"));legacy.exec(account.join("\n"));
+    // The full fixture above still verifies workspace JSON exists. The core
+    // planner readiness example deliberately omits operator-sensitive state.
+    const coreAccount=account.filter(statement=>!statement.startsWith("INSERT INTO app_team_state("));
+    previous.exec(coreAccount.join("\n"));legacy.exec(coreAccount.join("\n"));
     for(const r of reports.filter(r=>r.generation)) {
       const source=r.generation==="previous"?previous:legacy;
       source.exec(reportRows(r,r.json,true).join("\n"));
@@ -175,10 +178,10 @@ function check(){
       if(!verifyArchivedScanBody(current.report_json,current,missing))pointerResults.mismatched_generation_denied++;
       if(!verifyArchivedScanBody(current.report_json,current,body+" "))pointerResults.corrupt_digest_denied++;
     }
-    const plan=planFreshScanGeneration(previous,legacy,empty);
-    const summary={sql_snapshot_bytes_match:true,fixture_expected_match:exact,foreign_key_violations:fk,metrics:result,pointer_checks:pointerResults,core_preflight:{status:plan.status,activation_authorized:plan.activation_authorized,unknown_tables:plan.unknown_table_count,blocker_count:plan.blockers.length},sqlite_bytes:fresh.prepare("PRAGMA page_count").get().page_count*fresh.prepare("PRAGMA page_size").get().page_size};
+    const plan=planFreshScanGeneration(previous,legacy,empty,{schemaMode:"core_fixture"});
+    const summary={sql_snapshot_bytes_match:true,fixture_expected_match:exact,foreign_key_violations:fk,metrics:result,pointer_checks:pointerResults,core_preflight:{status:plan.status,schema_scope:plan.schema_scope,full_schema_verified:plan.full_schema_verified,activation_authorized:plan.activation_authorized,unknown_tables:plan.unknown_table_count,blocker_count:plan.blockers.length},sqlite_bytes:fresh.prepare("PRAGMA page_count").get().page_count*fresh.prepare("PRAGMA page_size").get().page_size};
     console.log(JSON.stringify(summary,null,2));
-    if(!exact||Object.values(pointerResults).some(n=>n!==4)||plan.status!=="READY_FOR_OPERATOR_REVIEW"||plan.activation_authorized)process.exitCode=1;
+    if(!exact||Object.values(pointerResults).some(n=>n!==4)||plan.status!=="CORE_FIXTURE_ONLY"||plan.full_schema_verified||plan.activation_authorized)process.exitCode=1;
   } finally {for(const db of [fresh,previous,legacy,empty])db.close();}
 }
 const mode=process.argv[2];
