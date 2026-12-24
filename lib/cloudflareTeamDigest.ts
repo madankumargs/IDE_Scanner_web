@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { jsonValue, nowIso, saveWorkspaceState, type PrivateDatabase } from "@/lib/cloudflarePrivate";
-import { isCloudflareTargetEnvelope, sealCloudflareTarget } from "./notificationTargetEnvelope";
+import { InvalidNotificationTargetError, isCloudflareTargetEnvelope, requireNotificationKey, sealCloudflareTarget } from "./notificationTargetEnvelope";
 import type { CloudflareWorkspaceState } from "@/lib/cloudflareWorkspace";
 
 type Row = Record<string, unknown>;
 
 /** Queue one opt-in, deduplicated weekly summary for Cloudflare-backed teams. */
 export async function queueCloudflareTeamDigests(db: PrivateDatabase, now = nowIso(), encryptionKey = "") {
+  requireNotificationKey(encryptionKey);
   const teams = await db.prepare("SELECT team_id,state_json FROM app_team_state").all<{ team_id: string; state_json: string }>();
   let queued = 0;
+  let deferredInvalidTargets = 0;
   for (const team of teams.results) {
     const state = stateFrom(team.state_json);
     if (state.preferences.weekly_digest !== true) continue;
@@ -36,24 +38,35 @@ export async function queueCloudflareTeamDigests(db: PrivateDatabase, now = nowI
       decisions_recorded: decisions.length,
       highlights,
     };
-    // Validate/encrypt every candidate before inserting any queue rows for this digest.
-    const sealedChannels = channels.map(channel => ({ channel, target: sealCloudflareTarget(String(channel.target || ""), encryptionKey) }));
     let queuedForTeam = 0;
-    for (const { channel, target } of sealedChannels) {
+    let deferredForTeam = false;
+    for (const channel of channels) {
       const deliveryKey = `${dedupeKey}:${String(channel.id || channel.kind)}`;
       const existingDelivery = await db.prepare("SELECT id FROM app_notification_deliveries WHERE team_id=? AND (delivery_key=? OR payload_json LIKE ?) LIMIT 1")
         .bind(team.team_id, deliveryKey, `%${deliveryKey}%`).first<Row>();
       if (existingDelivery) continue;
+      let target: string;
+      try {
+        target = sealCloudflareTarget(String(channel.target || ""), encryptionKey);
+      } catch (error) {
+        if (!(error instanceof InvalidNotificationTargetError)) throw error;
+        // Leave this period incomplete so a repaired channel can be retried;
+        // successful channel rows are already protected by the dedupe key.
+        deferredInvalidTargets += 1;
+        deferredForTeam = true;
+        continue;
+      }
       await db.prepare("INSERT OR IGNORE INTO app_notification_deliveries(id,team_id,kind,target,payload_json,status,attempts,next_attempt_at,created_at,delivery_key) VALUES(?,?,?,?,?,?,?,?,?,?)")
         .bind(randomUUID(), team.team_id, String(channel.kind), target, JSON.stringify({ ...(channel.kind === "slack_webhook" ? slackPayload(summary) : summary), provider: String(channel.kind), delivery_key: deliveryKey }), "pending", 0, now, now, deliveryKey).run();
       queuedForTeam += 1;
     }
+    queued += queuedForTeam;
+    if (deferredForTeam) continue;
     state.digest_deliveries.unshift({ id: randomUUID(), period_start: periodStart, period_end: periodEnd, status: "pending", channel_count: channels.length, created_at: now });
     state.digest_deliveries = state.digest_deliveries.slice(0, 25);
     await saveWorkspaceState(team.team_id, state as unknown as Record<string, unknown>, team.state_json);
-    queued += queuedForTeam;
   }
-  return { teams_checked: teams.results.length, queued };
+  return { teams_checked: teams.results.length, queued, deferred_invalid_targets: deferredInvalidTargets };
 }
 
 function stateFrom(value: string): CloudflareWorkspaceState {
