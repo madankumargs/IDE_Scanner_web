@@ -1,4 +1,6 @@
 import { readStoredReportJson } from "./cloudflareReportJson";
+import { reportObjectBucket, writableReportObjectBucket } from "./cloudflareReportObjectBucket";
+import { parseReportObjectMarker, readReportObject, stageReportObject } from "../scripts/cloudflare-report-object-storage.mjs";
 import "server-only";
 import { cache } from "react";
 import { registryAssets, registryProductAsset } from "./registryAssets";
@@ -362,17 +364,29 @@ export async function saveCloudflareScanResult(jobId: string, bundle: Bundle): P
   const now = nowIso();
   const compacted = compactCloudflareBundle(bundle, scanPurpose);
   const reportJson = JSON.stringify(compacted.bundle);
-  const reportChunks = splitReportText(reportJson);
-  const storedReportJson = reportChunks.length > 1
+  // The bucket write/read-back precedes the atomic report/job completion in
+  // D1. Disabling the opt-in only disables new object writes, not reads.
+  const objectBucket = writableReportObjectBucket();
+  const reportChunks = objectBucket ? [] : splitReportText(reportJson);
+  const storedReportJson = objectBucket
+    ? JSON.stringify(await stageReportObject(objectBucket, reportJson))
+    : reportChunks.length > 1
     ? JSON.stringify({ chunked: true, chunk_count: reportChunks.length, sha256: createHash("sha256").update(reportJson).digest("hex") })
     : reportJson;
+  const storedPreviews: StoredPreview[] = [];
+  for (const preview of compacted.previews) {
+    storedPreviews.push(objectBucket ? {
+      ...preview,
+      content: JSON.stringify(await stageReportObject(objectBucket, JSON.stringify(preview.content))),
+    } : preview);
+  }
   try {
     await db.batch([
       db.prepare("INSERT INTO app_scan_reports(scan_id,job_id,extension_id,version,artifact_sha256,report_json,created_at) VALUES(?,?,?,?,?,?,?)").bind(scanId, jobId, extensionId, version, artifactSha, storedReportJson, now),
       ...(reportChunks.length > 1
         ? reportChunks.map((content, chunkIndex) => db.prepare("INSERT INTO app_scan_report_chunks(scan_id,chunk_index,content) VALUES(?,?,?)").bind(scanId, chunkIndex, content))
         : []),
-      ...compacted.previews.map((preview) => db.prepare("INSERT OR REPLACE INTO app_scan_report_previews(scan_id,path,content,content_sha256,truncated,created_at) VALUES(?,?,?,?,?,?)").bind(scanId, preview.path, preview.content, preview.content_sha256, preview.truncated ? 1 : 0, now)),
+      ...storedPreviews.map((preview) => db.prepare("INSERT OR REPLACE INTO app_scan_report_previews(scan_id,path,content,content_sha256,truncated,created_at) VALUES(?,?,?,?,?,?)").bind(scanId, preview.path, preview.content, preview.content_sha256, preview.truncated ? 1 : 0, now)),
       db.prepare("UPDATE app_scan_jobs SET status='complete',lifecycle_stage='completed',result_received_at=?,completed_at=?,updated_at=?,last_event_at=? WHERE id=?").bind(now, now, now, now, jobId),
       db.prepare("INSERT INTO app_scan_job_events(job_id,stage,event_type,detail_json,created_at) VALUES(?,?,?,?,?)").bind(jobId, "completed", "result_published", JSON.stringify({ scan_id: scanId }), now),
     ]);
@@ -666,7 +680,24 @@ export async function getCloudflareSourcePreview(extensionId: string, version: s
     ORDER BY report.created_at DESC
     LIMIT 1
   `).bind(extensionId, version, scanId || "", scanId || "", path).first<Row>();
-  if (stored?.content != null) return stored;
+  if (stored?.content != null) {
+    const content = String(stored.content);
+    const expectedSha = String(stored.content_sha256 || "");
+    // A legacy preview may itself contain JSON that looks like a pointer.
+    // Prefer its existing exact digest; only decode a pointer when the stored
+    // text is not already the raw evidence selected by its metadata.
+    if (createHash("sha256").update(content).digest("hex") === expectedSha) return stored;
+    const marker = parseReportObjectMarker(content);
+    if (!marker) return null;
+    const bucket = reportObjectBucket();
+    if (!bucket) return null;
+    const decoded = await readReportObject(bucket, marker);
+    if (decoded === null) return null;
+    let preview: unknown;
+    try { preview = JSON.parse(decoded); } catch { return null; }
+    if (typeof preview !== "string" || createHash("sha256").update(preview).digest("hex") !== expectedSha) return null;
+    return { ...stored, content: preview };
+  }
   const reports = await privateDb().prepare(`
     SELECT report.scan_id, report.report_json
     FROM app_scan_reports report
@@ -880,7 +911,7 @@ function splitReportText(reportJson: string): string[] {
 }
 
 export async function loadCloudflareReportJson(scanId: string, storedReportJson: string, db = privateDb()): Promise<string | null> {
-  return readStoredReportJson(scanId, storedReportJson, db);
+  return readStoredReportJson(scanId, storedReportJson, db, reportObjectBucket());
 }
 
 function jsonObject(value: unknown): Row { return value && typeof value === "object" && !Array.isArray(value) ? value as Row : {}; }
