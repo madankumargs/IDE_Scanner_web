@@ -1,4 +1,4 @@
-import { compactPublicCoverage } from "./publicReportEvidence.mjs";
+import { compactArtifactIdentity, compactPublicCoverage } from "./publicReportEvidence.mjs";
 import { recordedScores } from "./reportScores";
 import { readStoredReportJson } from "./cloudflareReportJson";
 import "server-only";
@@ -453,7 +453,7 @@ async function readCloudflareScanProduct(db: PrivateDatabase, extensionId: strin
     extension_id: extensionId,
     version,
     artifact_sha256: String(reportRow.artifact_sha256 || identity.sha256 || ""),
-    artifact_identity: { registry: identity.registry, target_platform: identity.target_platform },
+    artifact_identity: compactArtifactIdentity(identity),
     profile: String(metadata.profile || "deep"),
     schema_version: String(metadata.schema_version || "unknown"),
     scanner_version: String(metadata.scanner_version || "unknown"),
