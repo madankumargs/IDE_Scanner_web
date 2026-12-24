@@ -18,7 +18,7 @@ describe("team watchlist removal", () => {
     mocks.authenticated.mockResolvedValue({ user: { id: "analyst" } });
     mocks.role.mockResolvedValue("analyst");
     mocks.entitlement.mockResolvedValue({ allowed: true });
-    mocks.visible.mockResolvedValue({ scan: { id: "11111111-1111-4111-8111-111111111111", version: "1.2.3", artifact_sha256: "a".repeat(64), analysis_status: "complete", coverage_percent: 100 } });
+    mocks.visible.mockResolvedValue({ scan: { id: "11111111-1111-4111-8111-111111111111", version: "1.2.3", artifact_sha256: "a".repeat(64), analysis_status: "complete", coverage_percent: 100, artifact_identity: { registry: "vs-marketplace" } } });
     mocks.identity.mockResolvedValue({ scan_id: "11111111-1111-4111-8111-111111111111", extension_id: "GitHub.copilot", version: "1.2.3" });
     mocks.workspace.mockResolvedValue({ watchlist: [] });
     mocks.product.mockResolvedValue({ extension: { id: "GitHub.copilot", display_name: "Copilot", registry: "vs-marketplace" }, versions: [{ version: "9.0.0", is_latest: true }] });
@@ -174,11 +174,28 @@ describe("team watchlist removal", () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it("does not treat a legacy source-unknown baseline as belonging to a colliding selected provider", async () => {
+  it.each([undefined, "vs-marketplace", "openvsx"])("rejects source-unknown report baselines even with a matching catalog row or requested registry (%s)", async (registry) => {
     mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
-    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", registry: "openvsx", baseline_scan_id: "11111111-1111-4111-8111-111111111111" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    mocks.visible.mockResolvedValue({ scan: { id: "11111111-1111-4111-8111-111111111111", version: "1.2.3", artifact_sha256: "a".repeat(64), analysis_status: "complete", coverage_percent: 100 } });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", registry, baseline_scan_id: "11111111-1111-4111-8111-111111111111" }) }), { params: Promise.resolve({ id: "team-1" }) });
     expect(response.status).toBe(409);
     expect(mocks.save).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining("without this baseline") });
+  });
+
+  it("rejects local or non-registry artifacts despite a claimed registry field", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    mocks.visible.mockResolvedValue({ scan: { id: "11111111-1111-4111-8111-111111111111", version: "1.2.3", artifact_sha256: "a".repeat(64), analysis_status: "complete", coverage_percent: 100, artifact_identity: { registry: "vs-marketplace", original_registry_artifact: false } } });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", baseline_scan_id: "11111111-1111-4111-8111-111111111111" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(409);
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("allows monitoring without an unverified report baseline while keeping it explicitly pending", async () => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "analyst" }, provider: "cloudflare" });
+    const response = await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ extension_id: "GitHub.copilot", registry: "vs-marketplace" }) }), { params: Promise.resolve({ id: "team-1" }) });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ registry: "vs-marketplace", baseline_scan_id: null, baseline_version: null, monitoring_state: "baseline_pending" });
   });
 
   it("verifies an explicitly chosen source without falling back to the colliding provider", async () => {

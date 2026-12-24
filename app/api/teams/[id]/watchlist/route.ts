@@ -76,7 +76,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (requestedRegistry && baselineRegistry && requestedRegistry !== baselineRegistry) {
         return NextResponse.json({ error: "The selected baseline report is from a different registry." }, { status: 409 });
       }
-      if (baseline && !baselineRegistry && (!catalogRegistry || (requestedRegistry && requestedRegistry !== catalogRegistry))) {
+      // A catalog row describes its own provider, not the source of an
+      // arbitrary historical report with a colliding extension ID.
+      if (baseline && !baselineRegistry) {
         return NextResponse.json({ error: "This baseline does not identify the chosen registry. Add the watch without this baseline to monitor that source." }, { status: 409 });
       }
       let registry = requestedRegistry || baselineRegistry || catalogRegistry;
