@@ -3,6 +3,8 @@ import { recordedScores } from "./reportScores";
 import { readStoredReportJson } from "./cloudflareReportJson";
 import { reportObjectBucket, writableReportObjectBucket } from "./cloudflareReportObjectBucket";
 import { parseReportObjectMarker, readReportObject, stageReportObject } from "../scripts/cloudflare-report-object-storage.mjs";
+import { compactCloudflareBundle } from "../scripts/report-compaction-v1.mjs";
+import { PreparedReportStorageUnavailable, stagePreparedReportObjects } from "../scripts/cloudflare-prepared-report-storage.mjs";
 import "server-only";
 import { cache } from "react";
 import { registryAssets, registryProductAsset } from "./registryAssets";
@@ -23,9 +25,6 @@ import { GUEST_TRIAL_LIMIT, GUEST_TRIAL_WINDOW_DAYS, guestTrialLimit } from "@/l
 type Row = Record<string, unknown>;
 type Bundle = { metadata?: Row; extensions?: Row | Row[] };
 const GUEST_TRIAL_COOKIE = "gr_trial";
-const MAX_STORED_PREVIEWS = 4;
-const MAX_STORED_PREVIEW_CHARS = 8_192;
-const MAX_STORED_FILE_ROWS = 2_000;
 const MAX_INLINE_REPORT_CHARS = 80_000;
 const REPORT_CHUNK_CHARS = 100_000;
 export type CloudflareCanonicalJobInput = {
@@ -330,7 +329,7 @@ export async function claimCloudflareJob(input: { runnerId: string; jobId: strin
   return job;
 }
 
-export async function saveCloudflareScanResult(jobId: string, bundle: Bundle): Promise<string> {
+export async function saveCloudflareScanResult(jobId: string, bundle: Bundle, preparedPayload?: unknown): Promise<string> {
   const db = privateDb();
   const state = await db
     .prepare(`SELECT j.*,r.scan_id AS existing_scan_id
@@ -364,23 +363,36 @@ export async function saveCloudflareScanResult(jobId: string, bundle: Bundle): P
   if (String(job.extension_id).toLowerCase() !== extensionId.toLowerCase() || String(job.version) !== version) throw new Error("Scanner result does not match the claimed artifact.");
   const scanId = randomUUID();
   const now = nowIso();
-  const compacted = compactCloudflareBundle(bundle, scanPurpose);
+  const compacted: { bundle: Bundle; previews: StoredPreview[] } = compactCloudflareBundle(bundle, scanPurpose);
   const reportJson = JSON.stringify(compacted.bundle);
   // The bucket write/read-back precedes the atomic report/job completion in
   // D1. Disabling the opt-in only disables new object writes, not reads.
-  const objectBucket = writableReportObjectBucket();
+  const preparedMode = runtimeEnv("ABSCISSA_PREPARED_REPORT_OBJECT_WRITES") === "1";
+  let objectBucket: ReturnType<typeof writableReportObjectBucket>;
+  try { objectBucket = writableReportObjectBucket(); } catch (error) {
+    if (preparedMode) throw new PreparedReportStorageUnavailable("Prepared object writer binding is unavailable.");
+    throw error;
+  }
+  // This independent opt-in must never silently recompress reports inside a
+  // Worker or downgrade storage when a scanner build/binding is incompatible.
+  if (preparedMode && (!objectBucket || preparedPayload === undefined)) {
+    throw new PreparedReportStorageUnavailable("Prepared report object callback contract is not available.");
+  }
+  const prepared = preparedMode && objectBucket
+    ? await stagePreparedReportObjects(objectBucket, preparedPayload, reportJson, compacted.previews)
+    : null;
   const reportChunks = objectBucket ? [] : splitReportText(reportJson);
-  const storedReportJson = objectBucket
-    ? JSON.stringify(await stageReportObject(objectBucket, reportJson))
+  const storedReportJson = prepared ? JSON.stringify(prepared.report)
+    : objectBucket
+      ? JSON.stringify(await stageReportObject(objectBucket, reportJson))
     : reportChunks.length > 1
     ? JSON.stringify({ chunked: true, chunk_count: reportChunks.length, sha256: createHash("sha256").update(reportJson).digest("hex") })
     : reportJson;
   const storedPreviews: StoredPreview[] = [];
-  for (const preview of compacted.previews) {
-    storedPreviews.push(objectBucket ? {
-      ...preview,
-      content: JSON.stringify(await stageReportObject(objectBucket, JSON.stringify(preview.content))),
-    } : preview);
+  for (const [index, preview] of compacted.previews.entries()) {
+    storedPreviews.push(prepared ? { ...preview, content: JSON.stringify(prepared.previews[index]) }
+      : objectBucket ? { ...preview, content: JSON.stringify(await stageReportObject(objectBucket, JSON.stringify(preview.content))) }
+        : preview);
   }
   try {
     await db.batch([
@@ -883,67 +895,6 @@ function singleExtension(value: Bundle["extensions"]): Row | null {
 }
 
 type StoredPreview = { path: string; content: string; content_sha256: string; truncated: boolean };
-
-function compactCloudflareBundle(bundle: Bundle, scanPurpose = ""): { bundle: Bundle; previews: StoredPreview[] } {
-  const previews: StoredPreview[] = [];
-  const publicStorage = ["public_intelligence", "benchmark"].includes(scanPurpose);
-  const compactDetail = (detail: Row): Row => {
-    const inventory = jsonObject(detail.artifact_inventory);
-    const rawFiles = array(inventory.files);
-    const allHashes = array(inventory._all_file_hashes);
-    for (const raw of array(inventory.source_previews)) {
-      if (previews.length >= MAX_STORED_PREVIEWS) break;
-      const candidate = jsonObject(raw);
-      const path = String(candidate.path || "");
-      const content = String(candidate.content || "");
-      if (!path || !content || path.includes("\\") || path.split("/").some((part) => !part || part === "." || part === "..")) continue;
-      const clipped = content.slice(0, MAX_STORED_PREVIEW_CHARS);
-      previews.push({
-        path,
-        content: clipped,
-        content_sha256: createHash("sha256").update(clipped).digest("hex"),
-        truncated: Boolean(candidate.truncated) || clipped.length < content.length,
-      });
-    }
-    const compactInventory = { ...inventory };
-    delete compactInventory.source_previews;
-    delete compactInventory._all_file_hashes;
-    if (rawFiles.length > MAX_STORED_FILE_ROWS) {
-      compactInventory.files = rawFiles.slice(0, MAX_STORED_FILE_ROWS);
-      compactInventory.files_truncated = true;
-    }
-    compactInventory.file_count = Math.max(rawFiles.length, allHashes.length);
-    const compacted: Row = { ...detail, artifact_inventory: compactInventory };
-    if (publicStorage) {
-      // Public reports need the bounded finding graph, summaries and source
-      // references. Raw evidence duplicates source snippets in every report
-      // and is not part of the publication contract; accepting it here would
-      // let a stale worker exhaust D1 even after the worker-side guard.
-      compacted.findings = array(detail.findings).map((item) => {
-        const finding = jsonObject(item);
-        const withoutRawEvidence = { ...finding };
-        delete withoutRawEvidence.evidence;
-        return withoutRawEvidence;
-      });
-      const evidence = jsonObject(detail.evidence);
-      compacted.evidence = Object.fromEntries(
-        Object.entries(evidence).map(([key, value]) => {
-          const record = jsonObject(value);
-          const withoutRaw = { ...record };
-          delete withoutRaw.raw;
-          return [key, withoutRaw];
-        }),
-      );
-    }
-    return compacted;
-  };
-  const extensions = Array.isArray(bundle.extensions)
-    ? bundle.extensions.map((detail) => compactDetail(jsonObject(detail)))
-    : bundle.extensions && typeof bundle.extensions === "object"
-      ? Object.fromEntries(Object.entries(bundle.extensions).map(([key, detail]) => [key, compactDetail(jsonObject(detail))]))
-      : bundle.extensions;
-  return { bundle: { ...bundle, extensions }, previews };
-}
 
 function splitReportText(reportJson: string): string[] {
   if (reportJson.length <= MAX_INLINE_REPORT_CHARS) return [reportJson];
