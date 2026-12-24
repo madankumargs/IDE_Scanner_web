@@ -2,13 +2,17 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 
 export const CLOUDFLARE_TARGET_PREFIX = "gr-target:";
 
+export class InvalidNotificationTargetError extends Error {}
+export class NotificationKeyUnavailableError extends Error {}
+export class NotificationTargetAuthenticationError extends Error {}
+
 export function requireNotificationKey(value: string): Buffer {
-  if (!value) throw new Error("Outbound notification encryption is not configured.");
+  if (!value.trim()) throw new NotificationKeyUnavailableError("Outbound notification encryption is not configured.");
   return createHash("sha256").update(value, "utf8").digest();
 }
 
 function invalidTarget(): Error {
-  return new Error("Notification target is invalid.");
+  return new InvalidNotificationTargetError("Notification target is invalid.");
 }
 
 function decode(value: string, expectedLength?: number): Buffer {
@@ -36,13 +40,15 @@ export function encryptNotificationTarget(value: string, secret: string): string
 
 export function decryptNotificationTarget(value: string, secret: string): string {
   const key = requireNotificationKey(secret);
+  const { iv, tag, ciphertext } = parseEnvelope(value);
   try {
-    const { iv, tag, ciphertext } = parseEnvelope(value);
     const decipher = createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
   } catch {
-    throw invalidTarget();
+    // A valid envelope with a bad tag can mean a wrong runtime key or
+    // damaged ciphertext. Neither can safely be treated as a delivery attempt.
+    throw new NotificationTargetAuthenticationError("Notification target could not be authenticated.");
   }
 }
 
