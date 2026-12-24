@@ -1,0 +1,22 @@
+# Fresh scan metadata generation rehearsal (not a deployment)
+
+This directory contains index preparation only. It is intentionally outside the live automatic D1 migration path.
+
+The current two historical scan databases must remain intact. A fresh writer generation should contain complete ordinary application schema, not a schema recreated through `CREATE TABLE AS SELECT` (which strips primary keys/foreign keys). The new scan writer cannot be enabled until its actual storage and account-state/ACL migrations are rehearsed.
+
+## Isolated fixtures
+
+- `node scripts/benchmark-fresh-scan-metadata.mjs 10000` measures SQLite pages using the core scan schema, 10,000 complete jobs and reports, 40,000 preview pointers, 40,000 job events, one 10,000-member active release manifest, and zero report body chunk rows. Actual remote D1 storage and real account/history growth are not represented.
+- `npm test -- lib/cloudflareFreshArchiveRehearsal.test.ts` uses two separate read-only synthetic archives and a fresh database created with ordinary migrations. It copies current account/session/team metadata, exact report/job subscriber metadata and current active release membership; verifies old private users by provider+subject (not email), guest hashes, exact source generation, report digest, and preview digest. The test-only adapter invokes the actual application report reader after its ACL check. No actual archive binding or migration is enabled.
+
+## Rollout order and gates
+
+1. Record current exact deployed build, both historical database identities, active release pointer and public snapshot version. Freeze scans/writers for the cutover window only when a verified replacement is ready. Do not make the historical databases writable or delete their rows.
+2. Apply ordinary schema migrations to a new isolated staging metadata generation. Inventory every application metadata table, including auth/session/member/team/workspace, API keys, billing, access/guest trial restrictions, existing report/job/notification references, publication manifest, queue state and events. Verify what needs copying, what remains read-only historical, and what can be regenerated. Preserve stable identifiers, token hashes, FKs, unique constraints and current account ownership; never guess ownership from email. The fixture models the minimal core subset, not all production tables.
+3. Build verified report pointers to one explicitly selected source generation (`previous` or `legacy`) with exact scan ID, extension ID, version, artifact SHA-256 and the SHA-256 of the rehydrated report JSON. Copy only metadata and current active publication membership into the fresh database. Refuse ambiguous report/job ID collisions rather than silently changing external links. Do not make archived reports public merely because they were public in a prior release.
+4. Verify current data parity: schema constraints, table/row counts, exact metadata identity, source pointers, current release manifest digest, anonymous public reads, entitled subscribers/team roles, guest-token hashes, wrong-user denial, corrupt/missing archive failure, preview/exports and rollback. Archive errors must not be treated as misses or broaden lookup to a second source. Preserve existing history and fresh writer job callbacks.
+5. Wire source-generation resolution to exact application readers, source previews, export/CLI/active publication validation and mirror tooling only when the shared ACL contract is present. New objects use private content-addressed storage; historical pointers remain read-only. Do not expose raw bucket keys or trusted backend URLs to users.
+6. Measure real Worker request CPU, storage size, daily row read/write quotas, digest verification duration and scan-runner upload timing on bounded staging samples. If in-Worker compression exceeds the free CPU budget, move compression/staging to scanner compute, with a strictly scoped object credential and callback validation of exact bytes; never skip integrity verification. Any account/billing setup requires separate authorization.
+7. Verify rollback with the old active release pointer and read bindings intact. Only then switch production writer metadata binding and enable object writes. A rollback can stop new object writes but must keep reads for already committed pointers until their replacement is explicitly verified.
+
+No step in this file provisions storage, runs a remote migration, changes bindings, deletes historical data, or activates new writes.
