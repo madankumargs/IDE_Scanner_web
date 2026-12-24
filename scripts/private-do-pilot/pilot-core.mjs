@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { durableReportShardName, createDurableReportShard } from "../durable-report-object-storage.mjs";
+import { parseReportObjectMarker, decodeReportObject, MAX_COMPRESSED_BYTES } from "../cloudflare-report-object-storage.mjs";
 
 export const CONTROL = "pilot-control-v1";
 export const SLOTS = 500;
@@ -17,7 +18,7 @@ export function validateManifest(manifest) {
   const keys=new Set();
   for (const [i,e] of manifest.entries.entries()) {
     check(e.slot===i && e.reportIndex===Math.floor(i/5) && e.kind===(i%5===0?"report":"preview"),"invalid slot order");
-    check(SHA.test(e.sha256)&&SHA.test(e.compressedSha)&&e.key==="reports/v1/"+e.sha256+".json.gz","invalid exact key");
+    check(parseReportObjectMarker(e)&&typeof e.compressedSha==="string"&&SHA.test(e.compressedSha),"invalid report marker or compressed digest");
     check(validInt(e.bytes,1,16*1024*1024)&&validInt(e.compressedBytes,1,16*1024*1024),"invalid bytes");
     check(!keys.has(e.key),"duplicate fixture object"); keys.add(e.key);
     check(e.shard===durableReportShardName(e.key),"invalid shard");
@@ -34,6 +35,39 @@ export function validateManifest(manifest) {
   }
   check(sum<=PHYSICAL_LIMIT,"pilot physical ceiling exceeded");
   return manifest;
+}
+export function verifyPilotEvidence(entry,body) {
+  const parsed=parseReportObjectMarker(entry);
+  check(parsed&&body instanceof Uint8Array&&body.byteLength===entry.compressedBytes&&sha(body)===entry.compressedSha,"invalid exact fixture marker or compressed body");
+  const decoded=decodeReportObject(parsed,body);
+  check(decoded!==null,"invalid exact raw fixture evidence");
+  return decoded;
+}
+
+/** Never buffer a caller-controlled body beyond its exact admitted fixture size. */
+export async function readBoundedPilotBody(request,expected) {
+  check(validInt(expected,1,MAX_COMPRESSED_BYTES),"invalid admitted fixture size");
+  if(request.headers.get("content-length")!==String(expected)||!request.body){
+    if(request.body)try{await request.body.cancel();}catch{/* invalid input */}
+    throw Error("invalid fixture size");
+  }
+  const reader=request.body.getReader(),body=new Uint8Array(expected);
+  let offset=0;
+  try {
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      check(value instanceof Uint8Array&&value.byteLength>0&&value.byteLength<=expected-offset,"fixture body exceeded admitted size or invalid chunk");
+      body.set(value,offset);offset+=value.byteLength;
+    }
+    check(offset===expected,"fixture body shorter than admitted size");
+    return body.buffer;
+  }catch(error){
+    // Cancel upstream on overflow, short body, or invalid stream; no
+    // invocation of a controller has been made at this stage.
+    try{await reader.cancel();}catch{/* preserve original failure */}
+    throw error;
+  }finally{reader.releaseLock();}
 }
 export function createPilotShard(storage,name,manifest) {
   const limit=manifest.shards[name]; check(limit,"unrecognized archive shard");
@@ -86,8 +120,9 @@ export function createPilotController(storage,namespace,manifest) {
         check(s.next_op===expected,"duplicate or out-of-order pilot operation");
         check(s.next_op<(s.phase===1?FIRST_PHASE_OPS:MAX_OPS),"phase closed");
       });
-      // Reservation is durable before calling shard; a failure permanently
-      // stops this run (no automatic retry, reset or skipping).
+      // Reservation is durable before calling shard. A failure before
+      // completion leaves the reservation; an acknowledgement lost after
+      // commit may already have advanced state. Operator stops in both cases.
       await storage.sync();
       const stub=namespace.getByName(e.shard);
       const result=op==="put"?await stub.putExact(slot,body):await stub.getExact(slot);
@@ -103,14 +138,21 @@ export function createPilotController(storage,namespace,manifest) {
         check(s.next_op===(s.phase===1?FIRST_PHASE_OPS:MAX_OPS)&&s.stats_done===s.phase-1,"stats unavailable or already measured");
       });
       await storage.sync();
-      const shards={}; let physical=sql.databaseSize;
+      const shards={}, slots=s.next_op/2; let physical=sql.databaseSize;
+      // Aggregate equality alone could hide a wrong shard placement.
+      // Recompute exact admitted slot membership from the immutable manifest.
+      const expectedByShard=Object.fromEntries(Object.keys(manifest.shards).map(name=>[name,{payloadBytes:0,objectCount:0}]));
+      for(const entry of manifest.entries.slice(0,slots)){
+        expectedByShard[entry.shard].payloadBytes+=entry.compressedBytes;
+        expectedByShard[entry.shard].objectCount++;
+      }
       for(const name of Object.keys(manifest.shards)) {
-        const result=await namespace.getByName(name).capacity();
-        check(result.physicalBytes<=manifest.shards[name].physicalBytes,"shard exceeded limit");
+        const result=await namespace.getByName(name).capacity(),expected=expectedByShard[name];
+        check(validInt(result.physicalBytes,0,manifest.shards[name].physicalBytes),"shard exceeded limit");
+        check(result.payloadBytes===expected.payloadBytes&&result.objectCount===expected.objectCount,"pilot exact shard membership mismatch");
         shards[name]=result;physical+=result.physicalBytes;
       }
       check(physical<=PHYSICAL_LIMIT,"pilot physical cap exceeded");
-      const slots=s.next_op/2;
       const expected=manifest.entries.slice(0,slots).reduce((n,e)=>n+e.compressedBytes,0);
       const payload=Object.values(shards).reduce((n,x)=>n+x.payloadBytes,0);
       const count=Object.values(shards).reduce((n,x)=>n+x.objectCount,0);

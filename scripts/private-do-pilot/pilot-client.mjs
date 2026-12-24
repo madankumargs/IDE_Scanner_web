@@ -3,8 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname,join } from "node:path";
 import { fileURLToPath } from "node:url";
 import manifest from "./pilot-manifest.mjs";
-import { decodeReportObject } from "../cloudflare-report-object-storage.mjs";
-import { validateManifest } from "./pilot-core.mjs";
+import { validateManifest, verifyPilotEvidence } from "./pilot-core.mjs";
 
 validateManifest(manifest);
 const dir=dirname(fileURLToPath(import.meta.url));
@@ -25,13 +24,13 @@ if(phase==="90"){
 }
 for(let slot=first;slot<last;slot++){
   const entry=manifest.entries[slot],body=await readFile(join(dir,"prepared-fixture",slot+".gz"));
-  if(sha(body)!==entry.compressedSha||body.length!==entry.compressedBytes)throw Error("local fixture altered");
+  const expectedRaw=verifyPilotEvidence(entry,body);
   const accepted=await call("/put/"+slot,{method:"POST",body,headers:{"content-type":"application/octet-stream"}});
   const receipt=await accepted.json();
   if(receipt.slot!==slot||receipt.created!==true)throw Error("receipt mismatch");
   const verified=Buffer.from(await(await call("/get/"+slot)).arrayBuffer());
   if(sha(verified)!==entry.compressedSha||!verified.equals(body))throw Error("remote exact byte mismatch");
-  decodeReportObject(entry,verified);
+  if(verifyPilotEvidence(entry,verified)!==expectedRaw)throw Error("remote raw evidence mismatch");
   if(slot%5===4)console.log(JSON.stringify({report:entry.reportIndex,verified:true}));
 }
 const stats=await (await call("/stats",{method:"POST"})).json();
