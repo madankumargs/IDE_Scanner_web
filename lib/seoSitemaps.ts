@@ -18,8 +18,8 @@ export async function readSeoIndex(): Promise<SeoIndex> {
     // One read, with header and SEO manifest from the *same* active generation.
     const { results } = await db.prepare(`
       SELECT s.publication_id AS active_generation,
-        a.chunk_index AS attestation_index,a.payload AS attestation_payload,
-        m.chunk_index AS seo_index,m.payload AS seo_payload
+        a.chunk_index AS attestation_index,CASE WHEN length(CAST(a.payload AS BLOB))<=8192 THEN a.payload END AS attestation_payload,
+        m.chunk_index AS seo_index,CASE WHEN length(CAST(m.payload AS BLOB))<=80000 THEN m.payload END AS seo_payload
       FROM registry_publication_state s
       LEFT JOIN registry_section_chunks_v2 a ON a.publication_id=s.publication_id AND a.section='publication'
       LEFT JOIN registry_section_chunks_v2 m ON m.publication_id=s.publication_id AND m.section='seo-index'
@@ -54,7 +54,7 @@ async function pageRows(index: Extract<SeoIndex, { kind: "ready" }>, page: numbe
   // Bind the exact index generation while requiring it to stay active. Old
   // crawler links cannot substitute a different generation's page.
   const { results } = await db.prepare(`
-    SELECT c.chunk_index,c.payload FROM registry_publication_state s
+    SELECT c.chunk_index,CASE WHEN length(CAST(c.payload AS BLOB))<=80000 THEN c.payload END AS payload FROM registry_publication_state s
     JOIN registry_section_chunks_v2 c ON c.publication_id=s.publication_id AND c.section=?
     WHERE s.state_key='active' AND s.publication_id=? ORDER BY c.chunk_index LIMIT 2
   `).bind(seoPageKey(page), index.generation).all<PageRow>();

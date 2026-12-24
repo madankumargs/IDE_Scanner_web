@@ -3,7 +3,7 @@ import { attachReportNotice, reportNotice } from "@/lib/admin/reportNotices";
 import { publicDb, serviceDb } from "@/lib/supabase";
 import { isConcreteVersion, listMarketplaceVersions, resolveMarketplaceExtension, resolveMarketplaceSource, searchMarketplace, type MarketplaceRegistry } from "@/lib/marketplace";
 import { getPublicRegistryProduct, getPublicRegistrySnapshot } from "@/lib/publicRegistrySnapshot";
-import { getCloudflareRegistryCatalogExtension, getCloudflareRegistryProduct, getCloudflareRegistrySection } from "@/lib/cloudflareRegistry";
+import { getCloudflareRegistryCatalogExtension, getCloudflareRegistryExtensionMetadata, getCloudflareRegistryProduct, getCloudflareRegistrySection } from "@/lib/cloudflareRegistry";
 import { unstable_cache } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cloudflarePrivateAvailable, getCloudflareAuthorizedScanProduct, getCloudflarePublishedScanProduct, getCloudflareScanProduct, getCloudflareScanSummary } from "@/lib/cloudflareDeepScan";
@@ -336,15 +336,30 @@ async function registryProduct(id: string): Promise<{ extension: CatalogExtensio
   }
 }
 
+type PublicVersionMetadataItem = Pick<PublicInventoryItem,
+  "scan_id" | "extension_id" | "version" | "artifact_sha256" | "decision" | "coverage_percent" |
+  "decision_reason" | "public_outcome" | "severity" | "scanned_at" | "registry" |
+  "analysis_coverage" | "required_providers_complete" | "capability_assessment"
+> & { artifact_identity?: Record<string, unknown> };
+type PublicExtensionMetadata = { catalog: Record<string, unknown> | null; items: PublicVersionMetadataItem[] };
+
 // ISR must never read report bundles, snapshot products or owner-scoped rows.
 export async function getPublicVersionSummary(id: string, requested?: string) {
   const fixture: { catalog: Record<string, unknown>[]; inventory: PublicInventory } | null =
     process.env.PLAYWRIGHT_TEST_FIXTURES === "1" && process.env.PUBLIC_REGISTRY_SNAPSHOT_URL
       ? await fetch(new URL("/summary.json", process.env.PUBLIC_REGISTRY_SNAPSHOT_URL)).then(response => response.json())
       : null;
-  const catalog = fixture?.catalog.find(row => String(row.id).toLowerCase() === id.toLowerCase())
-    || await getCloudflareRegistryCatalogExtension<Record<string, unknown>>(id);
+  const proof = fixture ? null : await getCloudflareRegistryExtensionMetadata<PublicExtensionMetadata>(id, hasAccuracyGateAttestation);
+  if (proof?.source === "denied") return null;
+  const scoped = proof?.source === "metadata";
+  const metadata = scoped ? proof.metadata : null;
+  let catalog = fixture?.catalog.find(row => String(row.id).toLowerCase() === id.toLowerCase())
+    || (scoped ? metadata?.catalog ?? null : await getCloudflareRegistryCatalogExtension<Record<string, unknown>>(id));
   const live = catalog ? null : await registryProduct(id);
+  // The generation only duplicates metadata for published extensions. A
+  // catalog-only visit uses the live registry first; a failed live lookup
+  // can still use the existing catalog compatibility path.
+  if (scoped && !catalog && !live) catalog = await getCloudflareRegistryCatalogExtension<Record<string, unknown>>(id);
   if (!catalog && !live) return null;
   const extension = catalog
     ? fixture ? normalizeCatalogRow(catalog) : await withScanSupport(normalizeCatalogRow(catalog))
@@ -353,9 +368,9 @@ export async function getPublicVersionSummary(id: string, requested?: string) {
     await cachedVersions(id, marketplaceRegistry(extension.registry)).catch(() => []))];
   const latest = String(releases.find(row => row.is_latest)?.version || catalog?.latest_version || extension.latest_version || releases[0]?.version || "");
   const version = requested || latest;
-  const inventory = fixture && hasAccuracyGateAttestation(fixture.inventory.publication)
-    ? fixture.inventory : await fetchPublicInventory(5000, 0, false, id);
-  const published = new Map(inventory.items
+  const items: PublicVersionMetadataItem[] = fixture && hasAccuracyGateAttestation(fixture.inventory.publication)
+    ? fixture.inventory.items : scoped ? metadata?.items ?? [] : (await fetchPublicInventory(5000, 0, false, id)).items;
+  const published = new Map(items
     .filter(item => item.extension_id.toLowerCase() === id.toLowerCase())
     .map(item => [item.version, item]));
   const item = published.get(version);
@@ -369,8 +384,11 @@ export async function getPublicVersionSummary(id: string, requested?: string) {
       .filter(key => typeof storedCoverage[key] === "number" && Number.isFinite(storedCoverage[key]))
       .map(key => [key, storedCoverage[key]])),
   };
+  const artifactIdentity = { ...objectValue(item?.artifact_identity) };
+  if (!Object.keys(artifactIdentity).length && item?.registry) artifactIdentity.registry = item.registry;
   const scan = item ? {
     id: item.scan_id, extension_id: item.extension_id, version,
+    ...(Object.keys(artifactIdentity).length ? { artifact_identity: artifactIdentity } : {}),
     analysis_status: "complete", artifact_sha256: item.artifact_sha256,
     decision: item.decision, decision_reason: item.decision_reason,
     public_outcome: item.public_outcome, severity: item.severity,

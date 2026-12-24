@@ -2,20 +2,25 @@ import { describe, expect, it } from "vitest";
 import { buildSeoPublicationSections } from "./build-seo-publication.mjs";
 import { parseSeoManifest, parseSeoPage, publicReleasePath, SEO_PAGE_SIZE, SEO_MAX_BYTES } from "../lib/seoPublication.mjs";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { buildRegistryImportSql } from "./import-public-registry-d1.mjs";
+import { expectedRegistryPublication, assertRegistryPublicationState, REGISTRY_PUBLICATION_STATE_SQL } from "./verify-public-registry-import.mjs";
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
 
 const proof = { release_id: "release", policy_version: "policy", ruleset_version: "rules", score_schema_version: "2",
   scanner_build: "a".repeat(40), accuracy_gate_corpus_id: "corpus", accuracy_gate_corpus_version: "1", accuracy_gate_sha256: "b".repeat(64) };
 const date = "2026-09-18T00:00:00.000Z";
 
 function snapshot(count) {
-  const result = { generated_at: "2026-09-19T00:00:00.000Z", inventory: { publication: proof, items: [] }, catalog: [], products: {} };
+  const result = { schema_version: 1, metrics: {}, feed: [], history: [], benchmark: {}, generated_at: "2026-09-19T00:00:00.000Z", inventory: { publication: proof, items: [] }, catalog: [], products: {} };
   for (let i = 0; i < count; i++) {
     const id = "Publisher.extension-" + i;
     const extension = { id, registry: i % 2 ? "openvsx" : "vs-marketplace" };
     const item = { extension_id: id, version: "1.0.0", scan_id: "scan-" + i, coverage_percent: 100,
-      decision: "allow", artifact_sha256: "c".repeat(64), scanned_at: date, registry: extension.registry };
+      decision: "allow", scanner_build: proof.scanner_build, ruleset_version: proof.ruleset_version, artifact_sha256: "c".repeat(64), scanned_at: date, registry: extension.registry };
     const scan = { id: item.scan_id, extension_id: id, version: item.version, artifact_sha256: item.artifact_sha256,
-      analysis_status: "complete", artifact_identity: { registry: extension.registry }, decision: "allow" };
+      analysis_status: "complete", coverage_percent: 100, artifact_identity: { registry: extension.registry }, decision: "allow" };
     result.inventory.items.push(item);
     result.catalog.push(extension);
     result.products[id.toLowerCase()] = { extension, versions: [{ version: "1.0.0" }], scans: [{ version: "1.0.0", scan }] };
@@ -61,4 +66,31 @@ describe("bounded public SEO publication", () => {
     expect(parseSeoManifest(JSON.stringify(parts[0][1]), JSON.stringify({ ...proof, release_id: "other" }))).toBeNull();
     expect(parseSeoPage(JSON.stringify([...parts[1][1], ...parts[1][1]]), 2)).toBeNull();
   });
+});
+
+it("the actual D1 importer stages all SEO metadata before activation and the verifier pins the digest commitments", () => {
+  const input = snapshot(201);
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const migration of ["0001_public_registry.sql", "0002_chunk_public_registry.sql", "0003_atomic_public_registry.sql"]) {
+      db.exec(readFileSync(new URL("../d1/migrations/" + migration, import.meta.url), "utf8"));
+    }
+    const built = buildRegistryImportSql(input, { createdAt: date });
+    const activation = built.statements.findIndex(s => s.startsWith("INSERT OR REPLACE INTO registry_publication_state"));
+    const seoSql = built.statements.filter(s => s.includes("'seo-index'") || /'seo-page:[0-9]+'/.test(s));
+    expect(seoSql).toHaveLength(4);
+    expect(seoSql.every(s => built.statements.indexOf(s) < activation)).toBe(true);
+    for (const statement of built.statements) db.exec(statement);
+    const expected = expectedRegistryPublication(input);
+    const row = () => db.prepare(REGISTRY_PUBLICATION_STATE_SQL).get();
+    expect(row().seo_sections).toBe(3);
+    expect(assertRegistryPublicationState(expected, row())).toEqual(row());
+    const page = db.prepare("SELECT payload FROM registry_section_chunks_v2 WHERE publication_id=? AND section='seo-page:2'").get(built.publicationId);
+    expect(parseSeoPage(page.payload, 1)).toHaveLength(1);
+    db.prepare("UPDATE registry_section_chunks_v2 SET payload=? WHERE publication_id=? AND section='seo-index'").run(JSON.stringify({ ...expected.seoIndex, pages: ["a".repeat(64), ...expected.seoIndex.pages.slice(1)] }), built.publicationId);
+    expect(() => assertRegistryPublicationState(expected, row())).toThrow(/SEO index/);
+    db.prepare("DELETE FROM registry_section_chunks_v2 WHERE publication_id=? AND (section='seo-index' OR section LIKE 'seo-page:%')").run(built.publicationId);
+    expect(() => assertRegistryPublicationState(expected, row())).toThrow(/generation digest and chunk counts/);
+    expect(assertRegistryPublicationState(expectedRegistryPublication(input, { seo: false }), row())).toEqual(row());
+  } finally { db.close(); }
 });

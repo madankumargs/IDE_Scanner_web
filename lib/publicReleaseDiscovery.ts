@@ -19,13 +19,10 @@ export const extensionProfileIds = [
 ] as const;
 
 export { publicReleasePath } from "@/lib/seoPublication.mjs";
-import { publicReleasePath } from "@/lib/seoPublication.mjs";
+import { publicReleasePath, isIndexablePublicScan } from "@/lib/seoPublication.mjs";
 
 export function isIndexablePublicRelease(scan: Record<string, unknown> | null | undefined) {
-  return scan?.analysis_status === "complete"
-    && /^[a-f0-9]{64}$/i.test(String(scan.artifact_sha256 || ""))
-    && scan.assessment_current !== false
-    && scan.public_outcome !== "incomplete";
+  return isIndexablePublicScan(scan);
 }
 
 export const loadPublicRelease = cache(async (id: string, version: string) => {

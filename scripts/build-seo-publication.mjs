@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { compactRegistryPublicationHeader } from "../lib/registryPublicationHeader.mjs";
-import { SEO_PAGE_SIZE, SEO_MAX_PAGES, SEO_MAX_BYTES, SEO_INDEX_KEY, seoPageKey, validSeoEntry } from "../lib/seoPublication.mjs";
+import { SEO_PAGE_SIZE, SEO_MAX_PAGES, SEO_MAX_BYTES, SEO_INDEX_KEY, seoPageKey, validSeoEntry, isIndexablePublicScan } from "../lib/seoPublication.mjs";
 
 const digest = (payload) => createHash("sha256").update(payload).digest("hex");
 
@@ -34,10 +34,13 @@ export function buildSeoPublicationSections(snapshot) {
       && scan?.id === item.scan_id && scan?.artifact_sha256 === item.artifact_sha256);
     if (scans.length !== 1) continue;
     const scan = scans[0].scan;
-    const registry = scan.artifact_identity?.registry;
-    if (scan.analysis_status !== "complete" || scan.assessment_current === false
-      || (scan.report_notice && scan.report_notice.state !== "resolved")
-      || scan.public_outcome === "incomplete" || registry !== c.registry
+    const identity = scan.artifact_identity || {};
+    const registry = identity.registry;
+    if (identity.sha256 && identity.sha256 !== item.artifact_sha256
+      || identity.extension_id && String(identity.extension_id).toLowerCase() !== id.toLowerCase()
+      || identity.version && identity.version !== item.version
+      || scan.decision !== item.decision || scan.coverage_percent !== 100) continue;
+    if (!isIndexablePublicScan(scan) || registry !== c.registry
       || item.registry && item.registry !== registry
       || String(scan.extension_id || "").toLowerCase() !== id.toLowerCase() || scan.version !== item.version) continue;
     const time = Date.parse(item.scanned_at);
