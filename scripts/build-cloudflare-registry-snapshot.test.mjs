@@ -7,7 +7,8 @@ describe("Cloudflare registry snapshot builder", () => {
   it("binds the public registry to the active attested release members", () => {
     expect(source).toContain("FROM app_scan_publication_releases");
     expect(source).toContain("FROM app_scan_publication_release_reports p");
-    expect(source).toContain("if (!rows.length || rows.length !== Number(activeRelease.expected_reports || rows.length))");
+    expect(source).toContain("if (!parsed.length || parsed.length !== Number(activeRelease.expected_reports || parsed.length))");
+    expect(source).toContain("for await (const row of rows) parsed.push(parseReleaseRow(row))");
     expect(source).toContain("accuracy_gate_sha256");
     expect(source).toContain("defaultMarketplacePageCount");
     expect(source).toContain("marketplace-pagination.mjs");
