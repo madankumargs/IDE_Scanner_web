@@ -32,6 +32,18 @@ describe("Cloudflare notification delivery shaping", () => {
     expect(request.payload).toEqual({ text: "publisher.extension@2.0.0: Refresh the exact badge." });
   });
 
+  it.each([
+    ["slack_webhook", "https://hooks.slack.com/services/A/B/token?x=1"],
+    ["slack_webhook", "https://user:pass@hooks.slack.com/services/A/B/token"],
+    ["generic_webhook", "https://[::1]/hook"],
+    ["generic_webhook", "https://127.0.0.1/hook"],
+    ["email_resend", "invalid-email"],
+  ])("rejects unsafe %s stored targets in the authenticated queue", (provider, target) => {
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubEnv("NOTIFICATION_FROM_EMAIL", "alerts@example.com");
+    expect(() => cloudflareNotificationRequest(provider, target, {})).toThrow();
+  });
+
   it("creates a Jira issue request from a Cloudflare release payload", () => {
     const request = cloudflareNotificationRequest(
       "jira_cloud",
