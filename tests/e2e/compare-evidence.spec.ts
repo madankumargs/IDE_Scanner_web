@@ -103,7 +103,7 @@ test("a missing explicitly requested release is not replaced with the latest lis
   ]);
   await page.goto(`/compare?extension=acme.editor&to=1.7.0&toScanId=${requestedTarget}`);
   await expect(page.getByRole("combobox", { name: "Release to inspect" })).toHaveValue("");
-  await expect(page.getByRole("alert")).toContainText("The requested release (1.7.0) is unavailable");
+  await expect(page.locator('p[role="alert"]').filter({ hasText: "The requested release (1.7.0) is unavailable" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Compare releases" })).toBeDisabled();
   await expect(page.getByRole("link", { name: /Open requested report/ })).toHaveCount(0);
 });
