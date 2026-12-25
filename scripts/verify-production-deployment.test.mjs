@@ -22,6 +22,35 @@ const publicStatus = {
 const shellPaths = ["/", "/registry", "/compare", "/workspace", "/pricing", "/status", "/guides", "/guides/check-vscode-extension-safety", "/guides/scan-vsix-file", "/guides/vscode-extension-allowlist"];
 const publicTools = ["check_extension_risk", "get_extension_release", "search_vscode_extensions", "get_guardrails_analysis_rules"].map((name) => ({ name, annotations: { readOnlyHint: true } }));
 
+function releaseResponse(url) {
+  const id = url.searchParams.get("extension");
+  if (!id) return response(JSON.stringify({ error: "missing release" }), { status: 400 });
+  const corrected = id === "redhat.fabric8-analytics";
+  const extension_id = corrected ? id : "Blackboxapp.blackbox";
+  const version = corrected ? "1.1.0" : "2.8.53";
+  const scan_id = corrected ? "02dbeb9d-d7a9-4dac-b9fa-52358078e54b" : "review-scan";
+  return Response.json({ verdict: "fail", decision: corrected ? "block" : "review", scan_id,
+    checked: { extension_id, version, artifact_sha256: "a".repeat(64) },
+    report: `/extensions/${extension_id}/versions/${version}/scans/${scan_id}` }, { status: 422 });
+}
+
+for (const [id, failure] of [["blackboxapp.blackbox", "gate-casing"], ["redhat.fabric8-analytics", "gate-correction"]]) {
+  test(`detects a missing or approved release in ${failure}`, async () => {
+    await assert.rejects(verifyProductionDeployment({
+      origin: "https://guardrails.example",
+      fetchImpl: async url => {
+        if (shellPaths.includes(url.pathname)) return response("GuardRails", { headers: securityHeaders });
+        if (url.pathname === "/api/status") return Response.json(publicStatus);
+        if (url.pathname === "/api/gate") {
+          if (url.searchParams.get("extension") === id) return Response.json({ verdict: failure === "gate-casing" ? "unreviewed" : "pass" });
+          return releaseResponse(url);
+        }
+        return response("unauthorized", { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+      },
+    }), new RegExp(failure));
+  });
+}
+
 test("verifies homepage, gate request validation, and an anonymous MCP protocol", async () => {
   const calls = [];
   const checks = await verifyProductionDeployment({
@@ -30,11 +59,11 @@ test("verifies homepage, gate request validation, and an anonymous MCP protocol"
       calls.push(url.pathname);
       if (shellPaths.includes(url.pathname)) return response("<title>GuardRails</title>", { status: 200, headers: securityHeaders });
       if (url.pathname === "/api/status") return response(JSON.stringify(publicStatus), { status: 200, headers: { "Content-Type": "application/json" } });
-      if (url.pathname === "/api/gate") return response(JSON.stringify({ error: "missing release" }), { status: 400 });
+      if (url.pathname === "/api/gate") return releaseResponse(url);
       return response(JSON.stringify({ result: url.pathname === "/api/mcp" && init?.body?.includes("tools/list") ? { tools: publicTools } : { protocolVersion: "2025-06-18" } }), { status: 200 });
     },
   });
-  assert.deepEqual(calls, [...shellPaths, "/api/status", "/api/gate", "/api/mcp", "/api/mcp"]);
+  assert.deepEqual(calls, [...shellPaths, "/api/status", ...Array(4).fill("/api/gate"), "/api/mcp", "/api/mcp"]);
   assert.equal(checks.every((check) => check.ok), true);
 });
 
@@ -60,7 +89,7 @@ test("rejects missing browser protections", async () => {
       fetchImpl: async (url) => {
         if (shellPaths.includes(url.pathname)) return response("GuardRails", { status: 200, headers: { "Content-Type": "text/html" } });
         if (url.pathname === "/api/status") return response(JSON.stringify(publicStatus), { status: 200 });
-        if (url.pathname === "/api/gate") return response(JSON.stringify({ error: "missing release" }), { status: 400 });
+        if (url.pathname === "/api/gate") return releaseResponse(url);
         return response(JSON.stringify({ result: { protocolVersion: "2025-06-18" } }), { status: 200 });
       },
     }),
@@ -75,7 +104,7 @@ test("rejects an incomplete public status payload", async () => {
       fetchImpl: async (url) => {
         if (shellPaths.includes(url.pathname)) return response("GuardRails", { status: 200, headers: securityHeaders });
         if (url.pathname === "/api/status") return response(JSON.stringify({ overall: "operational", services: [], incidents: [] }), { status: 200 });
-        if (url.pathname === "/api/gate") return response(JSON.stringify({ error: "missing release" }), { status: 400 });
+        if (url.pathname === "/api/gate") return releaseResponse(url);
         return response(JSON.stringify({ result: { protocolVersion: "2025-06-18" } }), { status: 200 });
       },
     }),
@@ -90,7 +119,7 @@ test("rejects an incomplete MCP public tool contract", async () => {
       fetchImpl: async (url, init) => {
         if (shellPaths.includes(url.pathname)) return response("GuardRails", { status: 200, headers: securityHeaders });
         if (url.pathname === "/api/status") return response(JSON.stringify(publicStatus), { status: 200 });
-        if (url.pathname === "/api/gate") return response(JSON.stringify({ error: "missing release" }), { status: 400 });
+        if (url.pathname === "/api/gate") return releaseResponse(url);
         return response(JSON.stringify({ result: init?.body?.includes("tools/list") ? { tools: publicTools.slice(0, 2) } : { protocolVersion: "2025-06-18" } }), { status: 200 });
       },
     }),
@@ -106,7 +135,7 @@ test("rejects a supplied MCP token that fails authentication", async () => {
       fetchImpl: async (url, init) => {
         if (shellPaths.includes(url.pathname)) return response("GuardRails", { headers: securityHeaders });
         if (url.pathname === "/api/status") return response(JSON.stringify(publicStatus));
-        if (url.pathname === "/api/gate") return response(JSON.stringify({ error: "missing release" }), { status: 400 });
+        if (url.pathname === "/api/gate") return releaseResponse(url);
         assert.equal(init.headers.Authorization, "Bearer test-token");
         assert.equal(init.redirect, "error");
         return response("unauthorized", { status: 401, headers: { "WWW-Authenticate": "Bearer realm=guardrails-mcp" } });

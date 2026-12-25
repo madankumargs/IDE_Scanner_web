@@ -8,6 +8,8 @@ import { unstable_cache } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cloudflarePrivateAvailable, getCloudflareAuthorizedScanProduct, getCloudflarePublishedScanProduct, getCloudflareScanProduct, getCloudflareScanSummary } from "@/lib/cloudflareDeepScan";
 import { publishedReportCorrection } from "@/lib/publishedReportCorrections";
+import { attachPublicAssessments } from "@/lib/publicAssessmentNotices";
+import { assessmentTotalsAvailable, currentAssessmentTotals, type PublicReportNotice } from "@/lib/publicAssessment";
 import { mergeReleaseHistory } from "@/lib/marketplaceReleaseHistory";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
 
@@ -37,8 +39,8 @@ export type CatalogExtension = {
 
 export type ScanDecision = "allow" | "review" | "block" | "incomplete";
 export type PublicSecurityFeedItem = { artifact_sha256?: string; scan_id: string; extension_id: string; version: string; display_name: string; severity: string; decision: ScanDecision; public_outcome: string; decision_basis: string; evidence_confidence: string; scanned_at: string; coverage_percent: number; decision_reason: string };
-export type PublicInventoryItem = PublicSecurityFeedItem & { required_providers_complete?: boolean; analysis_coverage?: Record<string, unknown>; registry?: "vs-marketplace" | "openvsx"; publisher: string; publisher_verified: boolean; description: string; icon_url: string; risk_score: number; malware_score: number; artifact_sha256: string; provenance_tier: string; expected_profile_id: string; capability_assessment: Record<string, unknown>; scanner_build: string; ruleset_version: string; score_schema_version: string };
-export type PublicInventory = { availability?: "unavailable"; lastSuccessfulRefresh?: string | null; items: PublicInventoryItem[]; totals: { extensions: number; releases: number; complete: number; allowed: number; expected: number; investigate: number; review: number; blocked: number; lastScannedAt: string | null }; publication?: { accuracy_gate_corpus_id?: unknown; accuracy_gate_corpus_version?: unknown; accuracy_gate_sha256?: unknown } };
+export type PublicInventoryItem = PublicSecurityFeedItem & { report_notice?: PublicReportNotice | null; report_notice_availability?: "available" | "unavailable"; assessment_current?: boolean; required_providers_complete?: boolean; analysis_coverage?: Record<string, unknown>; registry?: "vs-marketplace" | "openvsx"; publisher: string; publisher_verified: boolean; description: string; icon_url: string; risk_score: number; malware_score: number; artifact_sha256: string; provenance_tier: string; expected_profile_id: string; capability_assessment: Record<string, unknown>; scanner_build: string; ruleset_version: string; score_schema_version: string };
+export type PublicInventory = { availability?: "unavailable"; assessmentAvailability?: "available" | "unavailable"; lastSuccessfulRefresh?: string | null; items: PublicInventoryItem[]; totals: { extensions: number; releases: number; complete: number; allowed: number; expected: number; investigate: number; review: number; blocked: number; lastScannedAt: string | null }; publication?: { accuracy_gate_corpus_id?: unknown; accuracy_gate_corpus_version?: unknown; accuracy_gate_sha256?: unknown } };
 export type PublicAnalysisHistory = { items: PublicInventoryItem[]; total: number; complete: number; pending: number };
 
 const cachedSecurityFeed=unstable_cache(async(limit:number)=>fetchPublicSecurityFeed(limit).catch(() => []),["public-feed-v1"],{revalidate:300,tags:["public-intel"]});
@@ -54,6 +56,12 @@ const cachedRegistryExtension = unstable_cache(
 export async function getPublicSecurityFeed(limit = 6): Promise<PublicSecurityFeedItem[]> {
   const items = await cachedSecurityFeed(limit + 1);
   return items.filter((item) => !publishedReportCorrection(item.scan_id)).slice(0, limit);
+}
+
+async function projectInventory(inventory: PublicInventory, offset: number, limit: number, extensionId?: string): Promise<PublicInventory> {
+  const items = await attachPublicAssessments(inventory.items);
+  return { ...inventory, assessmentAvailability: assessmentTotalsAvailable(items) ? "available" : "unavailable", totals: { ...inventory.totals, ...currentAssessmentTotals(items) },
+    items: extensionId ? items.filter(item => item.extension_id.toLowerCase() === extensionId.toLowerCase()) : items.slice(offset, offset + limit) };
 }
 
 /** Current-policy reproducible scans only. Development and private work never enter this catalog. */
@@ -117,17 +125,12 @@ async function fetchPublicInventory(limit = 240, offset = 0, retry = false, exte
   // below remains the compatibility path for local/legacy deployments.
   const cloudflareInventory = await getCloudflareRegistrySection<PublicInventory>("inventory");
   if (cloudflareInventory?.items && cloudflareInventory.totals && hasAccuracyGateAttestation(cloudflareInventory.publication)) {
-    return {
-      ...cloudflareInventory,
-      items: extensionId ? cloudflareInventory.items.filter(item => item.extension_id.toLowerCase() === extensionId.toLowerCase()) : cloudflareInventory.items.slice(offset, offset + limit),
-    };
+    return projectInventory(cloudflareInventory, offset, limit, extensionId);
   }
   const mirror = async () => {
     const inventory = (await getPublicRegistrySnapshot(retry))?.inventory;
     return inventory && hasAccuracyGateAttestation(inventory.publication)
-      ? { ...inventory, items: extensionId
-          ? inventory.items.filter(item => item.extension_id.toLowerCase() === extensionId.toLowerCase())
-          : inventory.items.slice(offset, offset + limit) }
+      ? projectInventory(inventory, offset, limit, extensionId)
       : emptyInventory();
   };
   const db = publicDb();
@@ -168,7 +171,8 @@ async function fetchPublicInventory(limit = 240, offset = 0, retry = false, exte
         risk_score: Number(row.risk_score || 0), malware_score: Number(row.malware_score || 0), scanner_build: String(row.scanner_build || "unknown"), ruleset_version: String(row.ruleset_version || "unknown"), score_schema_version: String(row.score_schema_version || "1"),
       };
     });
-    return { items, totals: { extensions: new Set(items.map((item) => item.extension_id)).size, releases: items.length, complete: items.filter((item) => item.public_outcome !== "incomplete").length, allowed: items.filter((item) => item.decision === "allow").length, expected: items.filter((item) => item.public_outcome === "expected_capability").length, investigate: items.filter((item) => item.public_outcome === "investigate").length, review: items.filter((item) => item.decision === "review").length, blocked: items.filter((item) => item.decision === "block").length, lastScannedAt: items[0]?.scanned_at || null } };
+    const assessed = await attachPublicAssessments(items);
+    return { items: assessed, assessmentAvailability: assessmentTotalsAvailable(assessed) ? "available" : "unavailable", totals: { ...currentAssessmentTotals(assessed), extensions: new Set(assessed.map(item => item.extension_id.toLowerCase())).size, lastScannedAt: items[0]?.scanned_at || null } };
   } catch {
     return mirror();
   }
@@ -177,7 +181,8 @@ async function fetchPublicInventory(limit = 240, offset = 0, retry = false, exte
 async function fetchPublicAnalysisHistory(limit = 24, offset = 0): Promise<PublicAnalysisHistory> {
   const mirror = async () => {
     const history = (await getPublicRegistrySnapshot())?.history || [];
-    return summarizeAnalysisHistory(history.slice(offset, offset + limit), history.length, history);
+    const assessed = await attachPublicAssessments(history);
+    return summarizeAnalysisHistory(assessed.slice(offset, offset + limit), assessed.length, assessed);
   };
   const db = publicDb();
   if (!db) return mirror();
@@ -203,7 +208,7 @@ async function fetchPublicAnalysisHistory(limit = 24, offset = 0): Promise<Publi
       : { data: [], error: null };
     if (storedError) return mirror();
     const metadata = new Map((stored || []).map((item) => [String(item.id), item as Record<string, unknown>]));
-    const items = rows.map((row) => inventoryItemFromRow(row, metadata.get(String(row.extension_id))));
+    const items = await attachPublicAssessments(rows.map((row) => inventoryItemFromRow(row, metadata.get(String(row.extension_id)))));
     return summarizeAnalysisHistory(items.slice(offset, offset + limit), items.length, items);
   } catch {
     return mirror();
@@ -211,7 +216,8 @@ async function fetchPublicAnalysisHistory(limit = 24, offset = 0): Promise<Publi
 }
 
 function summarizeAnalysisHistory(items: PublicInventoryItem[], total = items.length, allItems = items): PublicAnalysisHistory {
-  return { items, total, complete: allItems.filter((item) => item.decision !== "incomplete").length, pending: allItems.filter((item) => item.decision === "incomplete").length };
+  const complete = allItems.filter(item => item.assessment_current !== false && item.decision !== "incomplete").length;
+  return { items, total, complete, pending: allItems.length - complete };
 }
 
 function inventoryItemFromRow(row: Record<string, unknown>, extension?: Record<string, unknown>): PublicInventoryItem {
