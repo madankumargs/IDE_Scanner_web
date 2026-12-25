@@ -14,6 +14,10 @@ export function parseCollectorSnapshot(value: unknown, workspaceId: string): Col
   try {
     const inventory = parseTeamInventoryImport(raw.inventory);
     const graph = parseCapabilityGraphImport(raw.graph, workspaceId);
+    // Explicit valid generation time is evidence. A missing or invalid timestamp
+    // instead uses the observation time so retries cannot acquire a new identity.
+    const generatedAt = (raw.graph as Record<string, unknown>).generatedAt;
+    if (typeof generatedAt !== "string" || !Number.isFinite(Date.parse(generatedAt))) graph.generatedAt = inventory.reported_at;
     if (graph.subjects.some((subject) => subject.source !== "collector")) throw new CollectorValidationError("Collector graph subjects must use source collector.");
     return { inventory: { ...inventory, source: "api" }, graph };
   } catch (error) {

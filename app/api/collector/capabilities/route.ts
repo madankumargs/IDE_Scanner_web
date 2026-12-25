@@ -18,11 +18,8 @@ function receiptKey(request: Request, teamId: string, keyId: string, device: str
   return digest(JSON.stringify([teamId, keyId, device, raw]));
 }
 function fingerprint(snapshot: ReturnType<typeof parseCollectorSnapshot>) {
-  const graph = snapshot.graph;
-  // generatedAt may be synthesized by the reader, unlike observedAt.
-  return digest(JSON.stringify({
-    inventory: snapshot.inventory, graph: { schemaVersion: graph.schemaVersion, workspaceId: graph.workspaceId, subjects: graph.subjects, relationships: graph.relationships },
-  }, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
+  // Collector graph timestamps are deterministic even when omitted by the client.
+  return digest(JSON.stringify(snapshot, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value));
 }
 function receipts(state: CloudflareWorkspaceState): CollectorReceipt[] {
@@ -65,7 +62,7 @@ export async function POST(request: Request) {
     const seen = state.inventory.devices.find(device => String(device.id) === snapshot.inventory.device.id);
     const seenAt = typeof seen?.last_seen_at === "string" ? Date.parse(seen.last_seen_at) : NaN;
     const reportedAt = Date.parse(snapshot.inventory.reported_at);
-    if (Number.isFinite(seenAt) && (reportedAt < seenAt || (keyHash && reportedAt === seenAt))) {
+    if (Number.isFinite(seenAt) && reportedAt <= seenAt) {
       return NextResponse.json({ error: "Collector snapshot is not newer than the stored device observation." }, { status: 409, headers });
     }
     const applied = applyCollectorSnapshot({ workspaceId: auth.teamId, existingGraph: state.capability_graph, inventory: state.inventory, snapshot });
