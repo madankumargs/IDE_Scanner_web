@@ -161,12 +161,28 @@ describe("exact-release workspace policy export", () => {
     expect(bundle.unresolved[0].reason).toContain("equivalence is not established");
   });
 
-  it("retains one deployable approval when a duplicate decision has no usable artifact evidence", async () => {
+  it("withholds a version when a distinct decision has no usable artifact evidence", async () => {
     legacyRows([decision("empty", "1.0.0"), decision("safe", "1.0.0")], [scan("empty", "1.0.0", ""), scan("safe", "1.0.0")]);
     const { bundle, native } = await exportsForFixture();
+    expect(native["extensions.allowed"]).toEqual({ "*": false });
+    expect(bundle.entries).toEqual([]);
+    expect(bundle.unresolved).toHaveLength(2);
+  });
+
+  it("allows duplicate decisions bound to one nonempty matched immutable scan", async () => {
+    legacyRows([decision("same", "1.0.0"), {...decision("same", "1.0.0"), id:"duplicate-decision"}], [scan("same", "1.0.0")]);
+    const { bundle, native } = await exportsForFixture();
     expect(native["extensions.allowed"]).toEqual({ "*": false, [fixtureId]: ["1.0.0"] });
-    expect(bundle.entries).toMatchObject([{ version: "1.0.0", artifact_sha256: digestA }]);
-    expect(bundle.unresolved).toHaveLength(1);
+    expect(bundle.entries).toHaveLength(1);
+    expect(bundle.unresolved).toEqual([]);
+  });
+
+  it("withholds a valid approval when a competing scan joins to another release", async () => {
+    legacyRows([decision("safe", "1.0.0"), decision("wrong", "1.0.0")], [scan("safe", "1.0.0"), scan("wrong", "9.9.9")]);
+    const { bundle, native } = await exportsForFixture();
+    expect(native["extensions.allowed"]).toEqual({ "*": false });
+    expect(bundle.entries).toEqual([]);
+    expect(bundle.unresolved).toHaveLength(2);
   });
 
   it.each(["review", "block"])("does not export a version where another exact report is %s", async (deny) => {
@@ -180,15 +196,40 @@ describe("exact-release workspace policy export", () => {
     expect(bundle.unresolved[0]).toMatchObject({ version: "1.1.0", reason: expect.stringContaining("review or blocks") });
   });
 
-  it("refuses a wildcard or latest selector despite a matching scan row", async () => {
-    legacyRows(
-      [decision("wild", "*"), decision("latest", "latest")],
-      [scan("wild", "*"), scan("latest", "latest")],
-    );
+  it("refuses selectors or invalid SemVer despite matching scan rows and preserves valid prerelease/build versions", async () => {
+    const invalid = ["*", "latest", "stable", "1.x", "1.2", "1.2.3@linux-x64", "1.2.3\n", "01.2.3", "1.2.3-01"];
+    const versions = [...invalid, "1.2.3-rc.1+build.42"];
+    legacyRows(versions.map((v,i)=>decision("version-"+i,v)), versions.map((v,i)=>scan("version-"+i,v)));
+
     const { bundle, native } = await exportsForFixture();
-    expect(native["extensions.allowed"]).toEqual({ "*": false });
+    expect(native["extensions.allowed"]).toEqual({ "*": false, [fixtureId]: ["1.2.3-rc.1+build.42"] });
+    expect(bundle.entries).toMatchObject([{version:"1.2.3-rc.1+build.42"}]);
+    expect(bundle.unresolved).toHaveLength(invalid.length);
+  });
+
+  it.each([
+    {sha256:"not-a-digest"},
+    {registry:"unrecognized-source"},
+    {target_platform:["linux-x64"]},
+    {extension_id:"another.extension"},
+    {version:"9.9.9"},
+    {verified:false},
+    {original_registry_artifact:false},
+  ])("Cloudflare explicit malformed or negative nested identity cannot be ignored: %j", async (negative) => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "fixture-user" }, provider: "cloudflare" });
+    mocks.workspace.mockResolvedValue({ decisions: [decision("safe", "1.0.0"), decision("negative", "1.0.0")] });
+    const report = (id: string, overrides: object) => ({
+      scan_id:id, extension_id:fixtureId, version:"1.0.0", artifact_sha256:digestA,
+      report_json:JSON.stringify({extensions:[{extension_id:fixtureId,version:"1.0.0",analysis_status:"complete",
+        artifact_identity:{registry:"vs-marketplace",target_platform:"linux-x64",sha256:digestA,...overrides}}]}),
+    });
+    mocks.privateDb.mockReturnValue({prepare:()=>({bind:()=>({all:async()=>({results:[report("safe",{}),report("negative",negative)]})})})});
+    mocks.readReport.mockImplementation(async (_id, body) => body);
+    const { bundle,native }=await exportsForFixture();
+    expect(native["extensions.allowed"]).toEqual({"*":false});
     expect(bundle.entries).toEqual([]);
     expect(bundle.unresolved).toHaveLength(2);
+    expect(bundle.unresolved[0].reason).toContain("invalid artifact evidence");
   });
 
   it.each([
