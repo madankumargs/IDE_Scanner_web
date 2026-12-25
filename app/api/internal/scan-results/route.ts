@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { NextResponse } from "next/server";
 import { isTransientScanCallbackError } from "@/lib/scanCallbackError";
-import { classifyD1ScanQueueError, scanQueueFailureResponse } from "@/lib/d1ScanQueueError";
+import { classifyD1ScanQueueError, isD1ProviderError, scanQueueFailureResponse } from "@/lib/d1ScanQueueError";
 import { incompleteArtifactReason, ingestScanBundle } from "@/lib/scanIngest";
 import { serviceDb } from "@/lib/supabase";
 import { cloudflarePrivateAvailable, failCloudflareScan, saveCloudflareScanResult } from "@/lib/cloudflareDeepScan";
@@ -21,31 +21,46 @@ const MAX_DECODED_BYTES = 50 * 1024 * 1024;
 // same explicit D1 classifier as claim/enqueue, but identify the callback
 // state for the operator. Never serialize provider SQL/details or claim that
 // a report was rejected just because durable storage could not accept it.
-function callbackD1StorageFailure(error: unknown, stateRecorded = false): NextResponse | null {
+type CallbackCompletion = "result_saved" | "processing_completed";
+function callbackD1StorageFailure(error: unknown, completion?: CallbackCompletion): NextResponse | null {
+  if (!isD1ProviderError(error)) return null;
   const failure = classifyD1ScanQueueError(error);
-  if (failure === "unclassified") return null;
   const response = scanQueueFailureResponse(failure);
-  const message = stateRecorded
-    ? failure === "storage_capacity"
-      ? "Scan callback state was recorded; batch reconciliation requires storage capacity recovery. Preserve the callback for replay."
-      : "Scan callback state was recorded; batch reconciliation is deferred until the D1 daily limit resets."
+  const prefix = completion === "result_saved" ? "Scan result was saved or already existed; "
+    : completion === "processing_completed" ? "Scan callback processing completed; " : "";
+  if (failure === "unclassified") {
+    // Explicit provider provenance but no verified capacity/quota class:
+    // preserve the callback, return a retryable sanitized 503, never invent a
+    // reset time or terminalize an artifact from provider error details.
+    const message = completion
+      ? prefix + "batch reconciliation is temporarily unavailable. Retry this callback."
+      : "Scan result storage is temporarily unavailable. Retry this callback.";
+    return NextResponse.json({ ...response.body, error: message, ...(completion ? { callback_state: completion } : {}) },
+      { status: 503, headers: { ...response.headers, "Retry-After": "2" } });
+  }
+  const message = completion
+    ? prefix + (failure === "storage_capacity"
+      ? "batch reconciliation requires storage capacity recovery. Preserve the callback for replay."
+      : "batch reconciliation is blocked by the D1 daily limit until reset. Preserve the callback for replay.")
     : failure === "storage_capacity"
       ? "Scan result storage is at capacity; operator intervention is required. Preserve the callback for replay."
       : "Scan result storage is paused until the D1 daily limit resets; preserve the callback for replay.";
-  return NextResponse.json({ ...response.body, error: message, ...(stateRecorded ? { callback_state: "recorded" } : {}) }, { status: response.status, headers: response.headers });
+  return NextResponse.json({ ...response.body, error: message, ...(completion ? { callback_state: completion } : {}) }, { status: response.status, headers: response.headers });
 }
 
-async function finishBatch(jobId: string, response: NextResponse) {
+async function finishBatch(jobId: string, response: NextResponse, completion: CallbackCompletion = "processing_completed") {
   if (runtimeEnv("MULTI_SCAN_ENABLED") !== "true") return response;
   try {
     const db = privateDb();
     if (await reconcileBatchJob(db, jobId)) await startBatchAdmission(db);
     return response;
   } catch (error) {
-    // State has already committed. Explicit storage exhaustion needs
-    // operator recovery, not repeated uploads or terminal rejection. All
-    // unclassified transient reconciliation failures retain prior behavior.
-    const storageFailure = callbackD1StorageFailure(error, true);
+    // Callback processing returned before reconciliation. A successful
+    // save is durable (including an existing idempotent result), whereas
+    // failure processing can be a no-op. Do not imply every state/event
+    // was committed. Explicit capacity needs operator recovery, not replay
+    // loops or terminal rejection of an already saved result.
+    const storageFailure = callbackD1StorageFailure(error, completion);
     if (storageFailure) return storageFailure;
     return NextResponse.json({ error: "Batch update is temporarily unavailable." },
       { status: 503, headers: { "Retry-After": "2" } });
@@ -112,7 +127,7 @@ export async function POST(request: Request) {
       const scanId = payload.prepared_report_objects === undefined
         ? await saveCloudflareScanResult(payload.job_id, payload.bundle as Record<string, unknown>)
         : await saveCloudflareScanResult(payload.job_id, payload.bundle as Record<string, unknown>, payload.prepared_report_objects);
-      return finishBatch(payload.job_id, NextResponse.json({ scan_id: scanId }));
+      return finishBatch(payload.job_id, NextResponse.json({ scan_id: scanId }), "result_saved");
     }
     const db = serviceDb();
     const job = await db.from("scan_jobs").select("id,extension_id,version").eq("id", payload.job_id).maybeSingle();
