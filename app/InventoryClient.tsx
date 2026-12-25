@@ -148,12 +148,12 @@ export default function InventoryClient({ items, matches, totalCount, resultDesc
     </div>
     <div className={styles.resultMeta}><span><SlidersHorizontal/> {matches.toLocaleString()} of {totalCount.toLocaleString()} reports</span>{activeFilters ? <button onClick={clear}>Clear {activeFilters} filter{activeFilters===1?"":"s"}</button>:<span>{resultDescription}</span>}</div>
     {basketMessage ? <p className={styles.basketStatus} role="status">{basketMessage} {basketCount ? <Link href="/workspace/multi-scanning">Open Multi-scanning ({basketCount})</Link> : null}</p> : null}
-    <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{items.map(item=><RegistryCard item={item} key={item.scan_id} onAdd={()=>void addToBatch(item)} signedIn={Boolean(account)} />)}</div>
+    <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{items.map(item=><RegistryCard item={item} key={item.scan_id} onAdd={()=>void addToBatch(item)} signedIn={Boolean(account)} checkingSession={sessionState === "loading"} />)}</div>
     {!items.length ? <div className={styles.empty}><ShieldAlert/><h3>No reports match this view.</h3><p>Clear the active filters, or search the registry above to find an extension that has not been analyzed yet.</p><button onClick={clear}>Clear filters</button></div>:null}
   </>;
 }
 
-function RegistryCard({item,onAdd,signedIn}:{item:PublicInventoryItem;onAdd:()=>void;signedIn:boolean}) {
+function RegistryCard({item,onAdd,signedIn,checkingSession}:{item:PublicInventoryItem;onAdd:()=>void;signedIn:boolean;checkingSession:boolean}) {
   const assessment = assessmentPresentation(item);
   const tier = deriveTrustTier({ decision: item.decision === "incomplete" ? null : item.decision, analysis_status: "complete" });
   const decision = item.decision === "review" ? "Review required"
@@ -168,7 +168,7 @@ function RegistryCard({item,onAdd,signedIn}:{item:PublicInventoryItem;onAdd:()=>
     <p className={assessment.label ? styles.assessmentNotice : undefined}>{assessment.label ? assessment.reason : reportSummary(item.decision_reason) || item.description}</p>
     <div className={styles.cardFacts}><span><CalendarClock/> Analyzed {shortDate(item.scanned_at)}</span><span><b>{item.coverage_percent}%</b> scan coverage</span></div>
     <footer><span>Version <code>{item.version}</code></span><Link href={exactReport?.href ?? profileHref} prefetch={false}>{exactReport ? "View exact report" : "View extension"} <ArrowUpRight aria-hidden="true"/></Link></footer>
-    <button type="button" className={styles.addToBatch} onClick={onAdd}>{signedIn ? "Add to batch" : "Sign in to add to batch"}</button>
+    <button type="button" className={styles.addToBatch} disabled={checkingSession} onClick={onAdd}>{signedIn ? "Add to batch" : "Sign in to add to batch"}</button>
   </article>;
 }
 

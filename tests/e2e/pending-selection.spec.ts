@@ -61,7 +61,7 @@ for (const mode of ["full", "replace"] as const) {
     });
     await page.goto(destination);
     if (mode === "full") {
-      await expect(page.getByRole("alert")).toContainText("Publisher.Tool 1.2.3+build.4 (Open VSX) was not added");
+      await expect(page.getByRole("alert").filter({ hasText: "Publisher.Tool" })).toContainText("Publisher.Tool 1.2.3+build.4 (Open VSX) was not added");
       await expect(page.getByRole("button", { name: "Remove p.one" })).toBeVisible();
       expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), basketKey)).toEqual(existing);
     } else {
