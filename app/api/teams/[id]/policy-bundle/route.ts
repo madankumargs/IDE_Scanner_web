@@ -159,6 +159,11 @@ async function cloudflareReportFields(
     scanner_build: String(metadata.scanner_build || detail.scanner_build || "unknown"),
     policy_version: String(metadata.policy_version || detail.policy_version || "unknown"),
     score_schema_version: String(detail.score_schema_version || metadata.score_schema_version || "unknown"),
+    // Only used internally to detect known same-version identity conflicts in
+    // the policy builder; never export a raw report or identity object.
+    artifact_identity: detail.artifact_identity,
+    registry: detail.registry,
+    target_platform: detail.target_platform,
     analysis_status: String(detail.analysis_status || "unknown"),
     coverage_percent: numberValue(coverage.coverage_percent),
     risk_score: numberValue(detail.risk_score),
