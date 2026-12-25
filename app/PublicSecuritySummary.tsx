@@ -1,5 +1,6 @@
 import Link from "next/link";
 import ReleaseIdentity from "./extensions/ReleaseIdentity";
+import MarketplaceRemovalNotice from "./extensions/MarketplaceRemovalNotice";
 import ReleaseTimeline from "./extensions/ReleaseTimeline";
 import ui from "./extensions/release.module.css";
 import { reportSummary } from "./registry/reportSummary";
@@ -47,6 +48,7 @@ export default function PublicSecuritySummary({
             id={extension.id}
             version={version}
           />
+          <MarketplaceRemovalNotice id={extension.id} registry={extension.registry} />
           {scanned && Number.isFinite(Date.parse(checked)) ? (
             <p className={ui.context}>
               Checked{" "}
