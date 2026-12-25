@@ -197,7 +197,7 @@ describe("exact-release workspace policy export", () => {
   });
 
   it("refuses selectors or invalid SemVer despite matching scan rows and preserves valid prerelease/build versions", async () => {
-    const invalid = ["*", "latest", "stable", "1.x", "1.2", "1.2.3@linux-x64", "1.2.3\n", "01.2.3", "1.2.3-01"];
+    const invalid = ["*", "latest", "stable", "1.x", "1.2", "1.2.3@linux-x64", "1.2.3\n", "01.2.3", "1.2.3-01", "1.2.3+build.42"];
     const versions = [...invalid, "1.2.3-rc.1+build.42"];
     legacyRows(versions.map((v,i)=>decision("version-"+i,v)), versions.map((v,i)=>scan("version-"+i,v)));
 
@@ -211,10 +211,16 @@ describe("exact-release workspace policy export", () => {
     {sha256:"not-a-digest"},
     {registry:"unrecognized-source"},
     {target_platform:["linux-x64"]},
+    {target_platform:"garbage"},
+    {target_platform:"undefined"},
+    {target_platform:"unavailable"},
+    {target_platform:"unknown"},
     {extension_id:"another.extension"},
     {version:"9.9.9"},
     {verified:false},
     {original_registry_artifact:false},
+    {signature:{metadata_matches_artifact:false}},
+    {signature:{package_integrity:{matched:false}}},
   ])("Cloudflare explicit malformed or negative nested identity cannot be ignored: %j", async (negative) => {
     mocks.authenticated.mockResolvedValue({ user: { id: "fixture-user" }, provider: "cloudflare" });
     mocks.workspace.mockResolvedValue({ decisions: [decision("safe", "1.0.0"), decision("negative", "1.0.0")] });
@@ -230,6 +236,25 @@ describe("exact-release workspace policy export", () => {
     expect(bundle.entries).toEqual([]);
     expect(bundle.unresolved).toHaveLength(2);
     expect(bundle.unresolved[0].reason).toContain("invalid artifact evidence");
+  });
+
+  it.each([
+    {metadata_matches_artifact:false},
+    {package_integrity:{matched:false}},
+  ])("explicit negative signature blocks a unique or repeated immutable scan: %j", async (signature) => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "fixture-user" }, provider: "cloudflare" });
+    const report={scan_id:"same",extension_id:fixtureId,version:"1.0.0",artifact_sha256:digestA,
+      report_json:JSON.stringify({extensions:[{extension_id:fixtureId,version:"1.0.0",analysis_status:"complete",
+        artifact_identity:{registry:"vs-marketplace",target_platform:"linux-x64",sha256:digestA,signature}}]})};
+    mocks.privateDb.mockReturnValue({prepare:()=>({bind:()=>({all:async()=>({results:[report]})})})});
+    mocks.readReport.mockImplementation(async (_id, body) => body);
+    for (const decisions of [[decision("same","1.0.0")],[decision("same","1.0.0"),{...decision("same","1.0.0"),id:"duplicate"}]]) {
+      mocks.workspace.mockResolvedValue({decisions});
+      const { bundle,native }=await exportsForFixture();
+      expect(native["extensions.allowed"]).toEqual({"*":false});
+      expect(bundle.entries).toEqual([]);
+      expect(bundle.unresolved).toHaveLength(decisions.length);
+    }
   });
 
   it.each([
