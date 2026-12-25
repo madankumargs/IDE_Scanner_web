@@ -8,6 +8,14 @@ const entries = snapshot.entries
 export const removalReasons = [...new Set(entries.map(({ reason }) => reason.toLowerCase()))].sort();
 export const removalSnapshotThrough = entries[0]?.date;
 
+// Listing-level history only. Do not infer affected versions or current availability.
+export function findMarketplaceRemovalHistory(id: string, registry: string | null | undefined) {
+  if (registry !== "vs-marketplace") return [];
+  const normalized = id.trim().toLowerCase();
+  if (!normalized) return [];
+  return entries.filter((item) => item.id === normalized);
+}
+
 const pageSize = 40;
 
 export function listMarketplaceRemovals(query: string, reason: string, requestedPage: number) {
