@@ -379,7 +379,7 @@ export type CloudflareGateReadSession = {
 };
 
 /** Read only the pinned generation's bounded public metadata shard for history. */
-export async function getCloudflareGateHistoryMetadata(extensionId: string, session: CloudflareGateReadSession): Promise<Array<Record<string, unknown>> | null> {
+export async function getCloudflareGateHistoryMetadata(extensionId: string, session: CloudflareGateReadSession): Promise<Array<Record<string, unknown>>> {
   const id = extensionId.toLowerCase();
   if (!/^[a-z0-9_-]+[.][a-z0-9_.-]+$/.test(id)) throw new Error("Invalid extension identity.");
   if (session.legacyInventory) {
