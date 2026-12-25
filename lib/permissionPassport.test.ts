@@ -5,6 +5,13 @@ import {
 } from "@/lib/permissionPassport";
 
 describe("permission passport", () => {
+  it("requires authorized category coverage before reporting absence", () => {
+    const input = { extensionId: "p.e", version: "1", scan: { id: "s", analysis_status: "complete", coverage_percent: 100 },
+      verifiedCoverage: { authorizedFullEvidence: true as const, categories: ["network" as const] } };
+    expect(buildPermissionPassport(input).categories.find(c => c.id === "network")?.state).toBe("not_observed");
+    expect(buildPermissionPassport(input).categories.find(c => c.id === "secrets")?.state).toBe("unknown");
+    expect(buildPermissionPassport({ ...input, scan: { ...input.scan, coverage_percent: 75 } }).categories.find(c => c.id === "network")?.state).toBe("unknown");
+  });
   it("always returns the six canonical capability categories", () => {
     const passport = buildPermissionPassport({
       extensionId: "publisher.extension",
@@ -29,7 +36,7 @@ describe("permission passport", () => {
     ).toBe("observed");
     expect(
       passport.categories.find((category) => category.id === "secrets")?.state,
-    ).toBe("not_observed");
+    ).toBe("unknown");
   });
 
   it("distinguishes current, newer-release, pending, and unavailable analysis", () => {
