@@ -111,8 +111,12 @@ const EXACT_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-
 function isExactReleasedVersion(version: string) {
   if (version.length > 128) return false;
   const match = EXACT_VERSION.exec(version);
-  return Boolean(match && match[0] === version && (!match[4] || match[4].split(".").every(part => !/^\d+$/.test(part) || part === "0" || !part.startsWith("0"))));
+  // The native VS Code version selector does not accept build-only suffixes.
+  return Boolean(match && match[0] === version && (!version.includes("+") || match[4]) && (!match[4] || match[4].split(".").every(part => !/^\d+$/.test(part) || part === "0" || !part.startsWith("0"))));
 }
+// Concrete VS Code target platforms; unspecified/unknown markers and arbitrary
+// strings cannot establish exact duplicate artifact identity.
+const EXACT_TARGET_PLATFORMS = new Set(["win32-x64", "win32-arm64", "linux-x64", "linux-arm64", "linux-armhf", "alpine-x64", "alpine-arm64", "darwin-x64", "darwin-arm64", "web", "universal"]);
 const EXPLICIT_REVIEW_CAPABILITIES = new Set([
   "agentic",
   "agent_shell",
@@ -171,7 +175,7 @@ export function buildExtensionPolicyBundle(
         extension_id: extensionId,
         version,
         decision,
-        reason: "An exact SemVer release is required; selectors and version ranges are not deployable.",
+        reason: "An exact released version supported by the native selector is required; ranges and unsupported selectors are not deployable.",
       });
       continue;
     }
@@ -326,13 +330,15 @@ function conflictingReleaseEvidence(decisions: ExtensionPolicyDecisionRow[]): Ma
     const registries = new Set<string>();
     const platforms = new Set<string>();
     const identity = objectValue(row.artifact_identity);
+    const signature = objectValue(identity.signature);
     let invalidIdentity = row.artifact_identity_match === false ||
       (row.artifact_identity != null && (typeof row.artifact_identity !== "object" || Array.isArray(row.artifact_identity))) ||
       (identity.extension_id != null && (typeof identity.extension_id !== "string" || identity.extension_id.toLowerCase() !== id)) ||
       (identity.version != null && identity.version !== version) ||
       (identity.sha256 != null && !validDigest(identity.sha256)) ||
       (row.artifact_sha256 != null && row.artifact_sha256 !== "" && !validDigest(row.artifact_sha256)) ||
-      identity.verified === false || identity.original_registry_artifact === false;
+      identity.verified === false || identity.original_registry_artifact === false ||
+      signature.metadata_matches_artifact === false || objectValue(signature.package_integrity).matched === false;
     if (row.artifact_identity_match !== false) {
       for (const value of [row.artifact_sha256, identity.sha256]) {
         if (validDigest(value)) group.digests.add(value.toLowerCase());
@@ -344,7 +350,7 @@ function conflictingReleaseEvidence(decisions: ExtensionPolicyDecisionRow[]): Ma
       }
       for (const value of [row.target_platform, identity.target_platform]) {
         const platform = typeof value === "string" ? value.toLowerCase() : "";
-        if (/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(platform) && platform.trim() === platform && !["unknown", "unspecified", "none", "null"].includes(platform)) { group.platforms.add(platform); platforms.add(platform); }
+        if (EXACT_TARGET_PLATFORMS.has(platform)) { group.platforms.add(platform); platforms.add(platform); }
         else if (value != null) invalidIdentity = true;
       }
     }
