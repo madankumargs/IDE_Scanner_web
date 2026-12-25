@@ -31,6 +31,8 @@ test("pages without duplicate reports and restores controls after back", async (
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Severity", exact: true })).toHaveValue("high");
   await page.goBack();
+  await expect(page).toHaveURL(/page=2/);
+  await expect(nav).toContainText("Page 2");
   await expect(page.getByRole("combobox", { name: "Severity", exact: true })).toHaveValue("all");
 });
 
