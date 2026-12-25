@@ -118,11 +118,13 @@ export default function InventoryClient({ items, matches, totalCount, resultDesc
     };
   }, []);
 
-  function navigate(next: CatalogControls) {
+  function navigate(next: CatalogControls, replace = false) {
     if (timer.current) clearTimeout(timer.current);
     typing.current = false;
     requested.current = { ...next, query: next.query.trim().slice(0, 200) };
-    router.replace(catalogHref(new URLSearchParams(window.location.search), next) + window.location.hash, { scroll: false });
+    const href = catalogHref(new URLSearchParams(window.location.search), next) + window.location.hash;
+    if (replace) router.replace(href, { scroll: false });
+    else router.push(href, { scroll: false });
   }
   function change(next: CatalogControls, debounce = false) {
     latest.current = next;
@@ -130,7 +132,7 @@ export default function InventoryClient({ items, matches, totalCount, resultDesc
     if (timer.current) clearTimeout(timer.current);
     if (debounce) {
       typing.current = true;
-      timer.current = setTimeout(() => navigate(latest.current), 300);
+      timer.current = setTimeout(() => navigate(latest.current, true), 300);
     } else navigate(next);
   }
   function clear() { change({ ...latest.current, query: "", outcome: "all", severity: "all" }); }
