@@ -1,0 +1,49 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(() => ({ metadata: vi.fn(), notice: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/cloudflareRegistry", () => ({ getCloudflareGateHistoryMetadata: mocks.metadata }));
+vi.mock("@/lib/admin/reportNotices", () => ({ attachGateReportNotice: mocks.notice }));
+import { lookupLastAnalyzed, selectLastAnalyzed } from "./lastAnalyzed";
+import type { CloudflareGateReadSession } from "./cloudflareRegistry";
+
+const item = (version: string, scanned_at: string) => ({ scan_id: `scan-${version}`, extension_id: "Publisher.Tool", version,
+  scanned_at, decision: "allow", artifact_sha256: "a".repeat(64) });
+const charge = vi.fn();
+const session = { generation: "g", budget: { charge } } as unknown as CloudflareGateReadSession;
+beforeEach(() => { vi.resetAllMocks(); mocks.notice.mockImplementation(async ({ scan }) => ({ scan: {
+  ...scan, report_notice: null, report_notice_availability: "available", assessment_current: true,
+} })); });
+
+describe("public historical context", () => {
+  it("selects the latest scan date, excluding the requested version and resolving ties deterministically", () => {
+    expect(selectLastAnalyzed([item("9", "2025-01-01"), item("1", "2026-01-01"), item("2", "2026-01-01"),
+      item("requested", "2027-01-01")], "publisher.tool", "requested")?.scan_id).toBe("scan-2");
+    expect(selectLastAnalyzed([], "publisher.tool", "2")).toBeNull();
+  });
+  it("rejects invalid, foreign and duplicate evidence", () => {
+    const valid = item("1", "2026-01-01");
+    for (const rows of [[{ ...valid, scanned_at: "invalid" }], [{ ...valid, extension_id: "other.tool" }], [valid, valid]]) {
+      expect(() => selectLastAnalyzed(rows, "publisher.tool", "2")).toThrow();
+    }
+  });
+  it("keeps a corrected historical notice visible and links only the exact scan", async () => {
+    const latest = item("1", "2026-01-01T00:00:00Z");
+    mocks.metadata.mockResolvedValue([latest]);
+    mocks.notice.mockResolvedValue({ scan: { report_notice_availability: "available", assessment_current: false,
+      report_notice: { ...latest, state: "corrected" } } });
+    await expect(lookupLastAnalyzed("publisher.tool", "2", session)).resolves.toEqual({
+      scan_id: "scan-1", version: "1", decision: null, scanned_at: latest.scanned_at,
+      report: "/extensions/Publisher.Tool/versions/1/scans/scan-1", applies_to_requested_version: false,
+      notice_state: "corrected", assessment_current: false,
+    });
+    expect(mocks.metadata).toHaveBeenCalledWith("publisher.tool", session);
+    expect(charge).toHaveBeenCalledWith(1024, 1);
+  });
+  it("returns no history for an empty public shard and marks mismatched notices unavailable", async () => {
+    mocks.metadata.mockResolvedValueOnce([]).mockResolvedValueOnce([item("1", "2026-01-01")]);
+    await expect(lookupLastAnalyzed("publisher.tool", "2", session)).resolves.toBeNull();
+    mocks.notice.mockResolvedValue({ scan: { report_notice_availability: "available", assessment_current: true,
+      report_notice: { scan_id: "wrong", state: "resolved" } } });
+    await expect(lookupLastAnalyzed("publisher.tool", "2", session)).resolves.toMatchObject({ notice_state: "unavailable", assessment_current: false });
+  });
+});
