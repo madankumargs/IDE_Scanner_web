@@ -95,7 +95,9 @@ export default function InventoryClient({ items, matches, totalCount, resultDesc
     requested.current = { ...next, query: next.query.trim().slice(0, 200) };
     const href = catalogHref(new URLSearchParams(window.location.search), next) + window.location.hash;
     if (replace) router.replace(href, { scroll: false });
-    else router.push(href, { scroll: false });
+    // Explicit filters start a document navigation so Back after a reload
+    // restores the matching server-rendered rows as well as the URL.
+    else window.location.assign(href);
   }
   function change(next: CatalogControls, debounce = false) {
     latest.current = next;
