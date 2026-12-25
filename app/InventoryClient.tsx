@@ -22,6 +22,7 @@ export default function InventoryClient({ items, matches, totalCount, resultDesc
   const requested = useRef<CatalogControls | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typing = useRef(false);
+  const controlsRef = useRef<HTMLDivElement>(null);
   const { query, outcome, severity, sort } = values;
   const activeFilters = Number(outcome !== "all") + Number(severity !== "all") + Number(Boolean(query.trim()));
   const [account, setAccount] = useState<{ id: string; provider: string } | null>(null);
@@ -68,6 +69,8 @@ export default function InventoryClient({ items, matches, totalCount, resultDesc
   }, [controls]);
 
   useEffect(() => {
+    let restoreTimer: ReturnType<typeof setTimeout> | null = null;
+    let restoreFrame = 0;
     function restore() {
       if (timer.current) clearTimeout(timer.current);
       typing.current = false;
@@ -76,16 +79,36 @@ export default function InventoryClient({ items, matches, totalCount, resultDesc
       const next = parseCatalogControls({ filter: p.get("filter") || "", outcome: p.get("outcome") || "", severity: p.get("severity") || "", sort: p.get("sort") || "" });
       latest.current = next;
       setValues(next);
+      // Browsers may restore native form values after popstate/pageshow.
+      // Reapply the URL state after that restoration, including on BFCache returns.
+      if (restoreTimer) clearTimeout(restoreTimer);
+      cancelAnimationFrame(restoreFrame);
+      restoreTimer = setTimeout(() => {
+        restoreFrame = requestAnimationFrame(() => {
+          const root = controlsRef.current;
+          if (!root || latest.current !== next) return;
+          const input = root.querySelector<HTMLInputElement>("input");
+          if (input) input.value = next.query;
+          for (const key of ["outcome", "severity", "sort"] as const) {
+            const select = root.querySelector<HTMLSelectElement>(`select[name="${key}"]`);
+            if (select) select.value = next[key];
+          }
+        });
+      }, 0);
     }
     function onLink(event: MouseEvent) {
       if (typing.current && event.target instanceof Element && event.target.closest("a[href]")) restore();
     }
     window.addEventListener("popstate", restore);
+    window.addEventListener("pageshow", restore);
     document.addEventListener("click", onLink, true);
     return () => {
       window.removeEventListener("popstate", restore);
+      window.removeEventListener("pageshow", restore);
       document.removeEventListener("click", onLink, true);
       if (timer.current) clearTimeout(timer.current);
+      if (restoreTimer) clearTimeout(restoreTimer);
+      cancelAnimationFrame(restoreFrame);
     };
   }, []);
 
@@ -111,12 +134,12 @@ export default function InventoryClient({ items, matches, totalCount, resultDesc
   function clear() { change({ ...latest.current, query: "", outcome: "all", severity: "all" }); }
 
   return <>
-    <div className={styles.controls}>
-      <label className={styles.filterSearch}><Search/><input value={query} maxLength={200} onChange={event => change({ ...latest.current, query: event.target.value }, true)} placeholder="Filter these public reports" aria-label="Filter public extension reports"/></label>
+    <div className={styles.controls} ref={controlsRef}>
+      <label className={styles.filterSearch}><Search/><input autoComplete="off" value={query} maxLength={200} onChange={event => change({ ...latest.current, query: event.target.value }, true)} placeholder="Filter these public reports" aria-label="Filter public extension reports"/></label>
       <div className={styles.selects}>
-        <label><span>Outcome</span><select value={outcome} onChange={event => change({ ...latest.current, outcome: event.target.value as typeof outcome })}>{outcomes.map(value=><option key={value} value={value}>{value === "all" ? "All outcomes" : labels[value]}</option>)}</select></label>
-        <label><span>Severity</span><select value={severity} onChange={event => change({ ...latest.current, severity: event.target.value as typeof severity })}>{severities.map(value=><option key={value} value={value}>{value === "all" ? "All severities" : title(value)}</option>)}</select></label>
-        <label><span>Sort</span><select value={sort} onChange={event => change({ ...latest.current, sort: event.target.value as typeof sort })}>{catalogSorts.map(value => <option key={value} value={value}>{value === "recent" ? "Recently analyzed" : value === "severity" ? "Highest severity" : "Extension name"}</option>)}</select></label>
+        <label><span>Outcome</span><select name="outcome" autoComplete="off" value={outcome} onChange={event => change({ ...latest.current, outcome: event.target.value as typeof outcome })}>{outcomes.map(value=><option key={value} value={value}>{value === "all" ? "All outcomes" : labels[value]}</option>)}</select></label>
+        <label><span>Severity</span><select name="severity" autoComplete="off" value={severity} onChange={event => change({ ...latest.current, severity: event.target.value as typeof severity })}>{severities.map(value=><option key={value} value={value}>{value === "all" ? "All severities" : title(value)}</option>)}</select></label>
+        <label><span>Sort</span><select name="sort" autoComplete="off" value={sort} onChange={event => change({ ...latest.current, sort: event.target.value as typeof sort })}>{catalogSorts.map(value => <option key={value} value={value}>{value === "recent" ? "Recently analyzed" : value === "severity" ? "Highest severity" : "Extension name"}</option>)}</select></label>
       </div>
     </div>
     <div className={styles.resultMeta}><span><SlidersHorizontal/> {matches.toLocaleString()} of {totalCount.toLocaleString()} reports</span>{activeFilters ? <button onClick={clear}>Clear {activeFilters} filter{activeFilters===1?"":"s"}</button>:<span>{resultDescription}</span>}</div>
