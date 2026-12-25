@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { NextResponse } from "next/server";
 import { isTransientScanCallbackError } from "@/lib/scanCallbackError";
+import { classifyD1ScanQueueError, isD1ProviderError, scanQueueFailureResponse } from "@/lib/d1ScanQueueError";
 import { incompleteArtifactReason, ingestScanBundle } from "@/lib/scanIngest";
 import { serviceDb } from "@/lib/supabase";
 import { cloudflarePrivateAvailable, failCloudflareScan, saveCloudflareScanResult } from "@/lib/cloudflareDeepScan";
@@ -16,15 +17,51 @@ export const maxDuration = 60;
 const MAX_CALLBACK_BYTES = 10 * 1024 * 1024;
 const MAX_DECODED_BYTES = 50 * 1024 * 1024;
 
-async function finishBatch(jobId: string, response: NextResponse) {
+// A storage-capacity failure is not a report validation failure. Use the
+// same explicit D1 classifier as claim/enqueue, but identify the callback
+// state for the operator. Never serialize provider SQL/details or claim that
+// a report was rejected just because durable storage could not accept it.
+type CallbackCompletion = "result_saved" | "processing_completed";
+function callbackD1StorageFailure(error: unknown, completion?: CallbackCompletion): NextResponse | null {
+  if (!isD1ProviderError(error)) return null;
+  const failure = classifyD1ScanQueueError(error);
+  const response = scanQueueFailureResponse(failure);
+  const prefix = completion === "result_saved" ? "Scan result was saved or already existed; "
+    : completion === "processing_completed" ? "Scan callback processing completed; " : "";
+  if (failure === "unclassified") {
+    // Explicit provider provenance but no verified capacity/quota class:
+    // preserve the callback, return a retryable sanitized 503, never invent a
+    // reset time or terminalize an artifact from provider error details.
+    const message = completion
+      ? prefix + "batch reconciliation is temporarily unavailable. Retry this callback."
+      : "Scan result storage is temporarily unavailable. Retry this callback.";
+    return NextResponse.json({ ...response.body, error: message, ...(completion ? { callback_state: completion } : {}) },
+      { status: 503, headers: { ...response.headers, "Retry-After": "2" } });
+  }
+  const message = completion
+    ? prefix + (failure === "storage_capacity"
+      ? "batch reconciliation requires storage capacity recovery. Preserve the callback for replay."
+      : "batch reconciliation is blocked by the D1 daily limit until reset. Preserve the callback for replay.")
+    : failure === "storage_capacity"
+      ? "Scan result storage is at capacity; operator intervention is required. Preserve the callback for replay."
+      : "Scan result storage is paused until the D1 daily limit resets; preserve the callback for replay.";
+  return NextResponse.json({ ...response.body, error: message, ...(completion ? { callback_state: completion } : {}) }, { status: response.status, headers: response.headers });
+}
+
+async function finishBatch(jobId: string, response: NextResponse, completion: CallbackCompletion = "processing_completed") {
   if (runtimeEnv("MULTI_SCAN_ENABLED") !== "true") return response;
   try {
     const db = privateDb();
     if (await reconcileBatchJob(db, jobId)) await startBatchAdmission(db);
     return response;
-  } catch {
-    // The scan result has already committed. Keep the callback retryable
-    // without treating a failed batch update as a rejected scanner report.
+  } catch (error) {
+    // Callback processing returned before reconciliation. A successful
+    // save is durable (including an existing idempotent result), whereas
+    // failure processing can be a no-op. Do not imply every state/event
+    // was committed. Explicit capacity needs operator recovery, not replay
+    // loops or terminal rejection of an already saved result.
+    const storageFailure = callbackD1StorageFailure(error, completion);
+    if (storageFailure) return storageFailure;
     return NextResponse.json({ error: "Batch update is temporarily unavailable." },
       { status: 503, headers: { "Retry-After": "2" } });
   }
@@ -45,6 +82,7 @@ export async function POST(request: Request) {
   if (!secret || supplied.length !== expected.length || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return NextResponse.json({ error: "Invalid scan callback signature." }, { status: 401 });
   let receiptId = "";
   let callbackJobId = "";
+  let cloudflareCallback = false;
   try {
     const encoding = request.headers.get("content-encoding");
     if (encoding && encoding !== "identity" && encoding !== "gzip") {
@@ -80,7 +118,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "bundle is required for a completed scan." }, { status: 400 });
     }
     callbackJobId = payload.job_id;
-    if (cloudflarePrivateAvailable()) {
+    cloudflareCallback = cloudflarePrivateAvailable();
+    if (cloudflareCallback) {
       if (payload.error !== undefined) {
         await failCloudflareScan(payload.job_id, String(payload.error));
         return finishBatch(payload.job_id, NextResponse.json({ status: "failed" }));
@@ -88,7 +127,7 @@ export async function POST(request: Request) {
       const scanId = payload.prepared_report_objects === undefined
         ? await saveCloudflareScanResult(payload.job_id, payload.bundle as Record<string, unknown>)
         : await saveCloudflareScanResult(payload.job_id, payload.bundle as Record<string, unknown>, payload.prepared_report_objects);
-      return finishBatch(payload.job_id, NextResponse.json({ scan_id: scanId }));
+      return finishBatch(payload.job_id, NextResponse.json({ scan_id: scanId }), "result_saved");
     }
     const db = serviceDb();
     const job = await db.from("scan_jobs").select("id,extension_id,version").eq("id", payload.job_id).maybeSingle();
@@ -128,17 +167,25 @@ export async function POST(request: Request) {
     const scanId = await ingestScanBundle(payload.job_id, bundle, receiptId);
     return NextResponse.json({ scan_id: scanId });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : typeof error === "object" && error ? JSON.stringify(error) : "Scan ingestion failed.";
+    if (cloudflareCallback) {
+      // Classify before transient/semantic handling: a failed D1 storage write
+      // must not cause failCloudflareScan or leak raw provider error details.
+      const storageFailure = callbackD1StorageFailure(error);
+      if (storageFailure) return storageFailure;
+    }
     if (isTransientScanCallbackError(error)) {
       return NextResponse.json(
         { error: "Scan result storage is temporarily unavailable. Retry this callback." },
         { status: 503, headers: { "Retry-After": "2" } },
       );
     }
-    if (cloudflarePrivateAvailable() && callbackJobId) {
+    const detail = error instanceof Error ? error.message : typeof error === "object" && error ? JSON.stringify(error) : "Scan ingestion failed.";
+    if (cloudflareCallback && callbackJobId) {
       try {
         await failCloudflareScan(callbackJobId, detail);
-      } catch {
+      } catch (recordError) {
+        const storageFailure = callbackD1StorageFailure(recordError);
+        if (storageFailure) return storageFailure;
         return NextResponse.json({ error: "Scan rejection could not be recorded." }, { status: 503, headers: { "Retry-After": "2" } });
       }
       return finishBatch(callbackJobId, NextResponse.json({ error: detail.slice(0, 2000) }, { status: 422 }));
