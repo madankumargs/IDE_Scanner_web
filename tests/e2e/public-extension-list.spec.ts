@@ -46,10 +46,10 @@ test("public checker reports unavailable service and rejects oversized lists loc
   const submit = page.getByRole("button", { name: "Check versions" });
   await input.fill(Array(31).fill("a.b@1.0").join("\n"));
   await submit.click();
-  await expect(page.getByRole("alert")).toContainText("at most 30 lines");
+  await expect(page.getByRole("alert").filter({ hasText: /at most 30 lines|temporarily unavailable/i })).toContainText("at most 30 lines");
   expect(requests).toBe(0);
   await input.fill("a.b@1.0");
   await submit.click();
-  await expect(page.getByRole("alert")).toContainText("temporarily unavailable");
+  await expect(page.getByRole("alert").filter({ hasText: /at most 30 lines|temporarily unavailable/i })).toContainText("temporarily unavailable");
   expect(requests).toBe(1);
 });
