@@ -13,8 +13,7 @@ for (const view of ["inventory", "history"]) {
     const rows = history ? snapshot.history : snapshot.inventory.items;
     const index = rows.findIndex((row: { scan_id: string }) => exact.endsWith("/" + row.scan_id));
     expect(index).toBeGreaterThanOrEqual(0);
-    const pageNumber = 1 + Math.floor(index / (history ? 24 : 240));
-    await page.goto(`/registry?filter=${id}&page=${pageNumber}${history ? "&view=history" : ""}`);
+    await page.goto(`/registry?filter=${id}${history ? "&view=history" : ""}`);
     const card = page.locator("article").filter({ hasText: id });
     await expect(card).toHaveCount(1);
     await expect(card).toContainText("Classification corrected");
