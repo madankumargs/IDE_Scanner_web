@@ -5,37 +5,26 @@ import { useRouter } from "next/navigation";
 import { reportSummary } from "@/app/registry/reportSummary";
 import { selectPublishedSpotlight } from "@/app/registry/registrySpotlight";
 import { ArrowUpRight, BadgeCheck, CalendarClock, CheckCircle2, Search, ShieldAlert, SlidersHorizontal } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { catalogHref, catalogOutcomes as outcomes, catalogSeverities as severities, catalogSorts, parseCatalogControls, type CatalogControls } from "@/lib/publicCatalogNavigation";
 import ExtensionIcon from "@/app/ExtensionIcon";
 import { deriveTrustTier } from "@/lib/trustTiers";
 import { assessmentPresentation } from "@/lib/publicAssessment";
-import type { PublicInventory, PublicInventoryItem } from "@/lib/productData";
+import type { PublicInventoryItem } from "@/lib/productData";
 import { addBasketItem, basketStorageKey, type BasketItem } from "@/lib/multiScan/client";
 import styles from "@/app/registry/registry.module.css";
 
-const outcomes = ["all", "allow", "review", "block", "incomplete"] as const;
-const severities = ["all", "critical", "high", "medium", "low", "info"] as const;
 const labels = { allow: "Analyzed", review: "Attention", block: "Flagged by policy", incomplete: "Analysis pending" } as const;
-type InventorySort = "recent" | "severity" | "name";
-// Rendering every report at once produced a ~37,000px page. Page in batches.
-const PAGE_SIZE = 24;
-
-export default function InventoryClient({ inventory, totalCount, resultDescription, initialQuery = "", initialOutcome = "all", initialSeverity = "all", initialSort = "recent" }: { inventory: PublicInventory; totalCount?: number; resultDescription?: string; initialQuery?: string; initialOutcome?: (typeof outcomes)[number]; initialSeverity?: (typeof severities)[number]; initialSort?: InventorySort }) {
+export default function InventoryClient({ items, matches, totalCount, resultDescription, controls }: { items: PublicInventoryItem[]; matches: number; totalCount: number; resultDescription: string; controls: CatalogControls }) {
   const router = useRouter();
-  const [query, setQuery] = useState(initialQuery);
-  const [outcome, setOutcome] = useState<(typeof outcomes)[number]>(initialOutcome);
-  const [severity, setSeverity] = useState<(typeof severities)[number]>(initialSeverity);
-  const [sort, setSort] = useState<InventorySort>(initialSort);
-  const rows = useMemo(() => inventory.items.filter((item) => {
-    const matchesText = `${item.display_name} ${item.extension_id} ${item.publisher}`.toLowerCase().includes(query.trim().toLowerCase());
-    return matchesText && (outcome === "all" || assessmentPresentation(item).decision === outcome) && (severity === "all" || item.severity.toLowerCase() === severity);
-  }).sort((a,b) => sort === "name" ? a.display_name.localeCompare(b.display_name) : sort === "severity" ? severityRank(b.severity) - severityRank(a.severity) : b.scanned_at.localeCompare(a.scanned_at)), [inventory.items,outcome,query,severity,sort]);
-  const activeFilters = Number(outcome !== "all") + Number(severity !== "all") + Number(Boolean(query));
-  const [visible, setVisible] = useState(PAGE_SIZE);
-  const filterKey = `${query}|${outcome}|${severity}|${sort}`;
-  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
-  if (prevFilterKey !== filterKey) { setPrevFilterKey(filterKey); setVisible(PAGE_SIZE); }
-  const shown = rows.slice(0, visible);
+  const [values, setValues] = useState(controls);
+  const latest = useRef(controls);
+  const requested = useRef<CatalogControls | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typing = useRef(false);
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const { query, outcome, severity, sort } = values;
+  const activeFilters = Number(outcome !== "all") + Number(severity !== "all") + Number(Boolean(query.trim()));
   const [account, setAccount] = useState<{ id: string; provider: string } | null>(null);
   const [basketCount, setBasketCount] = useState(0);
   const [basketMessage, setBasketMessage] = useState("");
@@ -72,25 +61,91 @@ export default function InventoryClient({ inventory, totalCount, resultDescripti
   }
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (query.trim()) params.set("filter", query.trim()); else params.delete("filter");
-    if (outcome !== "all") params.set("outcome", outcome); else params.delete("outcome");
-    if (severity !== "all") params.set("severity", severity); else params.delete("severity");
-    if (sort !== "recent") params.set("sort", sort); else params.delete("sort");
-    const next = params.toString();
-    window.history.replaceState(window.history.state, "", `${window.location.pathname}${next ? `?${next}` : ""}${window.location.hash}`);
-  }, [outcome, query, severity, sort]);
+    const target = requested.current;
+    if (target && (target.query !== controls.query || target.outcome !== controls.outcome
+      || target.severity !== controls.severity || target.sort !== controls.sort)) return;
+    requested.current = null;
+    if (!typing.current) { latest.current = controls; setValues(controls); }
+  }, [controls]);
+
+  useEffect(() => {
+    let restoreTimer: ReturnType<typeof setTimeout> | null = null;
+    let restoreFrame = 0;
+    function restore() {
+      if (timer.current) clearTimeout(timer.current);
+      typing.current = false;
+      requested.current = null;
+      const p = new URLSearchParams(window.location.search);
+      const next = parseCatalogControls({ filter: p.get("filter") || "", outcome: p.get("outcome") || "", severity: p.get("severity") || "", sort: p.get("sort") || "" });
+      latest.current = next;
+      setValues(next);
+      // Browsers may restore native form values after popstate/pageshow.
+      // Reapply the URL state after that restoration, including on BFCache returns.
+      if (restoreTimer) clearTimeout(restoreTimer);
+      cancelAnimationFrame(restoreFrame);
+      restoreTimer = setTimeout(() => {
+        restoreFrame = requestAnimationFrame(() => {
+          const root = controlsRef.current;
+          if (!root || latest.current !== next) return;
+          const input = root.querySelector<HTMLInputElement>("input");
+          if (input) input.value = next.query;
+          for (const key of ["outcome", "severity", "sort"] as const) {
+            const select = root.querySelector<HTMLSelectElement>(`select[name="${key}"]`);
+            if (select) select.value = next[key];
+          }
+        });
+      }, 0);
+    }
+    function onLink(event: MouseEvent) {
+      if (typing.current && event.target instanceof Element && event.target.closest("a[href]")) restore();
+    }
+    window.addEventListener("popstate", restore);
+    window.addEventListener("pageshow", restore);
+    document.addEventListener("click", onLink, true);
+    return () => {
+      window.removeEventListener("popstate", restore);
+      window.removeEventListener("pageshow", restore);
+      document.removeEventListener("click", onLink, true);
+      if (timer.current) clearTimeout(timer.current);
+      if (restoreTimer) clearTimeout(restoreTimer);
+      cancelAnimationFrame(restoreFrame);
+    };
+  }, []);
+
+  function navigate(next: CatalogControls, replace = false) {
+    if (timer.current) clearTimeout(timer.current);
+    typing.current = false;
+    requested.current = { ...next, query: next.query.trim().slice(0, 200) };
+    const href = catalogHref(new URLSearchParams(window.location.search), next) + window.location.hash;
+    if (replace) router.replace(href, { scroll: false });
+    // Explicit filters start a document navigation so Back after a reload
+    // restores the matching server-rendered rows as well as the URL.
+    else window.location.assign(href);
+  }
+  function change(next: CatalogControls, debounce = false) {
+    latest.current = next;
+    setValues(next);
+    if (timer.current) clearTimeout(timer.current);
+    if (debounce) {
+      typing.current = true;
+      timer.current = setTimeout(() => navigate(latest.current, true), 300);
+    } else navigate(next);
+  }
+  function clear() { change({ ...latest.current, query: "", outcome: "all", severity: "all" }); }
 
   return <>
-    <div className={styles.controls}>
-      <label className={styles.filterSearch}><Search/><input value={query} onChange={(event)=>setQuery(event.target.value)} placeholder="Filter these public reports" aria-label="Filter public extension reports"/></label>
-      <div className={styles.selects}><label><span>Outcome</span><select value={outcome} onChange={(event)=>setOutcome(event.target.value as typeof outcome)}>{outcomes.map(value=><option key={value} value={value}>{value === "all" ? "All outcomes" : labels[value]}</option>)}</select></label><label><span>Severity</span><select value={severity} onChange={(event)=>setSeverity(event.target.value as typeof severity)}>{severities.map(value=><option key={value} value={value}>{value === "all" ? "All severities" : title(value)}</option>)}</select></label><label><span>Sort</span><select value={sort} onChange={(event)=>setSort(event.target.value as typeof sort)}><option value="recent">Recently analyzed</option><option value="severity">Highest severity</option><option value="name">Extension name</option></select></label></div>
+    <div className={styles.controls} ref={controlsRef}>
+      <label className={styles.filterSearch}><Search/><input autoComplete="off" value={query} maxLength={200} onChange={event => change({ ...latest.current, query: event.target.value }, true)} placeholder="Filter these public reports" aria-label="Filter public extension reports"/></label>
+      <div className={styles.selects}>
+        <label><span>Outcome</span><select name="outcome" autoComplete="off" value={outcome} onChange={event => change({ ...latest.current, outcome: event.target.value as typeof outcome })}>{outcomes.map(value=><option key={value} value={value}>{value === "all" ? "All outcomes" : labels[value]}</option>)}</select></label>
+        <label><span>Severity</span><select name="severity" autoComplete="off" value={severity} onChange={event => change({ ...latest.current, severity: event.target.value as typeof severity })}>{severities.map(value=><option key={value} value={value}>{value === "all" ? "All severities" : title(value)}</option>)}</select></label>
+        <label><span>Sort</span><select name="sort" autoComplete="off" value={sort} onChange={event => change({ ...latest.current, sort: event.target.value as typeof sort })}>{catalogSorts.map(value => <option key={value} value={value}>{value === "recent" ? "Recently analyzed" : value === "severity" ? "Highest severity" : "Extension name"}</option>)}</select></label>
+      </div>
     </div>
-    <div className={styles.resultMeta}><span><SlidersHorizontal/> {rows.length} of {(totalCount ?? inventory.items.length).toLocaleString()} reports</span>{activeFilters ? <button onClick={()=>{setQuery("");setOutcome("all");setSeverity("all")}}>Clear {activeFilters} filter{activeFilters===1?"":"s"}</button>:<span>{resultDescription || "Latest report per extension"}</span>}</div>
+    <div className={styles.resultMeta}><span><SlidersHorizontal/> {matches.toLocaleString()} of {totalCount.toLocaleString()} reports</span>{activeFilters ? <button onClick={clear}>Clear {activeFilters} filter{activeFilters===1?"":"s"}</button>:<span>{resultDescription}</span>}</div>
     {basketMessage ? <p className={styles.basketStatus} role="status">{basketMessage} {basketCount ? <Link href="/workspace/multi-scanning">Open Multi-scanning ({basketCount})</Link> : null}</p> : null}
-    <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{shown.map(item=><RegistryCard item={item} key={item.scan_id} onAdd={()=>addToBatch(item)} signedIn={Boolean(account)} />)}</div>
-    {rows.length > visible ? <div className={styles.showMore}><button onClick={()=>setVisible(count=>count+PAGE_SIZE)}>Show {Math.min(PAGE_SIZE, rows.length-visible)} more of {rows.length} reports</button></div> : null}
-    {!rows.length ? <div className={styles.empty}><ShieldAlert/><h3>No reports match this view.</h3><p>Clear the active filters, or search the registry above to find an extension that has not been analyzed yet.</p><button onClick={()=>{setQuery("");setOutcome("all");setSeverity("all")}}>Clear filters</button></div>:null}
+    <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{items.map(item=><RegistryCard item={item} key={item.scan_id} onAdd={()=>addToBatch(item)} signedIn={Boolean(account)} />)}</div>
+    {!items.length ? <div className={styles.empty}><ShieldAlert/><h3>No reports match this view.</h3><p>Clear the active filters, or search the registry above to find an extension that has not been analyzed yet.</p><button onClick={clear}>Clear filters</button></div>:null}
   </>;
 }
 
@@ -115,4 +170,3 @@ function RegistryCard({item,onAdd,signedIn}:{item:PublicInventoryItem;onAdd:()=>
 
 function title(value:string){return value.toLowerCase().replace(/^./,letter=>letter.toUpperCase())}
 function shortDate(value:string){return new Intl.DateTimeFormat("en",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(value))}
-function severityRank(value:string){return ({CRITICAL:5,HIGH:4,MEDIUM:3,LOW:2,INFO:1}[value]||0)}

@@ -37,16 +37,16 @@ function report(overrides: Partial<PublicInventoryItem> = {}): PublicInventoryIt
   };
 }
 
-const { getPublicInventory } = vi.hoisted(() => ({ getPublicInventory: vi.fn() }));
-vi.mock("@/lib/productData", () => ({ getPublicInventory, getPublicAnalysisHistory: vi.fn() }));
+const { loadPublicCatalog } = vi.hoisted(() => ({ loadPublicCatalog: vi.fn() }));
+vi.mock("@/lib/publicCatalogLoader", () => ({ loadPublicCatalog }));
 vi.mock("@/lib/publicMetrics", () => ({ getPublicMetrics: async () => ({}) }));
 vi.mock("@/app/ExtensionSearch", () => ({ default: () => null }));
 vi.mock("@/app/InventoryClient", () => ({ default: () => null }));
 
 async function renderRegistry(items: PublicInventoryItem[]) {
-  getPublicInventory.mockResolvedValueOnce({
-    items,
-    totals: { extensions: items.length, releases: items.length, review: 1, blocked: 0, lastScannedAt: "2026-09-30T00:00:00Z" },
+  loadPublicCatalog.mockResolvedValueOnce({
+    inventory: { items, totals: { extensions: items.length, releases: items.length, review: 1, blocked: 0, lastScannedAt: "2026-09-30T00:00:00Z" } },
+    history: items,
   });
   return renderToStaticMarkup(await ExtensionRegistryPage({ searchParams: Promise.resolve({}) }));
 }
