@@ -4,11 +4,17 @@ const mocks = vi.hoisted(() => ({
   authenticated: vi.fn(),
   role: vi.fn(),
   from: vi.fn(),
+  workspace: vi.fn(),
+  privateDb: vi.fn(),
+  readReport: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ authenticated: mocks.authenticated }));
 vi.mock("@/lib/teams", () => ({ requireTeamRole: mocks.role }));
 vi.mock("@/lib/supabase", () => ({ serviceDb: () => ({ from: mocks.from }) }));
+vi.mock("@/lib/cloudflareWorkspace", () => ({ getWorkspaceState: mocks.workspace }));
+vi.mock("@/lib/cloudflarePrivate", () => ({ privateDb: mocks.privateDb }));
+vi.mock("@/lib/cloudflareGenerationReportReader", () => ({ readGenerationReportJson: mocks.readReport }));
 
 import { GET } from "./route";
 
@@ -83,5 +89,128 @@ describe("enterprise policy bundle API", () => {
       artifact_sha256: "a".repeat(64),
     });
     expect(body.entries[0].capability_contract.requires_explicit_review).toBe(true);
+  });
+});
+
+const fixtureId = "fixture.extension";
+const digestA = "a".repeat(64);
+const digestB = "b".repeat(64);
+const decision = (id: string, version: string, value = "allow") => ({
+  id: "decision-" + id, scan_id: id, extension_id: fixtureId, version, decision: value,
+  updated_at: "2026-12-24T00:00:00.000Z",
+});
+const scan = (id: string, version: string, artifact_sha256 = digestA, analysis_status = "complete") => ({
+  id, extension_id: fixtureId, version, artifact_sha256, analysis_status,
+  scanner_build: "fixture-build", policy_version: "fixture-policy",
+  score_schema_version: "2", coverage_percent: 100, publisher_verified: true,
+});
+function legacyRows(decisions: unknown[], scans: unknown[]) {
+  mocks.from.mockImplementation((table: string) => table === "team_decisions"
+    ? { select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: decisions, error: null }) }) }) }) }
+    : { select: () => ({ in: async () => ({ data: scans, error: null }) }) });
+}
+
+async function exportsForFixture() {
+  const guardrails = await GET(new Request("https://example.invalid/api/teams/team-1/policy-bundle"), context);
+  const native = await GET(new Request("https://example.invalid/api/teams/team-1/policy-bundle?format=vscode"), context);
+  expect(guardrails.status).toBe(200);
+  expect(native.status).toBe(200);
+  expect(guardrails.headers.get("cache-control")).toBe("private, no-store");
+  return { bundle: await guardrails.json(), native: await native.json() };
+}
+
+describe("exact-release workspace policy export", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.authenticated.mockResolvedValue({ user: { id: "fixture-user" }, provider: "supabase" });
+    mocks.role.mockResolvedValue("analyst");
+  });
+
+  it("keeps old approval pinned when a verified publisher has unknown and incomplete newer releases", async () => {
+    legacyRows(
+      [decision("old", "1.0.0"), decision("unknown-new", "1.1.0"), decision("incomplete-new", "1.2.0")],
+      [scan("old", "1.0.0"), scan("incomplete-new", "1.2.0", digestB, "incomplete")],
+    );
+    const { bundle, native } = await exportsForFixture();
+    expect(native).toEqual({
+      "extensions.allowed": { "*": false, [fixtureId]: ["1.0.0"] },
+      "extensions.autoUpdate": false,
+    });
+    expect(bundle.entries).toMatchObject([{ version: "1.0.0", artifact_sha256: digestA }]);
+    expect(bundle.unresolved.map((row: { version: string }) => row.version)).toEqual(["1.1.0", "1.2.0"]);
+  });
+
+  it("withholds a same-version digest collision from both exports while retaining a separately approved release", async () => {
+    legacyRows(
+      [decision("first", "1.1.0"), decision("variant", "1.1.0"), decision("safe", "1.0.0")],
+      [scan("first", "1.1.0"), scan("variant", "1.1.0", digestB), scan("safe", "1.0.0")],
+    );
+    const { bundle, native } = await exportsForFixture();
+    expect(native["extensions.allowed"]).toEqual({ "*": false, [fixtureId]: ["1.0.0"] });
+    expect(bundle.entries).toMatchObject([{ version: "1.0.0", artifact_sha256: digestA }]);
+    expect(bundle.unresolved).toHaveLength(2);
+    expect(bundle.unresolved.every((item: {reason: string}) => item.reason.includes("disagree"))).toBe(true);
+  });
+
+  it("does not infer equivalence when multiple complete same-digest reports lack registry/platform identity", async () => {
+    legacyRows([decision("first", "1.0.0"), decision("second", "1.0.0")], [scan("first", "1.0.0"), scan("second", "1.0.0")]);
+    const { bundle, native } = await exportsForFixture();
+    expect(native["extensions.allowed"]).toEqual({ "*": false });
+    expect(bundle.entries).toEqual([]);
+    expect(bundle.unresolved).toHaveLength(2);
+    expect(bundle.unresolved[0].reason).toContain("equivalence is not established");
+  });
+
+  it("retains one deployable approval when a duplicate decision has no usable artifact evidence", async () => {
+    legacyRows([decision("empty", "1.0.0"), decision("safe", "1.0.0")], [scan("empty", "1.0.0", ""), scan("safe", "1.0.0")]);
+    const { bundle, native } = await exportsForFixture();
+    expect(native["extensions.allowed"]).toEqual({ "*": false, [fixtureId]: ["1.0.0"] });
+    expect(bundle.entries).toMatchObject([{ version: "1.0.0", artifact_sha256: digestA }]);
+    expect(bundle.unresolved).toHaveLength(1);
+  });
+
+  it.each(["review", "block"])("does not export a version where another exact report is %s", async (deny) => {
+    legacyRows(
+      [decision("allow", "1.1.0"), decision("deny", "1.1.0", deny)],
+      [scan("allow", "1.1.0"), scan("deny", "1.1.0")],
+    );
+    const { bundle, native } = await exportsForFixture();
+    expect(native["extensions.allowed"]).toEqual({ "*": false });
+    expect(bundle.entries).toEqual([]);
+    expect(bundle.unresolved[0]).toMatchObject({ version: "1.1.0", reason: expect.stringContaining("review or blocks") });
+  });
+
+  it("refuses a wildcard or latest selector despite a matching scan row", async () => {
+    legacyRows(
+      [decision("wild", "*"), decision("latest", "latest")],
+      [scan("wild", "*"), scan("latest", "latest")],
+    );
+    const { bundle, native } = await exportsForFixture();
+    expect(native["extensions.allowed"]).toEqual({ "*": false });
+    expect(bundle.entries).toEqual([]);
+    expect(bundle.unresolved).toHaveLength(2);
+  });
+
+  it.each([
+    ["vs-marketplace", "openvsx", "linux-x64", "linux-x64", false],
+    ["vs-marketplace", "vs-marketplace", "linux-x64", "win32-x64", false],
+    ["vs-marketplace", "vs-marketplace", "linux-x64", "linux-x64", true],
+  ] as const)("Cloudflare exact report registry/platform parity %s %s %s %s", async (leftRegistry, rightRegistry, leftPlatform, rightPlatform, permitted) => {
+    mocks.authenticated.mockResolvedValue({ user: { id: "fixture-user" }, provider: "cloudflare" });
+    mocks.workspace.mockResolvedValue({ decisions: [decision("first", "1.0.0"), decision("second", "1.0.0")] });
+    const storedReport = (id: string, registry: string, target_platform: string) => ({
+      scan_id: id, extension_id: fixtureId, version: "1.0.0", artifact_sha256: digestA,
+      report_json: JSON.stringify({ metadata: { scanner_build: "fixture-build" }, extensions: [{
+        extension_id: fixtureId, version: "1.0.0", analysis_status: "complete",
+        artifact_identity: { registry, target_platform, sha256: digestA },
+      }] }),
+    });
+    const reports = [storedReport("first", leftRegistry, leftPlatform), storedReport("second", rightRegistry, rightPlatform)];
+    mocks.privateDb.mockReturnValue({ prepare: () => ({ bind: () => ({ all: async () => ({ results: reports, success: true }) }) }) });
+    mocks.readReport.mockImplementation(async (_id, body) => body);
+    const { bundle, native } = await exportsForFixture();
+    expect(native["extensions.allowed"]).toEqual(permitted ? { "*": false, [fixtureId]: ["1.0.0"] } : { "*": false });
+    expect(bundle.entries).toHaveLength(permitted ? 1 : 0);
+    expect(bundle.unresolved).toHaveLength(permitted ? 0 : 2);
   });
 });
