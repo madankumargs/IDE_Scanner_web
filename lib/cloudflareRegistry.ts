@@ -377,6 +377,23 @@ export type CloudflareGateReadSession = {
   allowCompatibilityReads: boolean;
   legacyInventory: Record<string, unknown> | null;
 };
+
+/** Read only the pinned generation's bounded public metadata shard for history. */
+export async function getCloudflareGateHistoryMetadata(extensionId: string, session: CloudflareGateReadSession): Promise<Array<Record<string, unknown>>> {
+  const id = extensionId.toLowerCase();
+  if (!/^[a-z0-9_-]+[.][a-z0-9_.-]+$/.test(id)) throw new Error("Invalid extension identity.");
+  if (session.legacyInventory) {
+    const metadata = projectLegacyExtensionMetadata(null, session.legacyInventory, id);
+    if (!metadata) return [];
+    if (!Array.isArray(metadata.items)) throw new Error("Public history unavailable.");
+    return metadata.items;
+  }
+  const shard = await readGateGenerationPayload(session, "section", extensionMetadataSection(id), true);
+  if (shard.status === "missing") return [];
+  const metadata = shard.status === "present" ? parseExtensionMetadata(parsedRecord(shard.payload), id) : null;
+  if (!metadata || !Array.isArray(metadata.items)) throw new Error("Public history unavailable.");
+  return metadata.items;
+}
 type GateEvidenceProof =
   | { status: "found"; generation: string; item: Record<string, unknown> }
   | { status: "missing"; generation: string }
