@@ -3,7 +3,10 @@ import { reportSummary } from "@/app/registry/reportSummary";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import ExtensionSearch from "@/app/ExtensionSearch";
 import InventoryClient from "@/app/InventoryClient";
-import { getPublicAnalysisHistory, getPublicInventory } from "@/lib/productData";
+import { loadPublicCatalog } from "@/lib/publicCatalogLoader";
+import { filterSortPage } from "@/lib/publicCatalogQuery";
+import { catalogHref, catalogQuery, parseCatalogControls } from "@/lib/publicCatalogNavigation";
+import type { PublicInventory } from "@/lib/productData";
 import { getPublicMetrics } from "@/lib/publicMetrics";
 import { getDiscoverablePublicReleases } from "@/lib/publicReleaseDiscovery";
 import { publishedAnalysisAge, selectPublishedSpotlight } from "@/app/registry/registrySpotlight";
@@ -11,49 +14,36 @@ import styles from "@/app/registry/registry.module.css";
 
 const popular = ["GitHub Copilot", "Cline", "Continue", "ESLint", "Docker"];
 
-const HISTORY_PAGE_SIZE = 24;
-const INVENTORY_PAGE_SIZE = 240;
-const outcomes = new Set(["all", "allow", "review", "block", "incomplete"]);
-const severities = new Set(["all", "critical", "high", "medium", "low", "info"]);
-const sorts = new Set(["recent", "severity", "name"]);
+const emptyInventory: PublicInventory = { availability: "unavailable", items: [], totals: { extensions: 0, releases: 0, complete: 0, allowed: 0, expected: 0, investigate: 0, review: 0, blocked: 0, lastScannedAt: null } };
 
 export default async function ExtensionRegistryPage({ searchParams }: { searchParams: Promise<{ q?: string; view?: string; page?: string; retry?: string; filter?: string; outcome?: string; severity?: string; sort?: string }> }) {
-  const { q, view, page: rawPage, retry, filter, outcome: rawOutcome, severity: rawSeverity, sort: rawSort } = await searchParams;
+  const { q: rawQuery, view, page: rawPage, filter, outcome: rawOutcome, severity: rawSeverity, sort: rawSort } = await searchParams;
+  const q = typeof rawQuery === "string" ? rawQuery.slice(0, 200) : "";
   const historyView = view === "history";
-  const page = Math.max(1, Number.parseInt(rawPage || "1", 10) || 1);
-  const initialQuery = String(filter || "").trim();
-  const initialOutcome = outcomes.has(rawOutcome || "") ? rawOutcome as "all" | "allow" | "review" | "block" | "incomplete" : "all";
-  const initialSeverity = severities.has(rawSeverity || "") ? rawSeverity as "all" | "critical" | "high" | "medium" | "low" | "info" : "all";
-  const initialSort = sorts.has(rawSort || "") ? rawSort as "recent" | "severity" | "name" : "recent";
-  const inventory = await getPublicInventory(INVENTORY_PAGE_SIZE, historyView ? 0 : (page - 1) * INVENTORY_PAGE_SIZE, retry === "1");
-  const unavailable = inventory.availability === "unavailable";
-  const retryParams = new URLSearchParams({ retry: "1", ...(q ? { q } : {}), ...(view ? { view } : {}), ...(rawPage ? { page: rawPage } : {}) });
+  const controls = parseCatalogControls({ filter, outcome: rawOutcome, severity: rawSeverity, sort: rawSort });
+  const catalog = await loadPublicCatalog();
+  const inventory = catalog?.inventory || emptyInventory;
+  const unavailable = !catalog;
+  const result = filterSortPage(historyView ? catalog?.history || [] : inventory.items, catalogQuery(controls, rawPage));
+  const page = result.page;
+  const base = new URLSearchParams();
+  if (q) base.set("q", q);
+  if (historyView) base.set("view", "history");
+  const pageHref = (nextPage: number) => catalogHref(base, controls, nextPage);
+  const retryParams = new URLSearchParams(pageHref(page).split("?")[1] || "");
+  retryParams.set("retry", "1");
   const [metrics, discoverableReleases] = await Promise.all([
     getPublicMetrics(),
-    !unavailable && !historyView && page === 1 && !q && !initialQuery && initialOutcome === "all"
-      && initialSeverity === "all" && initialSort === "recent"
+    !unavailable && !historyView && page === 1 && !q && !controls.query && controls.outcome === "all"
+      && controls.severity === "all" && controls.sort === "recent"
       ? getDiscoverablePublicReleases().catch(() => [])
       : [],
   ]);
-  const history = historyView ? await getPublicAnalysisHistory(HISTORY_PAGE_SIZE, (page - 1) * HISTORY_PAGE_SIZE) : null;
-  const reportInventory = history ? { ...inventory, items: history.items } : inventory;
   const reviewCount = inventory.totals.review + inventory.totals.blocked;
   // Keep historical reports linkable on their cards without featuring them as current.
   const spotlight = selectPublishedSpotlight(inventory.items.filter(item =>
     item.assessment_current !== false && item.report_notice_availability !== "unavailable"));
   const freshness = publishedAnalysisAge(inventory.totals.lastScannedAt);
-  const pageParams = new URLSearchParams();
-  if (q) pageParams.set("q", q);
-  if (view) pageParams.set("view", view);
-  if (initialQuery) pageParams.set("filter", initialQuery);
-  if (initialOutcome !== "all") pageParams.set("outcome", initialOutcome);
-  if (initialSeverity !== "all") pageParams.set("severity", initialSeverity);
-  if (initialSort !== "recent") pageParams.set("sort", initialSort);
-  const pageHref = (nextPage: number) => {
-    const params = new URLSearchParams(pageParams);
-    if (nextPage > 1) params.set("page", String(nextPage)); else params.delete("page");
-    return `/registry${params.toString() ? `?${params.toString()}` : ""}`;
-  };
   return <main className={styles.page} data-registry data-ui-controls>
     <section className={styles.registryHeader}>
       <div className={styles.heroCopy}>
@@ -83,10 +73,18 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
 
     <section className={styles.catalog}>
       <h2>{historyView ? "Release history" : "Recent checks"}</h2>
-      <nav className={styles.viewTabs} aria-label="Registry report view"><Link className={!historyView ? styles.viewTabActive : ""} href="/registry">Current public reports {!unavailable ? <strong>{inventory.totals.releases.toLocaleString()}</strong> : null}</Link><Link className={historyView ? styles.viewTabActive : ""} href="/registry?view=history">Published report history <strong>{history?.total.toLocaleString() || "Browse"}</strong></Link></nav>
-      {!unavailable ? <InventoryClient inventory={reportInventory} totalCount={history?.total ?? inventory.totals.releases} resultDescription={historyView ? "Results by version" : "Latest report per extension"} initialQuery={initialQuery} initialOutcome={initialOutcome} initialSeverity={initialSeverity} initialSort={initialSort}/> : null}
-      {!unavailable && history && history.total > HISTORY_PAGE_SIZE ? <nav className={styles.pageNav} aria-label="Published report pages"><span>Page {page} of {Math.ceil(history.total / HISTORY_PAGE_SIZE)}</span>{page > 1 ? <Link href={`/registry?view=history&page=${page - 1}`}>Previous</Link> : null}{page * HISTORY_PAGE_SIZE < history.total ? <Link href={`/registry?view=history&page=${page + 1}`}>Next</Link> : null}</nav> : null}
-      {!unavailable && !historyView && inventory.totals.releases > INVENTORY_PAGE_SIZE ? <nav className={styles.pageNav} aria-label="Current public report pages"><span>Page {page} of {Math.ceil(inventory.totals.releases / INVENTORY_PAGE_SIZE)}</span>{page > 1 ? <Link href={pageHref(page - 1)}>Previous</Link> : null}{page * INVENTORY_PAGE_SIZE < inventory.totals.releases ? <Link href={pageHref(page + 1)}>Next</Link> : null}</nav> : null}
+      <nav className={styles.viewTabs} aria-label="Registry report view">
+        <Link className={!historyView ? styles.viewTabActive : ""} href={catalogHref(new URLSearchParams(q ? { q } : {}), controls)}>Current public reports {!unavailable ? <strong>{inventory.totals.releases.toLocaleString()}</strong> : null}</Link>
+        <Link className={historyView ? styles.viewTabActive : ""} href={catalogHref(new URLSearchParams({ ...(q ? { q } : {}), view: "history" }), controls)}>Published report history <strong>{catalog ? catalog.history.length.toLocaleString() : "Browse"}</strong></Link>
+      </nav>
+      {!unavailable ? <>
+        <InventoryClient items={result.items} matches={result.matches} totalCount={result.total} resultDescription={historyView ? "Results by version" : "Current public reports"} controls={controls}/>
+        {result.pages > 1 ? <nav className={styles.pageNav} aria-label={historyView ? "Published report pages" : "Current public report pages"}>
+          <span>Page {page} of {result.pages}</span>
+          {page > 1 ? <Link href={pageHref(page - 1)} prefetch={false}>Previous</Link> : null}
+          {page < result.pages ? <Link href={pageHref(page + 1)} prefetch={false}>Next</Link> : null}
+        </nav> : null}
+      </> : null}
       {discoverableReleases.length > 0 ? (
         <nav className={styles.popular} aria-label="Published release reviews">
           <span>Published release reviews</span>
@@ -97,7 +95,7 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
       ) : null}
     </section>
 
-    {spotlight && !unavailable && !historyView && !q && page === 1 ? <section className={[styles.signalRoom, "gr:grid gr:md:grid-cols-[2fr_3fr] gr:gap-8 gr:lg:gap-16 gr:items-center"].join(" ")}>
+    {spotlight && !unavailable && !historyView && !q && !controls.query && controls.outcome === "all" && controls.severity === "all" && controls.sort === "recent" && page === 1 ? <section className={[styles.signalRoom, "gr:grid gr:md:grid-cols-[2fr_3fr] gr:gap-8 gr:lg:gap-16 gr:items-center"].join(" ")}>
       <div className={styles.signalIntro}>
         <span className={styles.eyebrow}><i/> Featured report</span>
         <h2>{spotlight.needsReview ? "Why this update needs review" : "Inside a report"}</h2>
