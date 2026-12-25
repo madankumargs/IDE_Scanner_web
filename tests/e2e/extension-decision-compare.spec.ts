@@ -41,18 +41,24 @@ for (const count of [2, 3]) {
 }
 
 test("a missing pinned scan can be retried independently", async ({ page }) => {
-  let attempts = 0;
+  let missing = true;
+  let otherRequests = 0;
   await page.route("**/api/public/extension-compare?*", async route => {
     const id = new URL(route.request().url()).searchParams.get("id");
     const pin = pins.find(p => p.id === id)!;
-    if (id === pins[0].id && attempts++ === 0) await route.fulfill({ status: 404, json: { error: "Unavailable" } });
+    if (id === pins[1].id) otherRequests++;
+    if (id === pins[0].id && missing) await route.fulfill({ status: 404, json: { error: "Unavailable" } });
     else await route.fulfill({ json: { items: [result(pin)] } });
   });
   await page.goto(comparisonHref(pins.slice(0, 2)));
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("article").getByRole("alert")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open exact scan (sign-in required)" })).toHaveCount(1);
+  // Strict Mode can repeat initial reads. Keep the scan unavailable until Retry.
+  const beforeRetry = otherRequests;
+  missing = false;
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByRole("link", { name: "Open exact scan (sign-in required)" })).toHaveCount(2);
+  expect(otherRequests).toBe(beforeRetry);
 });
 
 test("opening a public comparison scan returns through sign-in to the exact scan", async ({ page }) => {
