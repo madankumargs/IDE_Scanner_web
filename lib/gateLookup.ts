@@ -1,4 +1,5 @@
 import { attachGateReportNotice } from "@/lib/admin/reportNotices";
+import { lookupLastAnalyzed, type LastAnalyzed } from "@/lib/lastAnalyzed";
 import { beginCloudflareGateRead, cloudflareGateGenerationStillCurrent, getCloudflareRegistryGateEvidence, type CloudflareGateReadSession } from "@/lib/cloudflareRegistry";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
 import { gateTargetPlatform, parseGateRelationshipReview, projectGateRelationshipReview } from "@/lib/gateRelationshipReview.mjs";
@@ -17,6 +18,8 @@ export type GateResult = {
   reason: string;
   report: string | null;
   scan_id: unknown;
+  last_analyzed?: LastAnalyzed | null;
+  last_analyzed_status?: "available" | "unavailable" | "not_requested";
   checked: Record<string, unknown>;
   relationship_review: {
     declared: number;
@@ -126,8 +129,15 @@ export async function lookupGateVerdict(check: GateCheck, failOnUnreviewed: bool
   const proof = await getCloudflareRegistryGateEvidence(check.extension, check.version, hasAccuracyGateAttestation, session.allowCompatibilityReads, session);
   if (proof.status === "unavailable" || proof.generation !== session.generation) throw new GateLookupUnavailableError();
   if (proof.status === "missing") {
+    let result: GateResult;
+    try {
+      result = { ...formatGateResult(check, null, failOnUnreviewed),
+        last_analyzed: await lookupLastAnalyzed(check.extension, check.version, session), last_analyzed_status: "available" };
+    } catch {
+      result = { ...formatGateResult(check, null, failOnUnreviewed), last_analyzed: null, last_analyzed_status: "unavailable" };
+    }
     if(ownsSession)await assertGateLookupSessionCurrent(session);
-    return formatGateResult(check, null, failOnUnreviewed);
+    return result;
   }
   const item = proof.item;
   const storedCoverage = objectValue(item.analysis_coverage);
@@ -147,5 +157,5 @@ export async function lookupGateVerdict(check: GateCheck, failOnUnreviewed: bool
   const product = await attachGateReportNotice({ scan });
   if (!product?.scan || typeof product.scan !== "object" || Array.isArray(product.scan)) throw new GateLookupUnavailableError();
   if(ownsSession)await assertGateLookupSessionCurrent(session);
-  return formatGateResult(check, product.scan as ScanRow, failOnUnreviewed);
+  return { ...formatGateResult(check, product.scan as ScanRow, failOnUnreviewed), last_analyzed: null, last_analyzed_status: "not_requested" };
 }
