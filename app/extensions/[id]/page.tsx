@@ -1,4 +1,5 @@
 import ReleaseIdentity from "../ReleaseIdentity";
+import MarketplaceRemovalNotice from "../MarketplaceRemovalNotice";
 import ui from "../release.module.css";
 import { reportSummary } from "@/app/registry/reportSummary";
 import type { ReportNotice } from "@/lib/admin/reportNotices";
@@ -92,6 +93,7 @@ export default async function ExtensionPage({ params }: { params: Promise<{ id: 
             version={version}
             label="Extension profile"
           />
+          <MarketplaceRemovalNotice id={product.extension.id} registry={product.extension.registry} />
           <div className={ui.facts}>
             <span>
               <strong>{formatCount(product.extension.installs)}</strong> installs
