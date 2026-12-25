@@ -1,5 +1,6 @@
 import 'server-only';
 import { publishedReportCorrection } from '@/lib/publishedReportCorrections';
+import { projectPublicAssessment } from '@/lib/publicAssessment';
 import { privateDb } from '@/lib/cloudflarePrivate';
 import { auditedMutation, OperationError, requiredText, revision } from './mutations';
 export type ReportNotice = {scan_id:string;extension_id:string;version:string;artifact_sha256:string;state:string;public_note:string;revision:number;updated_at:string;reference_url?:string};
@@ -10,10 +11,14 @@ export async function attachReportNotice(product:Record<string,unknown>|null):Pr
  if(!product?.scan||typeof product.scan!=='object')return product;
  const scan=product.scan as Record<string,unknown>;
  const scanId=String(scan.id||'');
- const correction=publishedReportCorrection(scanId);
- if(correction)return{...product,scan:{...scan,report_notice:correction,report_notice_availability:'available',assessment_current:false}};
- try{const notice=await reportNotice(scanId);return{...product,scan:{...scan,report_notice:notice,report_notice_availability:'available',assessment_current:!notice||notice.state==='resolved'}};}
- catch{return{...product,scan:{...scan,report_notice_availability:'unavailable'}};}
+ let notice: ReportNotice | null=null, available=Boolean(scanId);
+ if(scanId&&!publishedReportCorrection(scanId)) {
+  try{notice=await reportNotice(scanId);} catch{available=false;}
+ }
+ const projection=projectPublicAssessment({scan_id:scanId,extension_id:String(scan.extension_id||''),
+  version:String(scan.version||''),artifact_sha256:String(scan.artifact_sha256||'')},notice,available);
+ return {...product,scan:{...scan,report_notice:projection.report_notice,
+  report_notice_availability:projection.report_notice_availability,assessment_current:projection.assessment_current}};
 }
 
 // Gate decisions need only current exact notice identity/state. Avoid loading

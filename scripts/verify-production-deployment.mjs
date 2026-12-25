@@ -11,6 +11,7 @@ export async function verifyProductionDeployment({ origin = process.env.GUARDRAI
   await checkApplicationShells(base, fetchImpl, checks);
   await checkPublicStatus(base, fetchImpl, checks);
   await checkGateValidation(base, fetchImpl, checks);
+  await checkPublishedGates(base, fetchImpl, checks);
   await checkMcpBoundary(base, fetchImpl, mcpBearerToken, checks);
   const failed = checks.filter((check) => check.ok === false);
   if (failed.length) throw new Error(`Production contract verification failed: ${failed.map((check) => `${check.name}: ${check.detail}`).join("; ")}`);
@@ -54,6 +55,31 @@ async function checkGateValidation(base, fetchImpl, checks) {
   const response = await request(fetchImpl, new URL("/api/gate", base));
   const body = await json(response);
   checks.push({ name: "gate-validation", ok: response.status === 400 && typeof body?.error === "string", detail: response.status === 400 ? "Gate rejects an incomplete exact-release request." : `Expected HTTP 400, received ${response.status}` });
+}
+
+async function checkPublishedGates(base, fetchImpl, checks) {
+  async function read(extension, version) {
+    const url = new URL("/api/gate", base);
+    url.searchParams.set("extension", extension);
+    url.searchParams.set("version", version);
+    const response = await request(fetchImpl, url);
+    const body = await json(response);
+    const checked = body?.checked;
+    if (checked?.extension_id?.toLowerCase() !== extension.toLowerCase() || checked.version !== version ||
+      !body.scan_id || !/^[a-f0-9]{64}$/i.test(checked.artifact_sha256) ||
+      body.report !== `/extensions/${checked.extension_id}/versions/${version}/scans/${body.scan_id}` ||
+      !((response.status === 422 && body.verdict === "fail") || (response.status === 200 && body.verdict === "pass"))) return null;
+    return { verdict: body.verdict, decision: body.decision, report: body.report, hash: checked.artifact_sha256, scan: body.scan_id };
+  }
+  const mixed = await read("Blackboxapp.blackbox", "2.8.53");
+  const lower = await read("blackboxapp.blackbox", "2.8.53");
+  const same = Boolean(mixed && lower && mixed.report === lower.report && mixed.hash === lower.hash &&
+    mixed.verdict === lower.verdict && mixed.decision === lower.decision);
+  checks.push({ name: "gate-casing", ok: same, detail: same ? "Same published scan and verdict." : "Blackbox exact gate missing or inconsistent across casing." });
+
+  const corrected = await read("redhat.fabric8-analytics", "1.1.0");
+  const blocked = corrected?.scan === "02dbeb9d-d7a9-4dac-b9fa-52358078e54b" && corrected.verdict === "fail";
+  checks.push({ name: "gate-correction", ok: blocked, detail: blocked ? "Corrected scan requires review." : "Check corrected scan identity and gate before deployment." });
 }
 
 async function checkMcpBoundary(base, fetchImpl, mcpBearerToken, checks) {

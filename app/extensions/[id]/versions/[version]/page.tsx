@@ -41,7 +41,7 @@ export default async function VersionPage({ params }: Props) {
   const fullAnalysisHref = scanId ? `/extensions/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/scans/${encodeURIComponent(scanId)}` : undefined;
   const versions = scan
     ? extensionProduct.versions.map((item) => String(item.version || "") === version
-      ? { ...item, latest_scan_id: scan.id, scan_state: scan.analysis_status, decision: scan.decision, coverage_percent: scan.coverage_percent, scanned_at: scan.scanned_at || scan.created_at }
+      ? { ...item, latest_scan_id: scan.id, scan_state: scan.analysis_status, decision: scan.assessment_current === false ? "incomplete" : scan.decision, coverage_percent: scan.coverage_percent, scanned_at: scan.scanned_at || scan.created_at }
       : item)
     : extensionProduct.versions;
   // Authentication is intentionally resolved by the full-analysis route. A

@@ -74,8 +74,8 @@ export function formatGateResult(check: GateCheck, scan: ScanRow, failOnUnreview
     version,
     verdict,
     decision,
-    severity: typeof scan.severity === "string" && scan.severity.length<=64 ? scan.severity : null,
-    public_outcome: typeof scan.public_outcome === "string" && scan.public_outcome.length<=64 ? scan.public_outcome : null,
+    severity: !noticeBlocks && typeof scan.severity === "string" && scan.severity.length<=64 ? scan.severity : null,
+    public_outcome: !noticeBlocks && typeof scan.public_outcome === "string" && scan.public_outcome.length<=64 ? scan.public_outcome : null,
     coverage_percent: Number(scan.coverage_percent || 0),
     reason: noticeBlocks ? "The assessment has an active report notice or its current notice status could not be verified. Human review is required."
       : decision !== "allow" ? evaluated.reason
@@ -83,7 +83,7 @@ export function formatGateResult(check: GateCheck, scan: ScanRow, failOnUnreview
       : requiresRelationshipReview
       ? "The parent release is allowed, but declared related extensions lack completed current exact-release policy evidence. Acquisition alone is not approval; separately review each related release."
       : "Current attested public analysis allows this exact release.",
-    report: `/extensions/${encodeURIComponent(extension)}/versions/${encodeURIComponent(version)}/scans/${encodeURIComponent(String(scan.id))}`,
+    report: `/extensions/${encodeURIComponent(String(scan.extension_id || extension))}/versions/${encodeURIComponent(version)}/scans/${encodeURIComponent(String(scan.id))}`,
     scan_id: scan.id,
     checked: { extension_id: scan.extension_id, version: scan.version,
       ...(typeof scan.scanned_at === "string" && scan.scanned_at.length<=64 ? {scanned_at:scan.scanned_at} : {}),
