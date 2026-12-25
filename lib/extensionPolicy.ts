@@ -103,8 +103,16 @@ export type ExtensionPolicyBundle = {
 };
 
 const SHA256 = /^[a-f0-9]{64}$/i;
+function validDigest(value: unknown): value is string { return typeof value === "string" && value.length === 64 && SHA256.test(value); }
 const EXTENSION_ID = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+$/;
-const EXACT_VERSION = /^[\w.+-]{1,64}$/;
+// VS Code extension manifests require SemVer; do not emit values that can
+// act as a selector, range, platform annotation, or invalidate native policy.
+const EXACT_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+function isExactReleasedVersion(version: string) {
+  if (version.length > 128) return false;
+  const match = EXACT_VERSION.exec(version);
+  return Boolean(match && match[0] === version && (!match[4] || match[4].split(".").every(part => !/^\d+$/.test(part) || part === "0" || !part.startsWith("0"))));
+}
 const EXPLICIT_REVIEW_CAPABILITIES = new Set([
   "agentic",
   "agent_shell",
@@ -141,7 +149,7 @@ export function buildExtensionPolicyBundle(
   for (const row of decisions) {
     const decision = String(row.decision || "").toLowerCase();
     const extensionId = String(row.extension_id || "").trim();
-    const version = String(row.version || "").trim();
+    const version = String(row.version || "");
     const key = `${extensionId.toLowerCase()}@${version}`;
 
     if (decision !== "allow" && decision !== "exception") continue;
@@ -157,13 +165,13 @@ export function buildExtensionPolicyBundle(
       });
       continue;
     }
-    if (!EXACT_VERSION.test(version) || ["latest", "unknown"].includes(version.toLowerCase())) {
+    if (!isExactReleasedVersion(version)) {
       unresolved.push({
         decision_id: String(row.id || "unknown"),
         extension_id: extensionId,
         version,
         decision,
-        reason: "An exact version is required; a latest-version approval is not deployable.",
+        reason: "An exact SemVer release is required; selectors and version ranges are not deployable.",
       });
       continue;
     }
@@ -186,7 +194,7 @@ export function buildExtensionPolicyBundle(
     }
 
     const artifactSha256 = String(row.artifact_sha256 || "").toLowerCase();
-    if (!SHA256.test(artifactSha256)) {
+    if (!validDigest(artifactSha256)) {
       unresolved.push({
         decision_id: String(row.id || "unknown"),
         extension_id: extensionId,
@@ -300,38 +308,54 @@ export function buildExtensionPolicyBundle(
 
 // VS Code's native settings cannot distinguish bytes, registries or target
 // platforms sharing an ID/version. Keep the entire version out of both
-// exports when its known workspace evidence disagrees; a missing digest is
-// not a second verified artifact. Multiple otherwise deployable approvals
-// require known registry and platform identity before deduplication.
+// exports when its workspace evidence disagrees or cannot prove equivalence.
+// Multiple approvals may deduplicate only by the same matched immutable scan
+// or the same complete known digest/registry/platform tuple.
 function conflictingReleaseEvidence(decisions: ExtensionPolicyDecisionRow[]): Map<string, string> {
-  const groups = new Map<string, { denied: boolean; digests: Set<string>; registries: Set<string>; platforms: Set<string>; deployable: number; identityUnconfirmed: number }>();
+  type Approval = { scanId: string; matched: boolean; digest: string; registry: string; platform: string; deployable: boolean };
+  const groups = new Map<string, { denied: boolean; invalidIdentity: boolean; digests: Set<string>; registries: Set<string>; platforms: Set<string>; approvals: Approval[] }>();
   for (const row of decisions) {
     const id = String(row.extension_id || "").trim().toLowerCase();
-    const version = String(row.version || "").trim();
-    if (!EXTENSION_ID.test(id) || !EXACT_VERSION.test(version)) continue;
+    const version = String(row.version || "");
+    if (!EXTENSION_ID.test(id) || !isExactReleasedVersion(version)) continue;
     const key = `${id}@${version}`;
-    const group = groups.get(key) || { denied: false, digests: new Set<string>(), registries: new Set<string>(), platforms: new Set<string>(), deployable: 0, identityUnconfirmed: 0 };
+    const group = groups.get(key) || { denied: false, invalidIdentity: false, digests: new Set<string>(), registries: new Set<string>(), platforms: new Set<string>(), approvals: [] };
     const decision = String(row.decision || "").toLowerCase();
+    const isApproval = decision === "allow" || decision === "exception";
     if (decision === "review" || decision === "block") group.denied = true;
+    const registries = new Set<string>();
+    const platforms = new Set<string>();
+    const identity = objectValue(row.artifact_identity);
+    let invalidIdentity = row.artifact_identity_match === false ||
+      (row.artifact_identity != null && (typeof row.artifact_identity !== "object" || Array.isArray(row.artifact_identity))) ||
+      (identity.extension_id != null && (typeof identity.extension_id !== "string" || identity.extension_id.toLowerCase() !== id)) ||
+      (identity.version != null && identity.version !== version) ||
+      (identity.sha256 != null && !validDigest(identity.sha256)) ||
+      (row.artifact_sha256 != null && row.artifact_sha256 !== "" && !validDigest(row.artifact_sha256)) ||
+      identity.verified === false || identity.original_registry_artifact === false;
     if (row.artifact_identity_match !== false) {
-      const identity = objectValue(row.artifact_identity);
-      const registries = new Set<string>();
-      const platforms = new Set<string>();
       for (const value of [row.artifact_sha256, identity.sha256]) {
-        if (typeof value === "string" && SHA256.test(value)) group.digests.add(value.toLowerCase());
+        if (validDigest(value)) group.digests.add(value.toLowerCase());
       }
       for (const value of [row.registry, identity.registry]) {
-        const source = typeof value === "string" ? value.trim().toLowerCase().replaceAll("-", "") : "";
-        if (source === "vsmarketplace" || source === "openvsx") { group.registries.add(source); registries.add(source); }
+        const source = typeof value === "string" ? value.toLowerCase() : "";
+        if (["vs-marketplace", "vsmarketplace", "openvsx"].includes(source)) { const registry = source === "vs-marketplace" ? "vsmarketplace" : source; group.registries.add(registry); registries.add(registry); }
+        else if (value != null) invalidIdentity = true;
       }
       for (const value of [row.target_platform, identity.target_platform]) {
-        const platform = typeof value === "string" ? value.trim().toLowerCase() : "";
-        if (/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(platform) && !["unknown", "unspecified", "none", "null"].includes(platform)) { group.platforms.add(platform); platforms.add(platform); }
+        const platform = typeof value === "string" ? value.toLowerCase() : "";
+        if (/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(platform) && platform.trim() === platform && !["unknown", "unspecified", "none", "null"].includes(platform)) { group.platforms.add(platform); platforms.add(platform); }
+        else if (value != null) invalidIdentity = true;
       }
-      if ((decision === "allow" || decision === "exception") && row.analysis_status === "complete" && typeof row.artifact_sha256 === "string" && SHA256.test(row.artifact_sha256)) {
-        group.deployable++;
-        if (registries.size !== 1 || platforms.size !== 1) group.identityUnconfirmed++;
-      }
+    }
+    if (isApproval) {
+      if (invalidIdentity) group.invalidIdentity = true;
+      const digest = row.artifact_identity_match !== false && validDigest(row.artifact_sha256) ? row.artifact_sha256.toLowerCase() : "";
+      group.approvals.push({
+        scanId: typeof row.scan_id === "string" && row.scan_id.trim() === row.scan_id ? row.scan_id : "", matched: row.artifact_identity_match === true,
+        digest, registry: registries.size === 1 ? [...registries][0] : "", platform: platforms.size === 1 ? [...platforms][0] : "",
+        deployable: Boolean(digest && row.analysis_status === "complete"),
+      });
     }
     groups.set(key, group);
   }
@@ -339,10 +363,19 @@ function conflictingReleaseEvidence(decisions: ExtensionPolicyDecisionRow[]): Ma
   for (const [key, group] of groups) {
     if (group.denied) {
       conflicts.set(key, "Another workspace decision requires review or blocks this exact version. Reconcile the decisions before deploying an approval.");
+    } else if (group.invalidIdentity) {
+      conflicts.set(key, "At least one approval has invalid artifact evidence or cannot be bound to the same exact extension ID and version. Reconcile malformed or contradictory identity before deploying.");
     } else if (group.digests.size > 1 || group.registries.size > 1 || group.platforms.size > 1) {
       conflicts.set(key, "Known artifact hashes, registries or target platforms disagree for this extension version. Reconcile exact artifact evidence before deploying an approval.");
-    } else if (group.deployable > 1 && group.identityUnconfirmed > 0) {
-      conflicts.set(key, "Multiple otherwise complete approvals lack confirmed registry or target-platform identity. Their equivalence is not established; reconcile this version before deploying an approval.");
+    } else if (group.approvals.length > 1) {
+      const reference = group.approvals.find(candidate => candidate.deployable);
+      if (reference && group.approvals.some(candidate => {
+        if (candidate === reference) return false;
+        const sameScan = reference.matched && candidate.matched && Boolean(reference.scanId) && reference.scanId === candidate.scanId;
+        const sameTuple = Boolean(reference.digest && reference.registry && reference.platform) &&
+          reference.digest === candidate.digest && reference.registry === candidate.registry && reference.platform === candidate.platform;
+        return !sameScan && !sameTuple;
+      })) conflicts.set(key, "Multiple approvals cannot be bound to the same immutable scan or complete artifact, registry and platform identity. Their equivalence is not established; reconcile this version before deploying an approval.");
     }
   }
   return conflicts;
