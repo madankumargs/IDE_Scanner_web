@@ -23,6 +23,14 @@ describe("formatGateResult", () => {
   const check = { extension: "publisher.name", version: "1.2.3" };
   const scan = { id:"s1", extension_id:check.extension, version:check.version, registry:"vs-marketplace", artifact_sha256:"a".repeat(64), artifact_identity:{registry:"vs-marketplace"}, analysis_status:"complete", decision:"allow", coverage_percent:100, analysis_coverage:{required_providers_complete:true}, report_notice_availability:"available", gate_relationship_review:{declared:0,scanned:0,required:false} };
 
+  it("does not publish a withdrawn threat label as current while still failing the corrected scan", () => {
+    const result = formatGateResult(check, { ...scan, decision: "block", public_outcome: "confirmed_threat",
+      severity: "CRITICAL", assessment_current: false,
+      report_notice: { state: "corrected", scan_id: scan.id, extension_id: scan.extension_id,
+        version: scan.version, artifact_sha256: scan.artifact_sha256 } }, false);
+    expect(result).toMatchObject({ verdict: "fail", scan_id: scan.id, public_outcome: null, severity: null });
+  });
+
   it("returns unreviewed, not fail, when no scan exists and fail-on-unreviewed is off", () => {
     const result = formatGateResult(check, null, false);
     expect(result.verdict).toBe("unreviewed");
