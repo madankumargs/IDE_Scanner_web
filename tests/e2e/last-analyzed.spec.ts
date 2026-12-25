@@ -7,7 +7,7 @@ const missing = process.env.E2E_HISTORY_MISSING_VERSION;
 const scanId = process.env.E2E_HISTORY_SCAN_ID;
 const historicalVersion = process.env.E2E_HISTORY_VERSION;
 
-test("historical context leaves exact gate policy unchanged and links through sign-in", async ({ request, page }) => {
+test("historical context leaves exact gate policy unchanged and links to the exact report or its sign-in destination", async ({ request, page }) => {
   test.skip(!extension || !missing || !scanId || !historicalVersion, "Requires a verified public publication fixture.");
   const query = new URLSearchParams({ extension: extension!, version: missing! });
   const response = await request.get(`/api/gate?${query}`);
@@ -21,6 +21,14 @@ test("historical context leaves exact gate policy unchanged and links through si
   expect(await strict.json()).toMatchObject({ verdict: "fail", decision: null, last_analyzed: body.last_analyzed });
   const report = body.last_analyzed.report as string;
   await page.goto(report);
-  await expect(page).toHaveURL(/\/account\?/);
-  expect(new URL(page.url()).searchParams.get("next")).toBe(report);
+  const url = new URL(page.url());
+  if (url.pathname === "/account") {
+    expect(url.searchParams.get("next")).toBe(report);
+  } else {
+    // Already published evidence can be readable without a session.
+    expect(url.pathname).toBe(report);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(historicalVersion!);
+    const comparison = await page.locator("a[href*='toScanId=']").first().getAttribute("href");
+    expect(new URL(comparison!, url.origin).searchParams.get("toScanId")).toBe(scanId);
+  }
 });
