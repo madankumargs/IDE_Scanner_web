@@ -112,7 +112,7 @@ describe("enterprise extension policy bundles", () => {
     expect(bundle.unresolved[0].reason).toContain("same exact extension ID and version");
   });
 
-  it("does not let an invalid duplicate hide a deployable exact release", () => {
+  it("withholds a same-version approval with an unbound alternate", () => {
     const bundle = buildExtensionPolicyBundle("team-1", [
       {
         id: "stale",
@@ -132,8 +132,18 @@ describe("enterprise extension policy bundles", () => {
       },
     ]);
 
-    expect(bundle.entries).toHaveLength(1);
-    expect(bundle.entries[0].decision_id).toBe("complete");
+    expect(bundle.entries).toHaveLength(0);
+    expect(bundle.unresolved).toHaveLength(2);
+    expect(bundle.unresolved[0].reason).toContain("equivalence is not established");
+  });
+
+  it("deduplicates only a nonempty exact matched immutable scan or a complete identity tuple", () => {
+    const base = { scan_id: "immutable-scan", extension_id: "publisher.extension", version: "1.0.0", decision: "allow", artifact_sha256: "a".repeat(64), analysis_status: "complete", artifact_identity_match:true };
+    expect(buildExtensionPolicyBundle("team-1", [base, { ...base, artifact_sha256: undefined }]).entries).toHaveLength(1);
+    expect(buildExtensionPolicyBundle("team-1", [ { ...base, scan_id: undefined }, { ...base, scan_id: undefined, artifact_sha256: undefined } ]).entries).toHaveLength(0);
+    const known = { ...base, artifact_identity:{ registry:"vs-marketplace", target_platform:"linux-x64", sha256:base.artifact_sha256 } };
+    expect(buildExtensionPolicyBundle("team-1", [known, { ...known, scan_id:"different-scan" }]).entries).toHaveLength(1);
+    expect(buildExtensionPolicyBundle("team-1", [known, { ...known, scan_id:"different-scan", artifact_identity_match:false }]).entries).toHaveLength(0);
   });
 
   it("keeps declared related packages outside a parent approval and flags unresolved children", () => {
