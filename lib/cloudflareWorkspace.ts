@@ -7,6 +7,11 @@ import { getCloudflareRegistryProduct } from "@/lib/cloudflareRegistry";
 import type { CapabilityGraph } from "@/lib/capabilityGraph";
 import type { StoredCapabilityPolicy } from "@/lib/capabilityPolicyBundle";
 
+export type CollectorReceipt = {
+  key_hash: string; snapshot_sha256: string; key_id: string; receipt_id: string; device_id: string; reported_at: string;
+  extensions: number; subjects: number; relationships: number;
+};
+
 export type CloudflareWorkspaceState = {
   watchlist: Array<Record<string, unknown>>;
   alerts: Array<Record<string, unknown>>;
@@ -29,6 +34,7 @@ export type CloudflareWorkspaceState = {
     last_import_at: string | null;
   };
   capability_graph?: CapabilityGraph | null;
+  collector_receipts?: CollectorReceipt[];
   capability_policy?: StoredCapabilityPolicy | null;
   capability_policy_history?: StoredCapabilityPolicy[];
 };
