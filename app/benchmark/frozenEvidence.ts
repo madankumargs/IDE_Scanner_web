@@ -7,14 +7,16 @@ import { benchmarkRows } from "@/lib/websiteBenchmarkRows";
 export function completeFrozenEvidence(rows: readonly ReproducibleBenchmarkRow[]) {
   const complete = benchmarkRows.map((frozen): ReproducibleBenchmarkRow => {
     const matches = rows.filter((row) =>
-      row.id.toLowerCase() === frozen.id.toLowerCase()
+      typeof row?.id === "string" && row.id.toLowerCase() === frozen.id.toLowerCase()
       && row.version === frozen.version
-      && row.sha256.toLowerCase() === frozen.sha256.toLowerCase(),
+      && typeof row.sha256 === "string" && row.sha256.toLowerCase() === frozen.sha256.toLowerCase(),
     );
     const scan = matches.length === 1 ? matches[0].scan : null;
     return {
       ...frozen,
-      scan: scan?.artifact_sha256?.toLowerCase() === frozen.sha256.toLowerCase() ? scan : null,
+      scan: typeof scan?.artifact_sha256 === "string"
+        && scan.artifact_sha256.toLowerCase() === frozen.sha256.toLowerCase()
+        && typeof scan.id === "string" && !!scan.id.trim() ? scan : null,
     };
   });
   const published = complete.filter((row) => row.scan !== null).length;
