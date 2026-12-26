@@ -181,7 +181,7 @@ export default async function BenchmarkPage() {
             {evidence.rows.map((row) => {
               const path = immutableScanPath(row);
               return (
-                <article role="row" key={`${row.id}@${row.version}`}>
+                <div className={styles.tableRow} role="row" key={`${row.id}@${row.version}`}>
                   <div className={styles.identity} role="rowheader">
                     {path ? (
                       <Link href={path}>
@@ -233,7 +233,7 @@ export default async function BenchmarkPage() {
                       row.scan ? "Diagnostic indexes" : "Identity only"
                     }
                   />
-                </article>
+                </div>
               );
             })}
           </div>
