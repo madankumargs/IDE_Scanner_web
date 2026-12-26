@@ -11,12 +11,21 @@ const sourceValues = new Set(["marketplace", "d1-catalog", "openvsx"]);
 const registryValues = new Set(["vs-marketplace", "openvsx", "unknown"]);
 const observationValues = new Set(["upstream", "catalog-cache"]);
 const changeValues = new Set(["initial", "new", "version-changed", "build-changed", "unchanged", "unknown"]);
+const candidateFields = new Set(["extensionId", "version", "rank", "source", "registry", "observation", "change"]);
+const manifestFields = new Set(["schema_version", "scanner_build", "generated_at", "previous_sha256", "candidates", "summary"]);
+
+function assertV1Fields(value, fields, label) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !fields.has(key))) {
+    throw new Error(`Unsupported v1 ${label} metadata; exact artifact or generation claims require a compatible schema.`);
+  }
+}
 
 export function manifestDigest(content) {
   return createHash("sha256").update(content).digest("hex");
 }
 
 function normalizedCandidate(raw) {
+  assertV1Fields(raw, candidateFields, "candidate");
   const { extensionId, version, rank, source } = raw ?? {};
   const registry = raw?.registry ?? (source === "marketplace" ? "vs-marketplace" : source === "openvsx" ? "openvsx" : "unknown");
   const observation = raw?.observation ?? (source === "marketplace" || source === "openvsx" ? "upstream" : "catalog-cache");
@@ -103,6 +112,7 @@ export function readCandidateManifest(content, expectedSha, expectedBuild = null
   if (!shaPattern.test(expectedSha)) throw new Error("A full pinned candidate manifest SHA-256 is required.");
   if (manifestDigest(content) !== expectedSha) throw new Error("Candidate manifest SHA-256 mismatch.");
   const manifest = JSON.parse(content);
+  assertV1Fields(manifest, manifestFields, "manifest");
   if (manifest?.schema_version !== SCHEMA_VERSION || !buildPattern.test(manifest.scanner_build)
     || (expectedBuild !== null && manifest.scanner_build !== expectedBuild)) {
     throw new Error("Candidate manifest schema or scanner build mismatch.");
