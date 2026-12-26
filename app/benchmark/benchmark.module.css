@@ -336,7 +336,7 @@
   min-width: 1040px;
 }
 .tableHead,
-.table article {
+.tableRow {
   display: grid;
   grid-template-columns: minmax(270px, 1.35fr) minmax(150px, 0.75fr) minmax(
       150px,
@@ -353,7 +353,7 @@
   font: 800 12px var(--mono);
   text-transform: uppercase;
 }
-.table article {
+.tableRow {
   min-height: 86px;
   border-top: 1px solid #e0e5e9;
 }
