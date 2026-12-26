@@ -8,7 +8,7 @@ const exact: ReproducibleBenchmarkRow = {
   ...frozen,
   scan: {
     id: "fixture-published-scan",
-    public_outcome: "allow",
+    public_outcome: "clear",
     decision: "allow",
     decision_reason: "fixture",
     artifact_sha256: frozen.sha256,
@@ -61,6 +61,59 @@ describe("completeFrozenEvidence", () => {
       expect(result.awaiting).toBe(30);
       expect(immutableScanPath(result.rows[0])).toBeNull();
     }
+  });
+
+  it("rejects digest-only, incomplete or malformed serialized scans", () => {
+    const scan = exact.scan!;
+    const malformed = [
+      { id: scan.id, artifact_sha256: frozen.sha256 },
+      { ...scan, analysis_status: "failed" },
+      { ...scan, analysis_coverage_status: "partial" },
+      { ...scan, required_providers_complete: false },
+      { ...scan, required_providers_complete: "true" },
+      { ...scan, coverage_percent: "100" },
+      { ...scan, coverage_percent: 99 },
+      { ...scan, executable_file_coverage_percent: 99 },
+      { ...scan, scanner_build: " " },
+      { ...scan, ruleset_version: "unknown" },
+      { ...scan, policy_version: "legacy" },
+      { ...scan, score_schema_version: "undefined" },
+      { ...scan, scanned_at: "not-a-date" },
+      { ...scan, malware_score: -1 },
+      { ...scan, risk_score: 101 },
+      { ...scan, risk_score: "10" },
+      { ...scan, risk_score: NaN },
+      { ...scan, severity: "unknown" },
+      { ...scan, decision: "safe" },
+      { ...scan, public_outcome: "not-a-public-outcome" },
+      { ...scan, public_outcome: "confirmed_threat" },
+      { ...scan, public_outcome: "__proto__" },
+    ];
+    for (const candidate of malformed) {
+      const result = completeFrozenEvidence([
+        { ...exact, scan: candidate } as unknown as ReproducibleBenchmarkRow,
+      ]);
+      expect(result.published).toBe(0);
+      expect(result.awaiting).toBe(30);
+      expect(result.rows[0].scan).toBeNull();
+      expect(immutableScanPath(result.rows[0])).toBeNull();
+    }
+  });
+
+  it.each([
+    ["allow", "clear"],
+    ["allow", "expected_capability"],
+    ["review", "explained_preventive_chain"],
+    ["review", "investigate"],
+    ["block", "preventive_block"],
+    ["block", "confirmed_threat"],
+    ["incomplete", "incomplete"],
+  ])("preserves the canonical %s / %s outcome on a complete exact scan", (decision, outcome) => {
+    const scan = { ...exact.scan!, decision, public_outcome: outcome };
+    const result = completeFrozenEvidence([{ ...exact, scan }]);
+    expect(result.published).toBe(1);
+    expect(result.rows[0].scan).toEqual(scan);
+    expect(immutableScanPath(result.rows[0])).not.toBeNull();
   });
 
   it("does not expand the frozen cohort or merge mismatched artifact identities", () => {
