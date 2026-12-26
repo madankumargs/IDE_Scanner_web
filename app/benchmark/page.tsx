@@ -16,6 +16,7 @@ import {
   immutableScanPath,
 } from "@/lib/benchmarkEvidence";
 import { websiteBenchmark as benchmark } from "@/lib/websiteBenchmark";
+import { completeFrozenEvidence } from "./frozenEvidence";
 import styles from "./benchmark.module.css";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ const publicationRules = [
 ] as const;
 
 export default async function BenchmarkPage() {
-  const evidence = await getReproducibleBenchmark();
+  const evidence = completeFrozenEvidence((await getReproducibleBenchmark()).rows);
   const publicationRate = Math.round(
     (evidence.published / Math.max(evidence.rows.length, 1)) * 100,
   );
