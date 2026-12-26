@@ -50,6 +50,9 @@ if (!/^[0-9a-f]{40}$/.test(scannerBuild)) {
   );
 }
 
+// Validate the pinned input before any remote D1 read or write.
+const pinnedManifest = manifestPath ? readCandidateManifest(await readFile(manifestPath, "utf8"), manifestSha, scannerBuild) : null;
+
 if (requireActiveRelease) {
   const active = queryD1(`
     SELECT r.id,r.scanner_build,r.expected_reports,r.report_count_at_activation,
@@ -78,7 +81,6 @@ if (requireActiveRelease) {
   }
 }
 
-const pinnedManifest = manifestPath ? readCandidateManifest(await readFile(manifestPath, "utf8"), manifestSha, scannerBuild) : null;
 const rows = freshSince || pinnedManifest ? [] : queryD1(`
   SELECT extension_id,chunk_index,payload
   FROM registry_product_chunks
