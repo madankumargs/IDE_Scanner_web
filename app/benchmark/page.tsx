@@ -16,6 +16,7 @@ import {
   immutableScanPath,
 } from "@/lib/benchmarkEvidence";
 import { websiteBenchmark as benchmark } from "@/lib/websiteBenchmark";
+import { completeFrozenEvidence } from "./frozenEvidence";
 import styles from "./benchmark.module.css";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ const publicationRules = [
 ] as const;
 
 export default async function BenchmarkPage() {
-  const evidence = await getReproducibleBenchmark();
+  const evidence = completeFrozenEvidence((await getReproducibleBenchmark()).rows);
   const publicationRate = Math.round(
     (evidence.published / Math.max(evidence.rows.length, 1)) * 100,
   );
@@ -169,20 +170,20 @@ export default async function BenchmarkPage() {
             outcome. Open any published row to inspect its immutable Deep Scan.
           </p>
         </header>
-        <div className={styles.tableWrap} tabIndex={0} aria-label="Scrollable benchmark evidence table">
-          <div className={styles.table}>
-            <div className={styles.tableHead}>
-              <span>Exact artifact</span>
-              <span>Cohort</span>
-              <span>Publication</span>
-              <span>Evidence</span>
-              <span>Indexes</span>
+        <section className={styles.tableWrap} tabIndex={0} aria-label="Scrollable benchmark evidence table">
+          <div className={styles.table} role="table" aria-label="Frozen artifact evidence">
+            <div className={styles.tableHead} role="row">
+              <span role="columnheader">Exact artifact</span>
+              <span role="columnheader">Cohort</span>
+              <span role="columnheader">Publication</span>
+              <span role="columnheader">Evidence</span>
+              <span role="columnheader">Indexes</span>
             </div>
             {evidence.rows.map((row) => {
               const path = immutableScanPath(row);
               return (
-                <article key={`${row.id}@${row.version}`}>
-                  <div className={styles.identity}>
+                <div className={styles.tableRow} role="row" key={`${row.id}@${row.version}`}>
+                  <div className={styles.identity} role="rowheader">
                     {path ? (
                       <Link href={path}>
                         <strong>{row.id}</strong>
@@ -192,14 +193,14 @@ export default async function BenchmarkPage() {
                       <strong>{row.id}</strong>
                     )}
                     <code>
-                      @{row.version} · {row.sha256.slice(0, 16)}…
+                      @{row.version} · SHA-256 {row.sha256}
                     </code>
                   </div>
                   <Cell
                     primary={row.classification.replaceAll("-", " ")}
                     secondary={row.split.replaceAll("-", " ")}
                   />
-                  <span className={styles.stateCell}>
+                  <span className={styles.stateCell} role="cell">
                     <b className={styles[row.scan?.decision || "incomplete"]}>
                       {row.scan?.decision || "awaiting rerun"}
                     </b>
@@ -233,11 +234,11 @@ export default async function BenchmarkPage() {
                       row.scan ? "Diagnostic indexes" : "Identity only"
                     }
                   />
-                </article>
+                </div>
               );
             })}
           </div>
-        </div>
+        </section>
       </section>
 
       <section className={styles.refusals}>
@@ -301,7 +302,7 @@ function Metric({
 
 function Cell({ primary, secondary }: { primary: string; secondary: string }) {
   return (
-    <span className={styles.cell}>
+    <span className={styles.cell} role="cell">
       <b>{primary}</b>
       <small>{secondary}</small>
     </span>

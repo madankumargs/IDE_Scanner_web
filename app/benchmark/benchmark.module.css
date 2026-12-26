@@ -328,11 +328,15 @@
   border-radius: 13px;
   background: #fff;
 }
+.tableWrap:focus-visible {
+  outline: 2px solid #286f67;
+  outline-offset: 3px;
+}
 .table {
   min-width: 1040px;
 }
 .tableHead,
-.table article {
+.tableRow {
   display: grid;
   grid-template-columns: minmax(270px, 1.35fr) minmax(150px, 0.75fr) minmax(
       150px,
@@ -349,7 +353,7 @@
   font: 800 12px var(--mono);
   text-transform: uppercase;
 }
-.table article {
+.tableRow {
   min-height: 86px;
   border-top: 1px solid #e0e5e9;
 }
@@ -365,9 +369,9 @@
 .identity strong {
   display: block;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-size: 13px;
-  white-space: nowrap;
+  white-space: normal;
 }
 .identity svg {
   flex: 0 0 auto;
@@ -380,8 +384,8 @@
   margin-top: 6px;
   color: var(--ledger-muted);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .cell,
 .stateCell {
