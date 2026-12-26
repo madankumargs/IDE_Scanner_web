@@ -335,9 +335,13 @@ function isDailyRowReadLimitError(error) {
           .filter(Boolean)
           .join("\n")
       : String(error);
-  return (
-    message.includes("code: 7500") || message.includes("daily row read limit")
-  );
+  // D1 reuses code 7500 for storage and other failures. Only explicit
+  // read-quota evidence allows a successful write with deferred read-back.
+  // Conflicting capacity/write-quota evidence is a real failure.
+  if (/exceeded maximum (?:db|database) size|(?:database|storage) size limit|maximum account storage limit|\bSQLITE_FULL\b|daily row[-\s]+write(?:s)? limit|free tier daily row writes/i.test(message)) {
+    return false;
+  }
+  return /daily row[-\s]+read(?:s)? limit|free tier daily row reads/i.test(message);
 }
 
 function boundedInteger(name, fallback, minimum, maximum) {
