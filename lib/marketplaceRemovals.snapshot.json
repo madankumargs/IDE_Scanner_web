@@ -1,5 +1,5 @@
 {
-  "sourceBlob": "373da040cd9a8b5e2e720a6b399b715ee77661d6",
+  "sourceBlob": "7062fef2716bfe9ef707829c2c12cb9b13e2bb97",
   "entries": [
     ["06a678fb-6fc1-623d-88d6-77ab9a4932cc.open-vs-embedded-browser","2026-03-21","Impersonation"],
     ["0miles.vscode-git-graph-alter","2026-06-15","Impersonation"],
@@ -560,6 +560,7 @@
     ["deciosfernandes.git-auto-set-config","2026-04-28","Impersonation"],
     ["deepseek-harness-remote.deepseek-harness-remote-vscode","2026-08-20","Impersonation"],
     ["deepsweep-ai.deepsweep","2026-07-02","Untrustworthy"],
+    ["deesyntax.syntax-buddy","2026-12-25","Untrustworthy"],
     ["deltaai.novabase-prod","2026-11-03","Malware"],
     ["deltadynamics.quillnotes-dev","2026-11-03","Malware"],
     ["deltalenz.deltalenz","2026-05-13","Untrustworthy"],
