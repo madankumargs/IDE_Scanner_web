@@ -20,10 +20,21 @@ type InventorySort = "recent" | "severity" | "name";
 // Rendering every report at once produced a ~37,000px page. Page in batches.
 const PAGE_SIZE = 24;
 
-export default function InventoryClient({ inventory: source, totalCount, resultDescription, initialQuery = "", initialOutcome = "all", initialSeverity = "all", initialSort = "recent" }: { inventory: PublicInventory; totalCount?: number; resultDescription?: string; initialQuery?: string; initialOutcome?: (typeof outcomes)[number]; initialSeverity?: (typeof severities)[number]; initialSort?: InventorySort }) {
+type InventoryProps = { inventory: PublicInventory; totalCount?: number; resultDescription?: string; initialQuery?: string; initialOutcome?: (typeof outcomes)[number]; initialSeverity?: (typeof severities)[number]; initialSort?: InventorySort };
+
+export default function InventoryClient({ filterScope = "page", ...props }: InventoryProps & { filterScope?: "page" | "registry" }) {
+  const { inventory } = props;
   // Filter by the visible outcome. Preserve immutable evidence for the report link.
-  const inventory = useMemo(() => ({ ...source, items: source.items.map(item =>
-    assessmentPresentation(item).decision === "incomplete" ? { ...item, [sourceRow]: item, decision: "incomplete" as const } : item) }), [source]);
+  const displayed = useMemo(() => ({ ...inventory, items: inventory.items.map(item =>
+    assessmentPresentation(item).decision === "incomplete" ? { ...item, [sourceRow]: item, decision: "incomplete" as const } : item) }), [inventory]);
+  if (filterScope === "registry") return <ReportList {...props}/>;
+  return <>
+    <p>Filters and sorting apply only to this page.</p>
+    <ReportList {...props} inventory={displayed} totalCount={props.inventory.items.length}/>
+  </>;
+}
+
+function ReportList({ inventory, totalCount, resultDescription, initialQuery = "", initialOutcome = "all", initialSeverity = "all", initialSort = "recent" }: InventoryProps) {
   const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
   const [outcome, setOutcome] = useState<(typeof outcomes)[number]>(initialOutcome);

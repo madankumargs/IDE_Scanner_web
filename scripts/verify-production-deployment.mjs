@@ -57,7 +57,7 @@ async function checkGateValidation(base, fetchImpl, checks) {
   checks.push({ name: "gate-validation", ok: response.status === 400 && typeof body?.error === "string", detail: response.status === 400 ? "Gate rejects an incomplete exact-release request." : `Expected HTTP 400, received ${response.status}` });
 }
 
-async function checkPublishedGates(base, fetchImpl, checks) {
+export async function checkGateCasing(base, fetchImpl) {
   async function read(extension, version) {
     const url = new URL("/api/gate", base);
     url.searchParams.set("extension", extension);
@@ -65,11 +65,15 @@ async function checkPublishedGates(base, fetchImpl, checks) {
     const response = await request(fetchImpl, url);
     const body = await json(response);
     const checked = body?.checked;
-    if (checked?.extension_id?.toLowerCase() !== extension.toLowerCase() || checked.version !== version ||
-      !body.scan_id || !/^[a-f0-9]{64}$/i.test(checked.artifact_sha256) ||
-      body.report !== `/extensions/${encodeURIComponent(extension)}/versions/${encodeURIComponent(version)}/scans/${encodeURIComponent(body.scan_id)}` ||
+    if (typeof checked?.extension_id !== "string" || checked.extension_id.toLowerCase() !== extension.toLowerCase() || checked.version !== version ||
+      typeof body.scan_id !== "string" || !body.scan_id || !/^[a-f0-9]{64}$/i.test(checked.artifact_sha256) ||
+      (checked.registry !== undefined && checked.registry !== "vs-marketplace") ||
+      (checked.target_platform !== undefined && (typeof checked.target_platform !== "string" || !checked.target_platform.trim())) ||
+      body.report !== `/extensions/${encodeURIComponent(checked.extension_id)}/versions/${encodeURIComponent(version)}/scans/${encodeURIComponent(body.scan_id)}` ||
       !((response.status === 422 && body.verdict === "fail") || (response.status === 200 && body.verdict === "pass"))) return null;
-    return { verdict: body.verdict, decision: body.decision, report: body.report, hash: checked.artifact_sha256, scan: body.scan_id };
+    return { verdict: body.verdict, decision: body.decision, report: body.report,
+      id: checked.extension_id, registry: checked.registry, platform: checked.target_platform,
+      hash: checked.artifact_sha256, scan: body.scan_id };
   }
   // Choose a current published release rather than pinning a historical scan to
   // the active generation. Request only one bounded inventory page.
@@ -78,13 +82,23 @@ async function checkPublishedGates(base, fetchImpl, checks) {
   const sample = inventoryResponse.ok && Array.isArray(inventory?.items) && inventory.items.find(item =>
     item.assessment_current === true && (!item.registry || item.registry === "vs-marketplace") &&
     /^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+$/.test(item.extension_id) && /[A-Za-z]/.test(item.extension_id) &&
+    typeof item.scan_id === "string" && item.scan_id && /^[a-f0-9]{64}$/i.test(item.artifact_sha256) &&
     typeof item.version === "string" && /^[\w.+-]{1,64}$/.test(item.version));
   const mixedId = sample ? sample.extension_id.replace(/[a-z]/i, letter => letter.toUpperCase()) : null;
   const mixed = sample ? await read(mixedId, sample.version) : null;
   const lower = sample ? await read(sample.extension_id.toLowerCase(), sample.version) : null;
-  const same = Boolean(mixed && lower && mixed.hash === lower.hash &&
+  return Boolean(mixed && lower && mixed.id === lower.id && mixed.report === lower.report &&
+    mixed.registry === lower.registry && mixed.platform === lower.platform &&
+    (!sample.registry || sample.registry === mixed.registry) &&
+    (!sample.target_platform || sample.target_platform === mixed.platform) &&
+    mixed.hash === lower.hash && mixed.hash === sample.artifact_sha256 &&
+    mixed.scan === lower.scan && mixed.scan === sample.scan_id &&
     mixed.verdict === lower.verdict && mixed.decision === lower.decision);
-  checks.push({ name: "gate-casing", ok: same && mixed.scan === lower.scan, detail: same && mixed.scan === lower.scan ? "Same published scan and verdict." : "Current exact gate missing or inconsistent across casing." });
+}
+
+async function checkPublishedGates(base, fetchImpl, checks) {
+  const same = await checkGateCasing(base, fetchImpl);
+  checks.push({ name: "gate-casing", ok: same, detail: same ? "Same published scan and verdict." : "Current exact gate missing or inconsistent across casing." });
 
   // Corrections are immutable historical notices. A replacement scan may be
   // active, so verify the notice independently of the current gate generation.

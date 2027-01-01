@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { GET } from "./route";
+import { checkGateCasing } from "@/scripts/verify-production-deployment.mjs";
 import { POST as bulk } from "./bulk/route";
 import { POST as mcp } from "../mcp/route";
 
@@ -55,7 +56,7 @@ beforeAll(() => {
     schema_version: 1, extension_id: "a_b.tool", catalog: null,
     items: [{ extension_id: "A_B.Tool", version, scan_id: "blocked", artifact_sha256: "b".repeat(64),
       registry: "vs-marketplace", decision: "block", coverage_percent: 100, required_providers_complete: true,
-      artifact_identity: { registry: "vs-marketplace", sha256: "b".repeat(64) },
+      artifact_identity: { registry: "vs-marketplace", target_platform: "linux-x64", sha256: "b".repeat(64) },
       gate_relationship_review: { declared: 0, scanned: 0, required: false } }],
   }));
 });
@@ -66,6 +67,20 @@ const post = (path: string, data: unknown) => new Request("https://example.test"
 });
 const expected = { verdict: "fail", decision: "block", scan_id: "blocked",
   report: "/extensions/A_B.Tool/versions/1.2.3/scans/blocked" };
+
+it("accepts one canonical report from the real GET for both canary requests", async () => {
+  const requests: string[] = [];
+  const result = await checkGateCasing(new URL("https://example.test"), async (url: URL) => {
+    if (url.pathname === "/api/public/inventory") return Response.json({ items: [{
+      extension_id: ids[0], version, assessment_current: true, scan_id: "blocked",
+      artifact_sha256: "b".repeat(64), registry: "vs-marketplace", target_platform: "linux-x64",
+    }] });
+    requests.push(url.searchParams.get("extension")!);
+    return GET(new Request(url));
+  });
+  expect(requests).toEqual(ids);
+  expect(result).toBe(true);
+});
 
 it.each(ids)("fails a blocked release with canonical report identity for %s", async extension => {
   const response = await GET(new Request(`https://example.test/api/gate?extension=${extension}&version=${version}`));

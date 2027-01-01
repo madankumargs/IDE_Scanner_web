@@ -24,7 +24,8 @@ const publicTools = ["check_extension_risk", "get_extension_release", "search_vs
 
 function verifyProductionDeployment({ fetchImpl, noticeOverride, ...options }) {
   return verifyProductionDeploymentImpl({ ...options, fetchImpl: async (url, init) => {
-    if (url.pathname === "/api/public/inventory") return Response.json({ items: [{ extension_id: "Blackboxapp.blackbox", version: "2.8.53", assessment_current: true }] });
+    if (url.pathname === "/api/public/inventory") return Response.json({ items: [{ extension_id: "Blackboxapp.blackbox", version: "2.8.53", assessment_current: true,
+      scan_id: "review-scan", artifact_sha256: "a".repeat(64) }] });
     if (url.pathname === "/api/public/report-notices") return Response.json({ notice: noticeOverride ?? {
       scan_id: "02dbeb9d-d7a9-4dac-b9fa-52358078e54b", extension_id: "redhat.fabric8-analytics", version: "1.1.0",
       artifact_sha256: "ea3c3cb87b89be1e0cebf198a743be5b89882b7f2c2bb1269ec1423815e57a41", state: "corrected", public_note: "Withdrawn" } });
@@ -40,8 +41,29 @@ function releaseResponse(url) {
   const version = corrected ? "1.1.0" : "2.8.53";
   const scan_id = corrected ? "02dbeb9d-d7a9-4dac-b9fa-52358078e54b" : "review-scan";
   return Response.json({ verdict: "fail", decision: corrected ? "block" : "review", scan_id,
-    checked: { extension_id, version, artifact_sha256: "a".repeat(64) },
-    report: `/extensions/${id}/versions/${version}/scans/${scan_id}` }, { status: 422 });
+    checked: { extension_id, version, registry: "vs-marketplace", target_platform: "linux-x64", artifact_sha256: "a".repeat(64) },
+    report: `/extensions/${extension_id}/versions/${version}/scans/${scan_id}` }, { status: 422 });
+}
+
+for (const [field, value] of [["registry", "openvsx"], ["target_platform", "win32-x64"],
+  ["artifact_sha256", "c".repeat(64)], ["scan_id", "replacement"], ["extension_id", "blackboxapp.blackbox"]]) {
+  test(`rejects mismatched gate ${field} despite identical verdicts`, async () => {
+    await assert.rejects(verifyProductionDeployment({
+      origin: "https://guardrails.example",
+      fetchImpl: async url => {
+        if (shellPaths.includes(url.pathname)) return response("GuardRails", { headers: securityHeaders });
+        if (url.pathname === "/api/status") return Response.json(publicStatus);
+        if (url.pathname !== "/api/gate") return response("unauthorized", { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+        const gate = releaseResponse(url);
+        if (url.searchParams.get("extension") !== "blackboxapp.blackbox") return gate;
+        const body = await gate.json();
+        if (field === "scan_id") body.scan_id = value;
+        else body.checked[field] = value;
+        body.report = `/extensions/${body.checked.extension_id}/versions/2.8.53/scans/${body.scan_id}`;
+        return Response.json(body, { status: 422 });
+      },
+    }), /gate-casing/);
+  });
 }
 
 for (const [id, failure] of [["blackboxapp.blackbox", "gate-casing"], ["redhat.fabric8-analytics", "gate-correction"]]) {
