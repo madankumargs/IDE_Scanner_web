@@ -90,7 +90,7 @@ export default function MultiScanningClient() {
   const [basketSaving, setBasketSaving] = useState(false);
   const [gateHref, setGateHref] = useState(accountHref);
   const [gateMessage, setGateMessage] = useState("");
-  const submitKey = useRef("");
+  const pendingSubmit = useRef<{ owner: string; payload: string; key: string } | null>(null);
   const savingCount = useRef(0);
 
   const loadBatch = useCallback(async (id: string) => {
@@ -143,7 +143,11 @@ export default function MultiScanningClient() {
       setBusy(false);
       setBasketSaving(false);
       savingCount.current = 0;
-      submitKey.current = "";
+      // A foreground recheck temporarily has no principal. Keep the key for
+      // the same account so an uncertain submission can be replayed safely.
+      if (session.status === "guest" || (principalId && pendingSubmit.current?.owner !== principalId)) {
+        pendingSubmit.current = null;
+      }
       setBatches([]);
       setSelectedBatch(null);
       setMessage("");
@@ -280,16 +284,19 @@ export default function MultiScanningClient() {
     const scope = captureOwner();
     if (!owner || principalRef.current !== owner) return;
     setBusy(true); setError(""); setMessage("");
-    submitKey.current = submitKey.current || crypto.randomUUID();
+    const payload = JSON.stringify({ items: basket });
+    if (pendingSubmit.current?.owner !== owner || pendingSubmit.current.payload !== payload) {
+      pendingSubmit.current = { owner, payload, key: crypto.randomUUID() };
+    }
     try {
-      const response = await fetch("/api/multi-scans", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": submitKey.current, "X-Expected-User": owner }, body: JSON.stringify({ items: basket }) });
+      const response = await fetch("/api/multi-scans", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": pendingSubmit.current.key, "X-Expected-User": owner }, body: payload });
       const body = await response.json().catch(() => ({}));
       if (!scope.current()) return;
       if (response.status === 401 || body.code === "principal_changed") { session.invalidate(); return; }
       if (!response.ok) throw new Error(body.error || "The batch could not be started.");
-      submitKey.current = "";
       const cleared = await changeBasket(rows => ({ items: JSON.stringify(rows) === JSON.stringify(basket) ? [] : rows }));
       if (!scope.current()) return;
+      if (cleared) pendingSubmit.current = null;
       if (!cleared) {
         setBasket([]);
         setError("Batch submitted, but the saved basket could not be cleared. Check your basket before submitting again.");

@@ -6,6 +6,37 @@ const selection = { extension_id: "Publisher.Tool", version: "1.2.3+build.4", re
 const basketKey = "guardrails:multi-scan:basket:account-one";
 const destination = makePendingSelectionDestination(selection) + "&view=choose#choose";
 
+test("same-account focus recheck preserves the key for an uncertain submission", async ({ page }) => {
+  const keys: string[] = [];
+  await page.addInitScript(() => localStorage.setItem("guardrails:multi-scan:basket:account-a", JSON.stringify([{ extension_id: "private.tool" }])));
+  await page.route("**/api/multi-scans/usage", route => route.fulfill({ json: { user_id: "account-a", used: 0, limit: 3, reset_at: "2026-12-25T00:00:00Z" } }));
+  await page.route("**/api/multi-scans", route => {
+    if (route.request().method() === "POST") {
+      keys.push(route.request().headers()["idempotency-key"]);
+      return route.fulfill({ status: 503, json: { error: "Uncertain submission" } });
+    }
+    return route.fulfill({ json: { batches: [] } });
+  });
+  await page.goto("/workspace/multi-scanning");
+  await page.getByRole("button", { name: "Start batch" }).click();
+  await expect(page.getByRole("alert")).toContainText("Uncertain submission");
+  const checked = page.waitForResponse(response => new URL(response.url()).pathname === "/api/multi-scans/usage");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await checked;
+  await page.getByRole("button", { name: "Start batch" }).click();
+  await expect.poll(() => keys.length).toBe(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  const draft = page.getByPlaceholder("publisher.extension, one or more");
+  await draft.fill("other.tool");
+  await draft.press("Enter");
+  await expect(draft).toHaveValue("");
+  await page.getByRole("button", { name: "Start batch" }).click();
+  await expect.poll(() => keys.length).toBe(3);
+  expect(keys[2]).toBeTruthy();
+  expect(keys[2]).not.toBe(keys[0]);
+});
+
 for (const operation of ["submit", "retry"] as const) {
   test(`account switch discards draft and ignores in-flight ${operation} completion`, async ({ page }) => {
     let owner = "account-a";
