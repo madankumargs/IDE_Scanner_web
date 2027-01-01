@@ -121,6 +121,7 @@ export function buildPermissionPassport(input: {
   version: string;
   latestVersion?: string | null;
   scan?: Record<string, unknown> | null;
+  verifiedCoverage?: { authorizedFullEvidence: true; categories: readonly PermissionCategoryId[] };
 }): PermissionPassportModel {
   const scan = input.scan || null;
   const capabilityKeys = scan ? extractCapabilityKeys(scan) : [];
@@ -151,7 +152,9 @@ export function buildPermissionPassport(input: {
         id: definition.id,
         label: definition.label,
         summary: definition.summary,
-        state: !scan ? "unknown" : signals.length ? "observed" : "not_observed",
+        state: signals.length ? "observed" : scan?.id && scan.analysis_status === "complete"
+          && scan.coverage_percent === 100 && input.verifiedCoverage?.authorizedFullEvidence === true
+          && input.verifiedCoverage.categories.includes(definition.id) ? "not_observed" : "unknown",
         signals: signals.map(humanize).slice(0, 4),
       };
     }),

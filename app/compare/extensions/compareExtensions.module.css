@@ -1,0 +1,17 @@
+.page { max-width: 76rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); color: var(--foreground, inherit); }
+.page h1 { font-size: clamp(2rem, 5vw, 3.5rem); }
+.form, .columns { display: flex; gap: 1rem; margin: 1.5rem 0; }
+.form { align-items: end; flex-wrap: wrap; }
+.page label { display: grid; gap: .35rem; }
+.page input, .page button { border: 1px solid currentColor; border-radius: .45rem; padding: .55rem .75rem; font: inherit; }
+.page input { background: transparent; color: inherit; min-width: 0; }
+.page button { cursor: pointer; background: transparent; color: inherit; }
+.page button:focus-visible, .page input:focus-visible, .page a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.column { flex: 1; min-width: 0; border: 1px solid #87919d; border-radius: .75rem; padding: 1rem; overflow-wrap: anywhere; }
+.column h2, .column h3 { margin: .5rem 0; }
+.column dt { font-weight: 650; margin-top: .8rem; }
+.column dd { margin: .25rem 0; }
+.column small { display: block; }
+@media (max-width: 720px) {
+  .columns, .form { flex-direction: column; align-items: stretch; }
+}

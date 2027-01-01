@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { publicCompareConfigured } from "@/lib/publicCompareAvailability";
 import { reportSummary } from "@/app/registry/reportSummary";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import ExtensionSearch from "@/app/ExtensionSearch";
@@ -66,7 +67,7 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
           <span>Popular</span>
           {popular.map(name => <Link key={name} href={`/registry?q=${encodeURIComponent(name)}`}>{name}</Link>)}
         </div>
-        <div className={styles.searchNote}><p className="gr:text-subtle gr:text-sm">Check the publisher when names are similar.</p><Link href="/registry/removed">VS Marketplace removal history <ArrowRight size={14}/></Link></div>
+        <div className={styles.searchNote}><p className="gr:text-subtle gr:text-sm">Check the publisher when names are similar.</p><Link href="/registry/removed">VS Marketplace removal history <ArrowRight size={14}/></Link>{publicCompareConfigured() ? <Link href="/compare/extensions">Compare extensions <ArrowRight size={14}/></Link> : null}</div>
       </div>
     </section>
 
