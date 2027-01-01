@@ -60,4 +60,24 @@ describe("historical gate route", () => {
       expect(await response.json()).toMatchObject({ verdict: "unreviewed", last_analyzed: null, last_analyzed_status: "unavailable" });
     }
   });
+  it.each([
+    ["verified", { verified: false }],
+    ["original registry artifact", { original_registry_artifact: false }],
+    ["registry integrity", { registry_integrity_mismatch: true }],
+    ["signature metadata", { signature: { metadata_matches_artifact: false } }],
+    ["package integrity", { signature: { package_integrity: { matched: false } } }],
+    ["package metadata", { signature: { package_integrity: { metadata_mismatch: true } } }],
+  ])("rejects explicit %s failures in both selected metadata and exact proof", async (_name, negative) => {
+    const bad = { ...historical, artifact_identity: { ...historical.artifact_identity, ...negative } };
+    for (const source of ["selected", "proof"]) {
+      mocks.history.mockResolvedValue([source === "selected" ? bad : historical]);
+      mocks.proof.mockImplementation(async (_id, version) => version === "2" ? { status: "missing", generation: "g" }
+        : { status: "found", generation: "g", item: source === "proof" ? bad : historical });
+      const response = await GET(request());
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ verdict: "unreviewed", decision: null,
+        last_analyzed: null, last_analyzed_status: "unavailable" });
+      expect(mocks.notice).not.toHaveBeenCalled();
+    }
+  });
 });

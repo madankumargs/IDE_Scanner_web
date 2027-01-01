@@ -5,6 +5,7 @@ vi.mock("@/lib/cloudflareRegistry", () => ({ getCloudflareGateHistoryMetadata: m
 vi.mock("@/lib/admin/reportNotices", () => ({ attachGateReportNotice: mocks.notice }));
 import { lookupLastAnalyzed, selectLastAnalyzed } from "./lastAnalyzed";
 import type { CloudflareGateReadSession } from "./cloudflareRegistry";
+import { projectLegacyExtensionMetadata, parseExtensionMetadata } from "./publicRegistryExtensionMetadata.mjs";
 
 const item = (version: string, scanned_at: string) => ({ scan_id: `scan-${version}`, extension_id: "Publisher.Tool", version,
   scanned_at, decision: "allow", artifact_sha256: "a".repeat(64) });
@@ -18,6 +19,15 @@ beforeEach(() => { vi.resetAllMocks(); mocks.notice.mockImplementation(async ({ 
 } })); });
 
 describe("public historical context", () => {
+  it("preserves negative integrity through public metadata projection and parsing", () => {
+    const row = { ...item("1", "2026-01-01"), artifact_identity: { registry: "vs-marketplace", target_platform: "linux-x64",
+      registry_integrity_mismatch: true, signature: { package_integrity: { metadata_mismatch: true } } } };
+    const projected = projectLegacyExtensionMetadata(null, { items: [row] }, "publisher.tool");
+    const parsed = parseExtensionMetadata(projected, "publisher.tool");
+    expect(parsed?.items[0].artifact_identity).toMatchObject({ registry_integrity_mismatch: true,
+      signature: { package_integrity: { metadata_mismatch: true } } });
+    expect(() => selectLastAnalyzed(parsed!.items, "publisher.tool", "2")).toThrow();
+  });
   it("selects the latest scan date, excluding the requested version and resolving ties deterministically", () => {
     expect(selectLastAnalyzed([item("9", "2025-01-01"), item("1", "2026-01-01"), item("2", "2026-01-01"),
       item("requested", "2027-01-01")], "publisher.tool", "requested")?.scan_id).toBe("scan-2");

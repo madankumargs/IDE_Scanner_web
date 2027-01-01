@@ -22,6 +22,17 @@ export type LastAnalyzed = {
 const extensionPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+$/;
 const versionPattern = /^[\w.+-]{1,64}$/;
 const noticeStates = new Set(["under_review", "corrected", "withdrawn", "resolved"]);
+const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+
+/** Negative evidence must survive projection and cannot be used as history. */
+function hasNegativeIdentity(row: Record<string, unknown>) {
+  return [row, object(row.artifact_identity)].some(identity => {
+    const signature = object(identity.signature), integrity = object(signature.package_integrity);
+    return identity.verified === false || identity.original_registry_artifact === false
+      || identity.registry_integrity_mismatch === true || signature.metadata_matches_artifact === false
+      || integrity.matched === false || integrity.metadata_mismatch === true;
+  });
+}
 
 /** Select by scan time within the pinned public generation. */
 export function selectLastAnalyzed(items: Array<Record<string, unknown>>, extension: string, version: string) {
@@ -31,6 +42,7 @@ export function selectLastAnalyzed(items: Array<Record<string, unknown>>, extens
   for (const item of items) {
     if (String(item.extension_id || "").toLowerCase() !== extension.toLowerCase()) throw new Error("Invalid public history identity.");
     if (item.version === version) continue;
+    if (hasNegativeIdentity(item)) throw new Error("Public history identity is unverified.");
     const time = typeof item.scanned_at === "string" ? Date.parse(item.scanned_at) : NaN;
     if (typeof item.scan_id !== "string" || !item.scan_id || item.scan_id.length > 128 || ids.has(item.scan_id)
       || typeof item.version !== "string" || !versionPattern.test(item.version)
@@ -55,6 +67,7 @@ export async function lookupLastAnalyzed(extension: string, version: string, ses
   const proof = await getCloudflareRegistryGateEvidence(extension, String(latest.version), hasAccuracyGateAttestation, session.allowCompatibilityReads, session);
   if (proof.status !== "found" || proof.generation !== session.generation) throw new Error("Historical identity unavailable.");
   const item = proof.item;
+  if (hasNegativeIdentity(item)) throw new Error("Historical identity unavailable.");
   const identity = item.artifact_identity && typeof item.artifact_identity === "object" ? item.artifact_identity as Record<string, unknown> : {};
   const registry = identity.registry ?? item.registry;
   const platform = gateTargetPlatform(identity.target_platform);
