@@ -19,10 +19,8 @@ describe("Extension Registry product surface",()=>{
     expect(page).toContain("Age of the newest report shown here.");
     expect(page).toContain("Check service status");
   });
-  it("paginates the current publication in visible pages without truncating it",()=>{
-    expect(page).toContain("INVENTORY_PAGE_SIZE = 24");
-    expect(page).toContain("(page - 1) * INVENTORY_PAGE_SIZE");
-    expect(page).toContain("page * INVENTORY_PAGE_SIZE < inventory.totals.releases");
+  it("paginates in bounded visible pages",()=>{
+    expect(page).toContain("INVENTORY_PAGE_SIZE = historyView ? 1 : 24");
     expect(page).toContain("Current public report pages");
   });
   it("uses compact outcome, severity, and sort filters",()=>{

@@ -12,7 +12,6 @@ import styles from "@/app/registry/registry.module.css";
 const popular = ["GitHub Copilot", "Cline", "Continue", "ESLint", "Docker"];
 
 const HISTORY_PAGE_SIZE = 24;
-const INVENTORY_PAGE_SIZE = 24;
 const outcomes = new Set(["all", "allow", "review", "block", "incomplete"]);
 const severities = new Set(["all", "critical", "high", "medium", "low", "info"]);
 const sorts = new Set(["recent", "severity", "name"]);
@@ -20,12 +19,13 @@ const sorts = new Set(["recent", "severity", "name"]);
 export default async function ExtensionRegistryPage({ searchParams }: { searchParams: Promise<{ q?: string; view?: string; page?: string; retry?: string; filter?: string; outcome?: string; severity?: string; sort?: string }> }) {
   const { q, view, page: rawPage, retry, filter, outcome: rawOutcome, severity: rawSeverity, sort: rawSort } = await searchParams;
   const historyView = view === "history";
+  const INVENTORY_PAGE_SIZE = historyView ? 1 : 24;
   const page = Math.max(1, Number.parseInt(rawPage || "1", 10) || 1);
   const initialQuery = String(filter || "").trim();
   const initialOutcome = outcomes.has(rawOutcome || "") ? rawOutcome as "all" | "allow" | "review" | "block" | "incomplete" : "all";
   const initialSeverity = severities.has(rawSeverity || "") ? rawSeverity as "all" | "critical" | "high" | "medium" | "low" | "info" : "all";
   const initialSort = sorts.has(rawSort || "") ? rawSort as "recent" | "severity" | "name" : "recent";
-  const inventory = await getPublicInventory(historyView ? 1 : INVENTORY_PAGE_SIZE, historyView ? 0 : (page - 1) * INVENTORY_PAGE_SIZE, retry === "1");
+  const inventory = await getPublicInventory(INVENTORY_PAGE_SIZE, historyView ? 0 : (page - 1) * INVENTORY_PAGE_SIZE, retry === "1");
   const unavailable = inventory.availability === "unavailable";
   const retryParams = new URLSearchParams({ retry: "1", ...(q ? { q } : {}), ...(view ? { view } : {}), ...(rawPage ? { page: rawPage } : {}) });
   const [metrics, discoverableReleases] = await Promise.all([
