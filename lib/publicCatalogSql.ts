@@ -27,12 +27,14 @@ export function catalogStatements(publication: string, view: 'inventory' | 'hist
   const severity = params.severity && params.severity !== 'all' ? params.severity : '';
   const where = ['r.publication_id = ?', 'r.view = ?'];
   const args: (string | number)[] = [publication, view];
+  let postings = false;
   if (query) {
     // Trigrams restrict longer searches through the posting-list primary key.
     // One- and two-character searches use the narrow metadata index.
     const chars = Array.from(query);
     if (chars.length >= 3) {
-      where.push('r.scan_id IN (SELECT scan_id FROM registry_catalog_grams WHERE publication_id = ? AND gram = ?)');
+      postings = true;
+      where.push('g.publication_id = ? AND g.gram = ?');
       args.push(publication, chars.slice(0, 3).join(''));
     }
     where.push('instr(r.search_key, ?) > 0');
@@ -43,7 +45,12 @@ export function catalogStatements(publication: string, view: 'inventory' | 'hist
   const prefix = outcome ? notices : '';
   const join = outcome ? 'LEFT JOIN notice n ON n.scan_id = r.scan_id' : '';
   const bindings = outcome ? [noticeJson, ...args] : args;
-  const from = `FROM registry_catalog_rows r ${join} WHERE ${where.join(' AND ')}`;
+  // Drive longer searches from the posting list. An ordered catalog scan can
+  // otherwise win SQLite's planner even for a highly selective search.
+  const source = postings
+    ? 'FROM registry_catalog_grams g CROSS JOIN registry_catalog_rows r ON r.publication_id = g.publication_id AND r.scan_id = g.scan_id'
+    : 'FROM registry_catalog_rows r';
+  const from = `${source} ${join} WHERE ${where.join(' AND ')}`;
   const order = params.sort === 'name' ? name : params.sort === 'severity' ? rank : recent;
   return {
     count: { sql: `${prefix} SELECT count(*) AS count ${from}`, args: bindings },

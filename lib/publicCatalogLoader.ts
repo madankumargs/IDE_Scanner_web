@@ -4,27 +4,21 @@ import { registryDb } from '@/lib/cloudflareRegistry';
 import { privateDb } from '@/lib/cloudflarePrivate';
 import { hasAccuracyGateAttestation } from '@/lib/publicationHealth';
 import { attachPublicAssessments } from '@/lib/publicAssessmentNotices';
-import { publishedReportCorrections } from '@/lib/publishedReportCorrections';
+import { catalogNoticeSql, projectCatalogNotices, type CatalogNotice } from '@/lib/publicCatalogNotices';
 import { catalogStatements } from '@/lib/publicCatalogSql';
 import { loadLegacyCatalog } from '@/lib/publicCatalogLegacy';
 import type { CatalogParams } from '@/lib/publicCatalogQuery';
 import type { PublicInventory, PublicInventoryItem } from '@/lib/productData';
 
 type Header = Omit<PublicInventory, 'items'>;
-type Notice = { scan_id: string; extension_id: string; version: string; artifact_sha256: string; state: string };
 type Manifest = { publication_id: string; inventory_count: number; history_count: number; header: string };
 type Adjustment = { decision: string; public_outcome: string; status: number; count: number };
 type Statement = { sql: string; args: (string | number)[] };
 
-const readNotices = cache(async (): Promise<Notice[] | null> => {
+const readNotices = cache(async (): Promise<CatalogNotice[] | null> => {
   try {
-    const result = await privateDb().prepare(`SELECT scan_id,extension_id,version,artifact_sha256,state
-      FROM app_report_notices LIMIT 4097`).all<Notice>();
-    if (result.success === false || result.results.length > 4096) return null;
-    const notices = new Map(result.results.map(row => [row.scan_id, row]));
-    for (const correction of publishedReportCorrections()) notices.set(correction.scan_id, correction);
-    return [...notices.values()].map(({ scan_id, extension_id, version, artifact_sha256, state }) =>
-      ({ scan_id, extension_id, version, artifact_sha256, state }));
+    const result = await privateDb().prepare(catalogNoticeSql).all<CatalogNotice>();
+    return result.success === false ? null : projectCatalogNotices(result.results);
   } catch { return null; }
 });
 
