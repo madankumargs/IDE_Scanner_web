@@ -14,6 +14,7 @@ function result(pin: ComparisonSelection) {
     capability_assessment: { matched: ["outbound_network"] } }], pin.id, pin.version, pin)[0];
   return { ...match, column: { ...match.column, noticeAvailability: "available" } };
 }
+test.describe.skip("Historical comparison UI pending approved atomic daily quota", () => {
 for (const count of [2, 3]) {
   test(`public comparison restores ${count} pinned columns on mobile`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -67,4 +68,15 @@ test("opening a public comparison scan returns through sign-in to the exact scan
   await expect(page).toHaveURL(/\/account\?next=/);
   const next = new URL(page.url()).searchParams.get("next");
   expect(next).toBe("/extensions/example.one/versions/1.0.0/scans/scan-1");
+});
+});
+
+test("public comparison remains unavailable and unlinked", async ({ page, request }) => {
+  await page.goto("/registry");
+  await expect(page.getByRole("link", { name: "Compare extensions" })).toHaveCount(0);
+  await page.goto("/compare/extensions");
+  await expect(page.getByRole("status")).toHaveText("Public comparison is currently unavailable.");
+  await expect(page.getByRole("button", { name: "Find published scans" })).toHaveCount(0);
+  const response = await request.get("/api/public/extension-compare?id=example.one");
+  expect(response.status()).toBe(503);
 });
