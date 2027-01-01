@@ -42,7 +42,8 @@ export default function InventoryClient({ inventory, totalCount, resultDescripti
   const accountRef = useRef(account?.id);
   useLayoutEffect(() => { accountRef.current = account?.id; }, [account?.id]);
   const sessionState = session.status === "checking" ? "loading" : session.status === "error" ? "error" : "ready";
-  const [basketCount, setBasketCount] = useState(0);
+  const [storedCount, setBasketCount] = useState(0);
+  const basketCount = account ? storedCount : 0;
   const [basketMessage, setBasketMessage] = useState("");
   const resolving = useRef(new Set<string>());
 
@@ -117,8 +118,7 @@ export default function InventoryClient({ inventory, totalCount, resultDescripti
       <div className={styles.selects}><label><span>Outcome</span><select value={outcome} onChange={(event)=>setOutcome(event.target.value as typeof outcome)}>{outcomes.map(value=><option key={value} value={value}>{value === "all" ? "All outcomes" : labels[value]}</option>)}</select></label><label><span>Severity</span><select value={severity} onChange={(event)=>setSeverity(event.target.value as typeof severity)}>{severities.map(value=><option key={value} value={value}>{value === "all" ? "All severities" : title(value)}</option>)}</select></label><label><span>Sort</span><select value={sort} onChange={(event)=>setSort(event.target.value as typeof sort)}><option value="recent">Recently analyzed</option><option value="severity">Highest severity</option><option value="name">Extension name</option></select></label></div>
     </div>
     <div className={styles.resultMeta}><span><SlidersHorizontal/> {rows.length} of {(totalCount ?? inventory.items.length).toLocaleString()} reports</span>{activeFilters ? <button onClick={()=>{setQuery("");setOutcome("all");setSeverity("all")}}>Clear {activeFilters} filter{activeFilters===1?"":"s"}</button>:<span>{resultDescription || "Latest report per extension"}</span>}</div>
-    <p className={styles.basketStatus}>Batch selections use the version and registry. The scan artifact is resolved when you start the batch.</p>
-    {basketMessage ? <p className={styles.basketStatus} role="status">{basketMessage} {account && basketCount ? <Link href="/workspace/multi-scanning">Open Multi-scanning ({basketCount})</Link> : null}</p> : null}
+    {basketMessage ? <p className={styles.basketStatus} role="status">{basketMessage} {basketCount ? <Link href="/workspace/multi-scanning">Open Multi-scanning ({basketCount})</Link> : null}</p> : null}
     <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{shown.map(item=><RegistryCard item={item} key={item.scan_id} onAdd={()=>void addToBatch(item)} signedIn={Boolean(account)} checkingSession={sessionState === "loading"} />)}</div>
     {rows.length > visible ? <div className={styles.showMore}><button onClick={()=>setVisible(count=>count+PAGE_SIZE)}>Show {Math.min(PAGE_SIZE, rows.length-visible)} more of {rows.length} reports</button></div> : null}
     {!rows.length ? <div className={styles.empty}><ShieldAlert/><h3>No reports match this view.</h3><p>Clear the active filters, or search the registry above to find an extension that has not been analyzed yet.</p><button onClick={()=>{setQuery("");setOutcome("all");setSeverity("all")}}>Clear filters</button></div>:null}
