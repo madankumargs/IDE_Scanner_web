@@ -5,6 +5,7 @@ vi.mock("@/lib/cloudflareRegistry", () => ({ beginCloudflareGateRead: mocks.begi
   getCloudflareRegistryGateEvidence: mocks.proof, getCloudflareGateHistoryMetadata: mocks.history }));
 vi.mock("@/lib/admin/reportNotices", () => ({ attachGateReportNotice: mocks.notice }));
 import { GET } from "./route";
+import { parseExtensionMetadata, projectLegacyExtensionMetadata } from "@/lib/publicRegistryExtensionMetadata.mjs";
 
 const historical = { scan_id: "old-scan", extension_id: "publisher.tool", version: "1", artifact_sha256: "a".repeat(64), decision: "allow",
   registry: "vs-marketplace", artifact_identity: { registry: "vs-marketplace", target_platform: "linux-x64", verified: true },
@@ -79,5 +80,20 @@ describe("historical gate route", () => {
         last_analyzed: null, last_analyzed_status: "unavailable" });
       expect(mocks.notice).not.toHaveBeenCalled();
     }
+  });
+  it.each([
+    { verified: false }, { original_registry_artifact: false }, { registry_integrity_mismatch: true },
+    { signature: { metadata_matches_artifact: false } }, { signature: { package_integrity: { matched: false } } },
+    { signature: { package_integrity: { metadata_mismatch: true } } },
+  ])("retains scan-level negative evidence through public projection: %j", async negative => {
+    const row = { ...historical, artifact_identity: { ...historical.artifact_identity }, ...negative };
+    const projected = projectLegacyExtensionMetadata(null, { items: [row] }, "publisher.tool");
+    const parsed = parseExtensionMetadata(projected, "publisher.tool");
+    expect(parsed?.items).toHaveLength(1);
+    mocks.history.mockResolvedValue(parsed!.items);
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ verdict: "unreviewed", last_analyzed: null, last_analyzed_status: "unavailable" });
+    expect(mocks.notice).not.toHaveBeenCalled();
   });
 });
