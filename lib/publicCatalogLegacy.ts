@@ -20,7 +20,7 @@ const readSection = unstable_cache(async (generation: string, section: 'inventor
       WHERE publication_id=? AND section=? ORDER BY chunk_index LIMIT 257`)
       .bind(generation, section).all<{ chunk_index: number; payload: string }>();
     const chunks = result.results;
-    if (result.success === false || !chunks.length || chunks.length > 256
+    if (('success' in result && result.success === false) || !chunks.length || chunks.length > 256
       || chunks.some((c, i) => c.chunk_index !== i || typeof c.payload !== 'string')
       || chunks.reduce((n, c) => n + c.payload.length, 0) > 48_000_000) return null;
     return JSON.parse(chunks.map(c => c.payload).join('')) as unknown;
