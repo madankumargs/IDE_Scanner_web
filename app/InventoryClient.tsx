@@ -29,7 +29,7 @@ export default function InventoryClient({ filterScope = "page", ...props }: Inve
     assessmentPresentation(item).decision === "incomplete" ? { ...item, [sourceRow]: item, decision: "incomplete" as const } : item) }), [inventory]);
   if (filterScope === "registry") return <ReportList {...props}/>;
   return <>
-    <p>Filters and sorting apply only to this page.</p>
+    <div className={styles.resultMeta}><span>Filters and sorting apply only to this page.</span></div>
     <ReportList {...props} inventory={displayed} totalCount={props.inventory.items.length}/>
   </>;
 }
