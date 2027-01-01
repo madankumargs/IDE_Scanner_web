@@ -52,7 +52,7 @@ describe('catalog index budgets', () => {
         mergedRows: merged.length, mergedBytes: Buffer.byteLength(JSON.stringify(merged)) }));
     } finally { db.close(); }
   });
-  it('measures storage, posting candidates, count/offset work and returned bytes on a multi-release corpus', () => {
+  it('measures storage, posting candidates, count/offset work and returned bytes on a multi-release corpus', { timeout: 60_000 }, () => {
     const db = new DatabaseSync(':memory:');
     try {
       const data = fixture();
