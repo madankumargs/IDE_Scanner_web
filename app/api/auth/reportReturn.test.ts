@@ -6,6 +6,7 @@ import { GET as finishGoogle } from "./callback/google/route";
 import { POST as email } from "./email/request/route";
 import { GET as verify } from "./email/verify/route";
 import { GET as callback } from "@/app/auth/callback/route";
+import { makePendingSelectionDestination } from "@/lib/multiScan/pendingSelection";
 
 const mocks = vi.hoisted(() => ({ send: vi.fn(), row: {} as Record<string, unknown> }));
 vi.mock("@/lib/runtimeEnv", () => ({ runtimeEnv: () => "test" }));
@@ -36,8 +37,10 @@ const origin = "https://example.test";
 const report = "/extensions/p.ext/versions/1/scans/scan-7?path=a%2Fb&tab=files&tab=info";
 afterEach(() => vi.unstubAllGlobals());
 
-it.each([report, "//external.test", "/%5cexternal.test"])("round trips %s through each provider", async next => {
-  const expected = origin + (next === report ? report : "/workspace");
+const pending = makePendingSelectionDestination({ extension_id: "Publisher.Tool", version: "1.2.3+build.4", registry: "openvsx" });
+const marketplace = makePendingSelectionDestination({ extension_id: "Publisher.Tool", version: "1.0.0", registry: "vs-marketplace" });
+it.each([report, pending, marketplace, "//external.test", "/%5cexternal.test"])("round trips %s through each provider", async next => {
+  const expected = origin + (next === report || next === pending || next === marketplace ? next : "/workspace");
   const query = "?next=" + encodeURIComponent(next);
   for (const [start, finish] of [[github, finishGithub], [google, finishGoogle]]) {
     const response = await start(new Request(origin + "/" + query));

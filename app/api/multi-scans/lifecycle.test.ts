@@ -56,7 +56,7 @@ it("runs four releases through two slots and retries only the failed item withou
   });
 
   const cookie = "gr_session=" + await createSession("alice");
-  const headers = { cookie, origin, "Content-Type": "application/json", "Idempotency-Key": "four-releases" };
+  const headers = { cookie, origin, "X-Expected-User": "alice", "Content-Type": "application/json", "Idempotency-Key": "four-releases" };
   const response = await create(new Request(url, {
     method: "POST", headers, body: JSON.stringify({ items: releases }),
   }));

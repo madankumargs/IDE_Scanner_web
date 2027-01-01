@@ -14,5 +14,5 @@ export async function POST(request: Request) {
     if (!key || key.length > 128) return batchResponse({ error: "A valid Idempotency-Key is required." }, 400);
     const result = await createBatch(userId, key, body.items);
     return batchResponse(result, result.replayed ? 200 : 202);
-  }, "MULTI_SCAN_CREATE_LIMIT");
+  }, "MULTI_SCAN_CREATE_LIMIT", true);
 }

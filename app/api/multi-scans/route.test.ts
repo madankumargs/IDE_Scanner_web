@@ -27,7 +27,7 @@ const items = [{ extension_id: "publisher.name", version: "1.2.3" }];
 const params = Promise.resolve({ id: "batch", itemId: "item" });
 function post(body: unknown, headers: Record<string, string> = {}) {
   return new Request(url, {
-    method: "POST", headers: { origin, "Content-Type": "application/json", "Idempotency-Key": "opaque-key", ...headers },
+    method: "POST", headers: { origin, "Content-Type": "application/json", "Idempotency-Key": "opaque-key", "X-Expected-User": "account", ...headers },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 }
@@ -84,11 +84,32 @@ describe("account-scoped multi-scanning API", () => {
     const list = await history(new Request(url + "?cursor=after&user_id=outsider"));
     expect(list.headers.get("cache-control")).toContain("no-store");
     expect(await list.json()).toEqual({ batches: [{ id: "batch" }] });
-    expect(await (await usage(new Request(url + "/usage"))).json()).toEqual({ batches_used: 2 });
+    expect(await (await usage(new Request(url + "/usage"))).json()).toEqual({ batches_used: 2, user_id: "account" });
     expect(await (await detail(new Request(url + "/batch"), { params })).json()).toEqual({ id: "batch" });
     expect(deps.history).toHaveBeenCalledWith("account", "after");
     expect(deps.usage).toHaveBeenCalledWith("account");
     expect(deps.detail).toHaveBeenCalledWith("account", "batch");
+  });
+
+  it("binds creation and private reads to the authenticated principal before rate limiting", async () => {
+    const missing = post({ items });
+    missing.headers.delete("X-Expected-User");
+    expect((await create(missing)).status).toBe(409);
+    deps.session.mockResolvedValue({ user: { id: "account-b" }, provider: "cloudflare" });
+    const switched = await create(post({ items }));
+    expect(switched.status).toBe(409);
+    expect(await switched.json()).toMatchObject({ code: "principal_changed" });
+    expect((await history(new Request(url, { headers: { "X-Expected-User": "account" } }))).status).toBe(409);
+    expect(deps.createLimit).not.toHaveBeenCalled();
+    expect(deps.create).not.toHaveBeenCalled();
+    expect(deps.history).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale tab after logout without creating a batch", async () => {
+    deps.session.mockRejectedValue(new deps.AuthenticationError());
+    expect((await create(post({ items }))).status).toBe(401);
+    expect(deps.create).not.toHaveBeenCalled();
+    expect(deps.createLimit).not.toHaveBeenCalled();
   });
 
   it("submits only the selection and request key, ignoring client-supplied ownership and usage", async () => {

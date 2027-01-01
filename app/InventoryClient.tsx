@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { reportSummary } from "@/app/registry/reportSummary";
 import { selectPublishedSpotlight } from "@/app/registry/registrySpotlight";
 import { ArrowUpRight, BadgeCheck, CalendarClock, CheckCircle2, Search, ShieldAlert, SlidersHorizontal } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ExtensionIcon from "@/app/ExtensionIcon";
 import { deriveTrustTier } from "@/lib/trustTiers";
 import type { PublicInventory, PublicInventoryItem } from "@/lib/productData";
-import { addBasketItem, basketStorageKey, type BasketItem } from "@/lib/multiScan/client";
+import { addBasketItem } from "@/lib/multiScan/client";
+import { makePendingSelectionDestination, readStoredBasket, updateStoredBasket } from "@/lib/multiScan/pendingSelection";
+import { useMultiScanPrincipal } from "@/lib/multiScan/usePrincipal";
 import styles from "@/app/registry/registry.module.css";
 
 const outcomes = ["all", "allow", "review", "block", "incomplete"] as const;
@@ -35,35 +37,64 @@ export default function InventoryClient({ inventory, totalCount, resultDescripti
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (prevFilterKey !== filterKey) { setPrevFilterKey(filterKey); setVisible(PAGE_SIZE); }
   const shown = rows.slice(0, visible);
-  const [account, setAccount] = useState<{ id: string; provider: string } | null>(null);
+  const session = useMultiScanPrincipal();
+  const account = session.status === "ready" ? session.principal : null;
+  const accountRef = useRef(account?.id);
+  useLayoutEffect(() => { accountRef.current = account?.id; }, [account?.id]);
+  const sessionState = session.status === "checking" ? "loading" : session.status === "error" ? "error" : "ready";
   const [basketCount, setBasketCount] = useState(0);
   const [basketMessage, setBasketMessage] = useState("");
+  const resolving = useRef(new Set<string>());
 
   useEffect(() => {
-    let active = true;
-    void fetch("/api/auth/session", { cache: "no-store" }).then(response => response.json()).then(body => {
-      if (!active) return;
-      const user = body?.user?.id && body.user.provider !== "supabase" ? { id: String(body.user.id), provider: String(body.user.provider || "") } : null;
-      setAccount(user);
-      if (user) {
-        try { setBasketCount(JSON.parse(localStorage.getItem(basketStorageKey(user.id)) || "[]").length); }
-        catch { setBasketCount(0); }
-      }
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, []);
+    let live = true;
 
-  function addToBatch(item: PublicInventoryItem) {
+    const sync = () => {
+      if (!account?.id) { setBasketCount(0); return; }
+      try { setBasketCount(readStoredBasket(localStorage, account.id).length); }
+      catch { setBasketCount(0); }
+    };
+    queueMicrotask(() => { if (live) { setBasketMessage(""); sync(); } });
+    window.addEventListener("multi-scan-basket", sync);
+    window.addEventListener("storage", sync);
+    return () => { live = false; window.removeEventListener("multi-scan-basket", sync); window.removeEventListener("storage", sync); };
+  }, [account?.id]);
+
+  async function addToBatch(item: PublicInventoryItem) {
+    if (sessionState !== "ready") { setBasketMessage("Could not check your session. Refresh and try again."); return; }
+    if (resolving.current.has(item.scan_id)) return;
+    let registry = item.registry;
+    if (!registry) {
+      resolving.current.add(item.scan_id);
+      setBasketMessage("Checking the public release registry…");
+      try {
+        const params = new URLSearchParams({ id: item.extension_id, version: item.version, scanId: item.scan_id, sha256: item.artifact_sha256 });
+        const response = await fetch(`/api/public/selection-registry?${params}`, { cache: "no-store" });
+        const body = response.ok ? await response.json() : null;
+        if (body?.registry !== "vs-marketplace" && body?.registry !== "openvsx") throw new Error();
+        registry = body.registry;
+      } catch {
+        setBasketMessage("The registry for this exact release could not be confirmed. Try again.");
+        return;
+      } finally { resolving.current.delete(item.scan_id); }
+    }
+    const selection = { extension_id: item.extension_id, version: item.version, registry };
     if (!account) {
-      router.push(`/account?next=${encodeURIComponent("/workspace/multi-scanning")}`);
+      try { router.push(`/account?next=${encodeURIComponent(makePendingSelectionDestination(selection))}`); }
+      catch { setBasketMessage("This release could not be selected."); }
       return;
     }
     try {
-      const key = basketStorageKey(account.id);
-      const current = JSON.parse(localStorage.getItem(key) || "[]") as BasketItem[];
-      const result = addBasketItem(current, { extension_id: item.extension_id, version: item.version, ...(item.registry ? { registry: item.registry } : {}) });
+      const check = await fetch("/api/multi-scans/usage", { cache: "no-store" });
+      const current = check.ok ? await check.json() : null;
+      if (accountRef.current !== account.id) return;
+      if (current?.user_id !== account.id) { session.invalidate(); return; }
+      const result = await updateStoredBasket(account.id, current => {
+        if (accountRef.current !== account.id) throw new Error("Account changed.");
+        return addBasketItem(current, selection);
+      });
+      if (accountRef.current !== account.id) return;
       if (result.error) { setBasketMessage(result.error); return; }
-      localStorage.setItem(key, JSON.stringify(result.items));
       setBasketCount(result.items.length);
       setBasketMessage(`${item.extension_id} added to the batch basket.`);
       window.dispatchEvent(new Event("multi-scan-basket"));
@@ -86,14 +117,15 @@ export default function InventoryClient({ inventory, totalCount, resultDescripti
       <div className={styles.selects}><label><span>Outcome</span><select value={outcome} onChange={(event)=>setOutcome(event.target.value as typeof outcome)}>{outcomes.map(value=><option key={value} value={value}>{value === "all" ? "All outcomes" : labels[value]}</option>)}</select></label><label><span>Severity</span><select value={severity} onChange={(event)=>setSeverity(event.target.value as typeof severity)}>{severities.map(value=><option key={value} value={value}>{value === "all" ? "All severities" : title(value)}</option>)}</select></label><label><span>Sort</span><select value={sort} onChange={(event)=>setSort(event.target.value as typeof sort)}><option value="recent">Recently analyzed</option><option value="severity">Highest severity</option><option value="name">Extension name</option></select></label></div>
     </div>
     <div className={styles.resultMeta}><span><SlidersHorizontal/> {rows.length} of {(totalCount ?? inventory.items.length).toLocaleString()} reports</span>{activeFilters ? <button onClick={()=>{setQuery("");setOutcome("all");setSeverity("all")}}>Clear {activeFilters} filter{activeFilters===1?"":"s"}</button>:<span>{resultDescription || "Latest report per extension"}</span>}</div>
-    {basketMessage ? <p className={styles.basketStatus} role="status">{basketMessage} {basketCount ? <Link href="/workspace/multi-scanning">Open Multi-scanning ({basketCount})</Link> : null}</p> : null}
-    <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{shown.map(item=><RegistryCard item={item} key={item.scan_id} onAdd={()=>addToBatch(item)} signedIn={Boolean(account)} />)}</div>
+    <p className={styles.basketStatus}>Batch selections use the version and registry. The scan artifact is resolved when you start the batch.</p>
+    {basketMessage ? <p className={styles.basketStatus} role="status">{basketMessage} {account && basketCount ? <Link href="/workspace/multi-scanning">Open Multi-scanning ({basketCount})</Link> : null}</p> : null}
+    <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{shown.map(item=><RegistryCard item={item} key={item.scan_id} onAdd={()=>void addToBatch(item)} signedIn={Boolean(account)} checkingSession={sessionState === "loading"} />)}</div>
     {rows.length > visible ? <div className={styles.showMore}><button onClick={()=>setVisible(count=>count+PAGE_SIZE)}>Show {Math.min(PAGE_SIZE, rows.length-visible)} more of {rows.length} reports</button></div> : null}
     {!rows.length ? <div className={styles.empty}><ShieldAlert/><h3>No reports match this view.</h3><p>Clear the active filters, or search the registry above to find an extension that has not been analyzed yet.</p><button onClick={()=>{setQuery("");setOutcome("all");setSeverity("all")}}>Clear filters</button></div>:null}
   </>;
 }
 
-function RegistryCard({item,onAdd,signedIn}:{item:PublicInventoryItem;onAdd:()=>void;signedIn:boolean}) {
+function RegistryCard({item,onAdd,signedIn,checkingSession}:{item:PublicInventoryItem;onAdd:()=>void;signedIn:boolean;checkingSession:boolean}) {
   const tier = deriveTrustTier({ decision: item.decision === "incomplete" ? null : item.decision, analysis_status: "complete" });
   const decision = tier.tier === "unanalyzed" ? labels.incomplete : title(tier.label);
   const profileHref = item.registry === "openvsx" ? `/extensions/open-vsx/${encodeURIComponent(item.extension_id)}` : `/extensions/${encodeURIComponent(item.extension_id)}`;
@@ -106,7 +138,7 @@ function RegistryCard({item,onAdd,signedIn}:{item:PublicInventoryItem;onAdd:()=>
     <p>{reportSummary(item.decision_reason) || item.description}</p>
     <div className={styles.cardFacts}><span><CalendarClock/> Analyzed {shortDate(item.scanned_at)}</span><span><b>{item.coverage_percent}%</b> scan coverage</span></div>
     <footer><span>Version <code>{item.version}</code></span><Link href={exactReport?.href ?? profileHref} prefetch={false}>{exactReport ? "View exact report" : "View extension"} <ArrowUpRight aria-hidden="true"/></Link></footer>
-    <button type="button" className={styles.addToBatch} onClick={onAdd}>{signedIn ? "Add to batch" : "Sign in to add to batch"}</button>
+    <button type="button" className={styles.addToBatch} disabled={checkingSession} onClick={onAdd}>{signedIn ? "Add to batch" : "Sign in to add to batch"}</button>
   </article>;
 }
 

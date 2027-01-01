@@ -18,15 +18,21 @@ export async function batchRequest(
   request: Request,
   action: (userId: string, body: Record<string, unknown>) => Promise<Response>,
   limitName?: LimitName,
+  requireExpectedUser = false,
 ): Promise<Response> {
   if (runtimeEnv("MULTI_SCAN_ENABLED") !== "true") return batchResponse({ error: "Not found." }, 404);
   try {
     const session = await authenticated(request);
     if (session.provider !== "cloudflare") throw new AuthenticationError("Cloudflare session required.");
     const userId = session.user.id;
+    const expected = request.headers.get("X-Expected-User");
+    if (expected !== null && expected !== userId) return batchResponse({ error: "Your account changed. Refresh your basket.", code: "principal_changed" }, 409);
     if (!limitName) return await action(userId, {});
 
     if (!sameOrigin(request)) return batchResponse({ error: "Origin rejected." }, 403);
+    if (requireExpectedUser && request.headers.get("X-Expected-User") !== userId) {
+      return batchResponse({ error: "Your account changed. Refresh your basket before submitting.", code: "principal_changed" }, 409);
+    }
     const env = getCloudflareContext().env as unknown as Record<LimitName, Limiter>;
     const { success } = await env[limitName].limit({ key: userId });
     if (success !== true) {

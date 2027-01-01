@@ -47,7 +47,7 @@ test("opens multi-extension scanning inside the dark workspace navigation", asyn
     },
   }));
   await page.route("**/api/auth/session", route => route.fulfill({ json: { user: { id: "account-one", provider: "github" }, profile: null } }));
-  await page.route("**/api/multi-scans/usage", route => route.fulfill({ json: { used: 0, limit: 3, reset_at: "2026-12-19T00:00:00.000Z" } }));
+  await page.route("**/api/multi-scans/usage", route => route.fulfill({ json: { user_id: "account-one", used: 0, limit: 3, reset_at: "2026-12-19T00:00:00.000Z" } }));
   await page.route("**/api/multi-scans", route => route.fulfill({ json: { batches: [], next_cursor: null } }));
   await page.goto("/workspace");
   const entry = page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("link", { name: "Multi-extension scanning" });
@@ -77,7 +77,10 @@ test("opens multi-extension scanning inside the dark workspace navigation", asyn
 test("prompts guests to sign in before opening multi-scanning APIs", async ({ page }) => {
   let batchRequests = 0;
   await page.route("**/api/auth/session", route => route.fulfill({ json: { user: null, profile: null } }));
-  await page.route("**/api/multi-scans**", route => { batchRequests += 1; return route.fulfill({ status: 401, json: { error: "Sign in." } }); });
+  await page.route("**/api/multi-scans**", route => {
+    if (new URL(route.request().url()).pathname !== "/api/multi-scans/usage") batchRequests += 1;
+    return route.fulfill({ status: 401, json: { error: "Sign in." } });
+  });
   await page.goto("/workspace/multi-scanning");
   await expect(page.getByRole("heading", { name: "Scan several extensions together." })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in to continue" })).toHaveAttribute("href", "/account?next=%2Fworkspace%2Fmulti-scanning");
@@ -93,7 +96,7 @@ test("replays the four local Open VSX reports from selection through automatic r
   let submitted = false;
   let finished = false;
   await page.route("**/api/auth/session", route => route.fulfill({ json: { user: { id: "local-review", provider: "github" } } }));
-  await page.route("**/api/multi-scans/usage", route => route.fulfill({ json: submitted ? quota : { ...quota, used: 0 } }));
+  await page.route("**/api/multi-scans/usage", route => route.fulfill({ json: { ...(submitted ? quota : { ...quota, used: 0 }), user_id: "local-review" } }));
   await page.route("**/api/multi-scans", route => {
     if (route.request().method() === "POST") {
       expect(route.request().postDataJSON().items).toEqual(selection);
@@ -134,7 +137,7 @@ test("starts a batch, shows each result, and retries one failed item independent
     created_at: "2026-12-18T00:00:00.000Z", items: [firstItem, secondItem],
   };
   await page.route("**/api/auth/session", route => route.fulfill({ json: { user: { id: "account-one", provider: "github" }, profile: null } }));
-  await page.route("**/api/multi-scans/usage", route => route.fulfill({ json: { used: 1, limit: 3, reset_at: "2026-12-19T00:00:00.000Z" } }));
+  await page.route("**/api/multi-scans/usage", route => route.fulfill({ json: { user_id: "account-one", used: 1, limit: 3, reset_at: "2026-12-19T00:00:00.000Z" } }));
   await page.route("**/api/multi-scans", async route => {
     if (route.request().method() === "POST") {
       submitted = route.request().postDataJSON().items;
