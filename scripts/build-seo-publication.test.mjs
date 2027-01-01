@@ -18,13 +18,16 @@ function snapshot(count) {
     const id = "Publisher.extension-" + i;
     const extension = { id, registry: i % 2 ? "openvsx" : "vs-marketplace" };
     const item = { extension_id: id, version: "1.0.0", scan_id: "scan-" + i, coverage_percent: 100,
+      display_name: id, publisher: "Publisher", severity: "INFO", public_outcome: "clear",
       decision: "allow", scanner_build: proof.scanner_build, ruleset_version: proof.ruleset_version, artifact_sha256: "c".repeat(64), scanned_at: date, registry: extension.registry };
     const scan = { id: item.scan_id, extension_id: id, version: item.version, artifact_sha256: item.artifact_sha256,
       analysis_status: "complete", coverage_percent: 100, artifact_identity: { registry: extension.registry }, decision: "allow" };
     result.inventory.items.push(item);
+    result.history.push({ ...item });
     result.catalog.push(extension);
     result.products[id.toLowerCase()] = { extension, versions: [{ version: "1.0.0" }], scans: [{ version: "1.0.0", scan }] };
   }
+  result.inventory.totals = { releases: count };
   return result;
 }
 

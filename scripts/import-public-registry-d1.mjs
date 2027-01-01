@@ -1,4 +1,5 @@
 import { registryPublicationSections } from "./registry-publication-sections.mjs";
+import { catalogIndexStatements } from "./public-catalog-index.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -66,6 +67,7 @@ export function buildRegistryImportSql(snapshot, options = {}) {
   const statements = [
     `INSERT INTO registry_publications (id, generated_at, created_at) VALUES (${sql(id)}, ${sql(generatedAt)}, ${sql(createdAt)});`,
   ];
+  for (const statement of catalogIndexStatements(snapshot, id)) statements.push(statement);
 
   // Stage all metadata, including the bounded header and each exact
   // extension summary, before flipping the immutable generation pointer.
@@ -93,6 +95,9 @@ export function buildRegistryImportSql(snapshot, options = {}) {
     `INSERT OR REPLACE INTO registry_publication_state (state_key, publication_id, updated_at) VALUES ('active', ${sql(id)}, ${sql(createdAt)});`,
     `DELETE FROM registry_section_chunks_v2 WHERE publication_id IN (SELECT id FROM registry_publications WHERE id <> ${sql(id)} AND id <> (SELECT publication_id FROM registry_publication_state WHERE state_key = 'active'));`,
     `DELETE FROM registry_product_chunks_v2 WHERE publication_id IN (SELECT id FROM registry_publications WHERE id <> ${sql(id)} AND id <> (SELECT publication_id FROM registry_publication_state WHERE state_key = 'active'));`,
+    `DELETE FROM registry_catalog_rows WHERE publication_id IN (SELECT id FROM registry_publications WHERE id <> ${sql(id)} AND id <> (SELECT publication_id FROM registry_publication_state WHERE state_key = 'active'));`,
+    `DELETE FROM registry_catalog_grams WHERE publication_id IN (SELECT id FROM registry_publications WHERE id <> ${sql(id)} AND id <> (SELECT publication_id FROM registry_publication_state WHERE state_key = 'active'));`,
+    `DELETE FROM registry_catalog_manifest WHERE publication_id IN (SELECT id FROM registry_publications WHERE id <> ${sql(id)} AND id <> (SELECT publication_id FROM registry_publication_state WHERE state_key = 'active'));`,
     `DELETE FROM registry_publications WHERE id <> ${sql(id)} AND id <> (SELECT publication_id FROM registry_publication_state WHERE state_key = 'active');`,
   );
   return { statements, publicationId: id, snapshotDigest, generatedAt };

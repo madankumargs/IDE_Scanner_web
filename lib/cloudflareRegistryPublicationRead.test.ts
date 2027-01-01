@@ -1,3 +1,4 @@
+import { catalogStatements } from "./publicCatalogSql";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -56,12 +57,12 @@ function snapshot(label: string, count = 1) {
   };
   const items = Array.from({ length: count }, (_, i) => ({
     scan_id: "fixture-scan-" + i, extension_id: i ? "fixture.other-" + i : id, version: "1.0.0",
-    decision: "allow", scanner_build: scannerBuild, ruleset_version: publication.ruleset_version,
+    display_name: "Fixture", publisher: "fixture", scanned_at: timestamp, severity: "INFO", public_outcome: "clear", registry: "openvsx", decision: "allow", scanner_build: scannerBuild, ruleset_version: publication.ruleset_version,
     coverage_percent: 100, artifact_sha256: digest, description: "x".repeat(1024),
   }));
   return {
     schema_version: 1, generated_at: timestamp, metrics: {}, feed: [],
-    inventory: { publication, items }, history: [], catalog: [], benchmark: { rows: [] },
+    inventory: { publication, items, totals: { releases: count } }, history: items, catalog: [], benchmark: { rows: [] },
     products: { [id]: fixtureProduct(label) },
   };
 }
@@ -120,7 +121,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it("fetches only the bounded attestation and exact product from a 10,000-entry generation", async () => {
+it("fetches only the bounded attestation and exact product from a 10,000-entry generation", { timeout: 60000 }, async () => {
   const { input, built } = importFixture("current-generation", 10_000);
   // The importer must stage the header before exposing the new pointer.
   const header = built.statements.findIndex((statement: string) => statement.includes("'publication', 0"));
@@ -130,6 +131,16 @@ it("fetches only the bounded attestation and exact product from a 10,000-entry g
   const size = db.prepare("SELECT COUNT(*) AS chunks, SUM(length(payload)) AS bytes FROM registry_section_chunks_v2 WHERE publication_id=? AND section='inventory'").get("current-generation")!;
   expect(Number(size.chunks)).toBeGreaterThan(100);
   expect(Number(size.bytes)).toBeGreaterThan(10_000_000);
+  const statements = catalogStatements("current-generation", "inventory",
+    { filter: "fixture.other", severity: "info", sort: "name" }, "[]");
+  const reads = [statements.count, statements.page(24), statements.adjustments];
+  const responses = reads.map(({ sql, args }) => db.prepare(sql).all(...args));
+  expect(responses).toHaveLength(3);
+  expect(responses[0][0].count).toBe(9999);
+  expect(responses[1]).toHaveLength(24);
+  expect(responses.flat()).toHaveLength(25);
+  expect(Buffer.byteLength(JSON.stringify(responses))).toBeLessThan(64 * 1024);
+  expect(reads.every(read => !read.args.includes("history"))).toBe(true);
   bindFixture(undefined, snapshot("old-asset"));
   await expect(getPublicRegistryProduct("Fixture.Tool", "summary")).resolves.toEqual(input.products[id]);
   expect(queries.some(query => query.args.includes("inventory"))).toBe(false);
@@ -275,7 +286,7 @@ it("verifies metadata index contents, not just the generation and total section 
   expect(() => assertRegistryPublicationState(expected, row())).toThrow(/extension metadata index/);
 });
 
-it("the actual ISR summary reads only its bounded metadata from a 10,000-release publication", async () => {
+it("the actual ISR summary reads only its bounded metadata from a 10,000-release publication", { timeout: 60000 }, async () => {
   const source = snapshot("summary-fixture", 10_000);
   const input = {
     ...source,

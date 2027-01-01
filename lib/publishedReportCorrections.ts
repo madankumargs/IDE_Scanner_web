@@ -16,3 +16,7 @@ const corrections = new Map([[
 export function publishedReportCorrection(scanId: string) {
   return corrections.get(scanId) || null;
 }
+
+export function publishedReportCorrections() {
+  return [...corrections.values()];
+}

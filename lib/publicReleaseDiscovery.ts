@@ -1,7 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { isConcreteVersion } from "@/lib/marketplaceVersion";
-import { getPublicVersionSummary, getPublicInventory, getVersionProduct } from "@/lib/productData";
+import { getPublicVersionSummary, getPublicInventory, getVersionProduct, type PublicInventoryItem } from "@/lib/productData";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
 import { getPublicRegistryProduct } from "@/lib/publicRegistrySnapshot";
 import { scannedMarketplace } from "@/lib/reportContract";
@@ -33,12 +33,9 @@ export const loadPublicRelease = cache(async (id: string, version: string) => {
   return { extensionProduct, scan: !registry || registry === extensionProduct.extension.registry ? result : null };
 });
 
-export const getDiscoverablePublicReleases = unstable_cache(async () => {
-  const inventory = await getPublicInventory();
-  if (inventory.availability === "unavailable" || !hasAccuracyGateAttestation(inventory.publication)) return [];
-
+export const discoverPublicReleasesFromItems = unstable_cache(async (items: PublicInventoryItem[]) => {
   const results = await Promise.all(extensionProfileIds.map(async (id) => {
-    const item = inventory.items
+    const item = items
       .filter((row) => row.extension_id.toLowerCase() === id.toLowerCase()
         && isConcreteVersion(row.version) && row.public_outcome !== "incomplete")
       .sort((left, right) => right.scanned_at.localeCompare(left.scanned_at))[0];
@@ -66,4 +63,10 @@ export const getDiscoverablePublicReleases = unstable_cache(async () => {
     };
   }));
   return results.filter((release) => release !== null);
+}, ["discoverable-public-releases-items-v1"], { revalidate: 300, tags: ["public-intel", "registry-catalog"] });
+
+export const getDiscoverablePublicReleases = unstable_cache(async () => {
+  const inventory = await getPublicInventory();
+  if (inventory.availability === "unavailable" || !hasAccuracyGateAttestation(inventory.publication)) return [];
+  return discoverPublicReleasesFromItems(inventory.items);
 }, ["discoverable-public-releases-v1"], { revalidate: 300, tags: ["public-intel", "registry-catalog"] });
