@@ -19,7 +19,7 @@ test("same-account focus recheck preserves the key for an uncertain submission",
   });
   await page.goto("/workspace/multi-scanning");
   await page.getByRole("button", { name: "Start batch" }).click();
-  await expect(page.getByRole("alert")).toContainText("Uncertain submission");
+  await expect(page.getByRole("alert").filter({ hasText: "Uncertain submission" })).toBeVisible();
   const checked = page.waitForResponse(response => new URL(response.url()).pathname === "/api/multi-scans/usage");
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await checked;
