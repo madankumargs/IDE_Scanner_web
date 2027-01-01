@@ -3,16 +3,21 @@ import { isConcreteVersion } from "@/lib/marketplaceVersion";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
+let activeLookups = 0;
+const MAX_ACTIVE_LOOKUPS = 8;
 
 export async function GET(request: Request) {
+  if (request.url.length > 1024) return Response.json({ error: "Invalid release identity." }, { status: 400, headers });
   const params = new URL(request.url).searchParams;
   const keys = ["id", "version", "scanId", "sha256"] as const;
   if (keys.some(key => params.getAll(key).length !== 1)) return Response.json({ error: "Invalid release identity." }, { status: 400, headers });
   const [id, version, scanId, sha256] = keys.map(key => params.get(key)!);
-  if (!/^[\w-]{1,128}\.[\w.-]{1,128}$/.test(id) || !isConcreteVersion(version) ||
+  if (!/^[\w-]{1,128}\.[\w.-]{1,128}$/.test(id) || version.length > 128 || !isConcreteVersion(version) ||
       !/^[a-zA-Z0-9_-]{1,128}$/.test(scanId) || !/^[a-f0-9]{64}$/i.test(sha256)) {
     return Response.json({ error: "Invalid release identity." }, { status: 400, headers });
   }
+  if (activeLookups >= MAX_ACTIVE_LOOKUPS) return Response.json({ error: "Public lookup is busy. Try again." }, { status: 503, headers });
+  activeLookups++;
   try {
     const product = await getPublicRegistryProduct(id, "summary");
     const missing = () => Response.json({ error: "Public release registry unavailable." }, { status: 404, headers });
@@ -31,5 +36,5 @@ export async function GET(request: Request) {
     return Response.json({ registry }, { headers });
   } catch {
     return Response.json({ error: "Public release registry unavailable." }, { status: 503, headers });
-  }
+  } finally { activeLookups--; }
 }

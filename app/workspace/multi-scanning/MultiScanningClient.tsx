@@ -69,7 +69,13 @@ export default function MultiScanningClient() {
   const invalidateSession = session.invalidate;
   const principalId = session.status === "ready" ? session.principal.id : null;
   const principalRef = useRef(principalId);
-  useLayoutEffect(() => { principalRef.current = principalId; }, [principalId]);
+  const epoch = useRef(0);
+  useLayoutEffect(() => { principalRef.current = principalId; epoch.current++; }, [principalId]);
+  const captureOwner = useCallback(() => {
+    const owner = principalRef.current;
+    const generation = epoch.current;
+    return { owner, current: () => principalRef.current === owner && epoch.current === generation };
+  }, []);
   const [basketOwner, setBasketOwner] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
@@ -88,25 +94,27 @@ export default function MultiScanningClient() {
   const savingCount = useRef(0);
 
   const loadBatch = useCallback(async (id: string) => {
-    const owner = principalRef.current;
+    const scope = captureOwner();
+    const owner = scope.owner;
     if (!owner) throw new Error("Account changed.");
     const response = await fetch(`/api/multi-scans/${encodeURIComponent(id)}`, { cache: "no-store", headers: { "X-Expected-User": owner } });
     const body = await response.json().catch(() => ({}));
-    if ((response.status === 401 || body.code === "principal_changed") && principalRef.current === owner) invalidateSession();
+    if ((response.status === 401 || body.code === "principal_changed") && scope.current()) invalidateSession();
     if (!response.ok) throw new Error(body.error || "Could not refresh this batch.");
-    if (principalRef.current === owner) setSelectedBatch(body as Batch);
+    if (scope.current()) setSelectedBatch(body as Batch);
     return body as Batch;
-  }, [invalidateSession]);
+  }, [invalidateSession, captureOwner]);
 
   const loadOverview = useCallback(async (knownUsage?: Usage) => {
-    const owner = principalRef.current;
+    const scope = captureOwner();
+    const owner = scope.owner;
     if (!owner) return;
     const headers = { "X-Expected-User": owner };
     const [usageResponse, batchesResponse] = await Promise.all([
       knownUsage ? Promise.resolve(null) : fetch("/api/multi-scans/usage", { cache: "no-store", headers }),
       fetch("/api/multi-scans", { cache: "no-store", headers }),
     ]);
-    if (principalRef.current !== owner) return;
+    if (!scope.current()) return;
     if ([usageResponse, batchesResponse].some(response => response?.status === 401 || response?.status === 409)) {
       invalidateSession();
       return;
@@ -114,7 +122,7 @@ export default function MultiScanningClient() {
     if (usageResponse && !usageResponse.ok || !batchesResponse.ok) throw new Error("Multi-scanning is unavailable for this account right now.");
     const batchesBody = await batchesResponse.json();
     const nextUsage = knownUsage || await usageResponse!.json() as Usage;
-    if (principalRef.current !== owner) return;
+    if (!scope.current()) return;
     setUsage(nextUsage);
     const recent = Array.isArray(batchesBody.batches) ? batchesBody.batches as Batch[] : [];
     setBatches(recent);
@@ -122,7 +130,7 @@ export default function MultiScanningClient() {
     const id = queryId || recent[0]?.id;
     if (id) await loadBatch(id);
     else setSelectedBatch(null);
-  }, [loadBatch, invalidateSession]);
+  }, [loadBatch, invalidateSession, captureOwner]);
 
   useEffect(() => {
     let live = true;
@@ -130,6 +138,12 @@ export default function MultiScanningClient() {
       if (!live) return;
       setBasketOwner(null);
       setBasket([]);
+      setManual("");
+      setUsage(null);
+      setBusy(false);
+      setBasketSaving(false);
+      savingCount.current = 0;
+      submitKey.current = "";
       setBatches([]);
       setSelectedBatch(null);
       setMessage("");
@@ -141,16 +155,17 @@ export default function MultiScanningClient() {
       setGateHref(`/account?next=${encodeURIComponent(url.pathname + url.search + url.hash)}`);
       if (!principalId || session.status !== "ready") return;
       const current = { id: principalId, provider: "cloudflare" };
+      const scope = captureOwner();
       async function initialize() {
         try {
           const pending = readPendingSelection(url.searchParams);
           try {
             if (pending.kind === "selection") {
               const restored = await updateStoredBasket(current.id, rows => {
-                if (!live || principalRef.current !== current.id) throw new Error("Account changed.");
+                if (!live || !scope.current()) throw new Error("Account changed.");
                 return restorePendingSelection(rows, pending.item);
               });
-              if (!live) return;
+              if (!live || !scope.current()) return;
               setBasket(restored.items);
               const feedback = pendingSelectionFeedback(pending.item, restored);
               if (restored.outcome === "full") setError(feedback);
@@ -164,25 +179,26 @@ export default function MultiScanningClient() {
               window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
             }
           } catch {
+            if (!live || !scope.current()) return;
             setError("Your saved basket could not be read or updated. Your selection is still in the URL. Refresh to retry.");
           }
-          if (!live || principalRef.current !== current.id) return;
+          if (!live || !scope.current()) return;
           setUser(current);
           setBasketOwner(current.id);
-          void loadOverview().catch(cause => { if (live) setError(cause instanceof Error ? cause.message : "Could not load multi-scanning."); });
+          void loadOverview().catch(cause => { if (live && scope.current()) setError(cause instanceof Error ? cause.message : "Could not load multi-scanning."); });
         } catch (cause) {
-          if (live) setGateMessage(cause instanceof Error ? cause.message : "Could not check your account. Refresh to try again.");
+          if (live && scope.current()) setGateMessage(cause instanceof Error ? cause.message : "Could not check your account. Refresh to try again.");
         }
       }
       void initialize();
     });
     return () => { live = false; };
     // The principal ID controls restoration. Usage refreshes do not reset the basket.
-  }, [principalId, session.status, loadOverview]);
+  }, [principalId, session.status, loadOverview, captureOwner]);
 
   useEffect(() => {
     const sync = () => {
-      if (!user) return;
+      if (!user || principalRef.current !== user.id) return;
       try { setBasket(readStoredBasket(localStorage, user.id)); }
       catch { setError("Your saved basket could not be read. Refresh to try again."); }
     };
@@ -195,41 +211,47 @@ export default function MultiScanningClient() {
   const currentBatchStatus = selectedBatch?.status;
   useEffect(() => {
     if (!user || !currentBatchId || !ACTIVE.has(currentBatchStatus || "")) return;
-    const timer = window.setInterval(() => void loadBatch(currentBatchId).catch(cause => setError(cause instanceof Error ? cause.message : "Could not refresh this batch.")), 4000);
+    const scope = captureOwner();
+    const timer = window.setInterval(() => void loadBatch(currentBatchId).catch(cause => { if (scope.current()) setError(cause instanceof Error ? cause.message : "Could not refresh this batch."); }), 4000);
     return () => window.clearInterval(timer);
-  }, [user, currentBatchId, currentBatchStatus, loadBatch]);
+  }, [user, currentBatchId, currentBatchStatus, loadBatch, captureOwner]);
 
   async function changeBasket<T extends { items: BasketItem[] }>(update: (rows: BasketItem[]) => T): Promise<T | null> {
     if (!user) return null;
     const owner = user.id;
+    const scope = captureOwner();
     if (principalRef.current !== owner) return null;
     savingCount.current++;
     setBasketSaving(true);
     try {
       const result = await updateStoredBasket(owner, rows => {
-        if (principalRef.current !== owner) throw new Error("Account changed.");
+        if (!scope.current()) throw new Error("Account changed.");
         return update(rows);
       });
-      if (principalRef.current !== owner) return null;
+      if (!scope.current()) return null;
       setBasket(result.items);
       window.dispatchEvent(new Event("multi-scan-basket"));
       return result;
     } catch {
-      if (principalRef.current === owner) setError("Your saved basket could not be read or updated. Refresh to try again.");
+      if (scope.current()) setError("Your saved basket could not be read or updated. Refresh to try again.");
       return null;
     } finally {
-      savingCount.current--;
-      setBasketSaving(savingCount.current > 0);
+      if (scope.current()) {
+        savingCount.current--;
+        setBasketSaving(savingCount.current > 0);
+      }
     }
   }
 
   async function add(item: BasketItem) {
+    const scope = captureOwner();
     setError("");
     const result = await changeBasket(rows => addBasketItem(rows, item));
-    if (result?.error) setError(result.error);
+    if (scope.current() && result?.error) setError(result.error);
   }
 
   async function addManual() {
+    const scope = captureOwner();
     const ids = manual.split(/[\s,;]+/).map(value => value.trim()).filter(Boolean);
     if (!ids.length) return;
     if (ids.some(id => id.length > 2048)) {
@@ -247,6 +269,7 @@ export default function MultiScanningClient() {
       }
       return { items: next, error };
     });
+    if (!scope.current()) return;
     if (result?.error) setError(result.error);
     if (result) setManual("");
   }
@@ -254,41 +277,47 @@ export default function MultiScanningClient() {
   async function startBatch() {
     if (!basket.length || busy || savingCount.current) return;
     const owner = user?.id;
+    const scope = captureOwner();
     if (!owner || principalRef.current !== owner) return;
     setBusy(true); setError(""); setMessage("");
     submitKey.current = submitKey.current || crypto.randomUUID();
     try {
       const response = await fetch("/api/multi-scans", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": submitKey.current, "X-Expected-User": owner }, body: JSON.stringify({ items: basket }) });
       const body = await response.json().catch(() => ({}));
-      if (principalRef.current !== owner) return;
+      if (!scope.current()) return;
       if (response.status === 401 || body.code === "principal_changed") { session.invalidate(); return; }
       if (!response.ok) throw new Error(body.error || "The batch could not be started.");
       submitKey.current = "";
       const cleared = await changeBasket(rows => ({ items: JSON.stringify(rows) === JSON.stringify(basket) ? [] : rows }));
+      if (!scope.current()) return;
       if (!cleared) {
         setBasket([]);
         setError("Batch submitted, but the saved basket could not be cleared. Check your basket before submitting again.");
       }
       setMessage("Batch submitted. You can follow each extension below.");
       await loadOverview();
-      if (body.id) await loadBatch(String(body.id));
-    } catch (cause) { if (principalRef.current === owner) setError(cause instanceof Error ? cause.message : "The batch could not be started."); }
-    finally { setBusy(false); }
+      if (scope.current() && body.id) await loadBatch(String(body.id));
+    } catch (cause) { if (scope.current()) setError(cause instanceof Error ? cause.message : "The batch could not be started."); }
+    finally { if (scope.current()) setBusy(false); }
   }
 
   async function retry(item: BatchItem) {
     if (!selectedBatch || busy) return;
+    const scope = captureOwner();
+    if (!scope.owner || scope.owner !== user?.id) return;
     setBusy(true); setError("");
     try {
       const response = await fetch(`/api/multi-scans/${encodeURIComponent(selectedBatch.id)}/items/${encodeURIComponent(item.id)}/retry`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ attempt_number: item.attempt_count }),
+        method: "POST", headers: { "Content-Type": "application/json", "X-Expected-User": scope.owner }, body: JSON.stringify({ attempt_number: item.attempt_count }),
       });
       const body = await response.json().catch(() => ({}));
+      if (!scope.current()) return;
+      if (response.status === 401 || body.code === "principal_changed") { invalidateSession(); return; }
       if (!response.ok) throw new Error(body.error || "This item could not be retried.");
       await loadBatch(selectedBatch.id);
-      await loadOverview();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "This item could not be retried."); }
-    finally { setBusy(false); }
+      if (scope.current()) await loadOverview();
+    } catch (cause) { if (scope.current()) setError(cause instanceof Error ? cause.message : "This item could not be retried."); }
+    finally { if (scope.current()) setBusy(false); }
   }
 
   if (!sessionChecked || session.status === "checking" || (principalId && basketOwner !== principalId)) return <WorkspaceShell><main className={styles.page}><p role="status">Checking your account…</p></main></WorkspaceShell>;

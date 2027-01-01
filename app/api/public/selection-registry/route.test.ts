@@ -13,6 +13,16 @@ function request(values = identity) {
 beforeEach(() => { vi.resetAllMocks(); read.mockResolvedValue({ extension: { id: identity.id }, versions: [row] }); });
 
 describe("public selection registry", () => {
+  it("bounds concurrent public lookups and releases capacity after completion", async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    read.mockImplementation(async () => { await held; return { extension: { id: identity.id }, versions: [row] }; });
+    const pending = Array.from({ length: 8 }, () => GET(request()));
+    expect((await GET(request())).status).toBe(503);
+    release();
+    expect((await Promise.all(pending)).every(response => response.status === 200)).toBe(true);
+    expect((await GET(request())).status).toBe(200);
+  });
   it("returns only the explicit registry for the exact public release", async () => {
     const response = await GET(request());
     expect(response.status).toBe(200);

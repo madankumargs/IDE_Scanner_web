@@ -6,6 +6,49 @@ const selection = { extension_id: "Publisher.Tool", version: "1.2.3+build.4", re
 const basketKey = "guardrails:multi-scan:basket:account-one";
 const destination = makePendingSelectionDestination(selection) + "&view=choose#choose";
 
+for (const operation of ["submit", "retry"] as const) {
+  test(`account switch discards draft and ignores in-flight ${operation} completion`, async ({ page }) => {
+    let owner = "account-a";
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const batch = { id: "batch-a", status: "failed", total_items: 1, completed_items: 0, failed_items: 1, incomplete_items: 0,
+      created_at: "2026-12-18T00:00:00Z", items: [{ id: "item-a", extension_id: "private.tool", version: "1.0.0", status: "failed", analysis_status: "failed", report_status: "pending", attempt_count: 1, can_retry: true }] };
+    await page.route("**/api/multi-scans/usage", route => route.fulfill({ json: { user_id: owner, used: 0, limit: 3, reset_at: "2026-12-25T00:00:00Z" } }));
+    await page.route("**/api/multi-scans", async route => {
+      if (route.request().method() === "POST") {
+        expect(route.request().headers()["x-expected-user"]).toBe("account-a");
+        await held; return route.fulfill({ status: 503, json: { error: "Old account error" } });
+      }
+      return route.fulfill({ json: { batches: owner === "account-a" ? [batch] : [] } });
+    });
+    await page.route("**/api/multi-scans/batch-a", route => route.fulfill({ json: batch }));
+    await page.route("**/api/multi-scans/batch-a/items/item-a/retry", async route => {
+      expect(route.request().headers()["x-expected-user"]).toBe("account-a");
+      await held; return route.fulfill({ status: 503, json: { error: "Old account error" } });
+    });
+    await page.goto("/workspace/multi-scanning");
+    const draft = page.getByLabel("Paste extension IDs");
+    await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+    await draft.fill("private.draft");
+    if (operation === "submit") {
+      await page.getByRole("button", { name: "Add IDs" }).click();
+      await page.getByRole("button", { name: "Start batch" }).click();
+    } else await page.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByRole("button", { name: operation === "submit" ? "Submitting…" : "Retry" })).toBeDisabled();
+    await draft.fill("private.draft");
+    owner = "account-b";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(draft).toHaveValue("");
+    await expect(page.getByText("private.tool", { exact: true })).toHaveCount(0);
+    await draft.fill("new.draft");
+    release();
+    await expect(page.getByRole("alert").filter({ hasText: "Old account error" })).toHaveCount(0);
+    await expect(draft).toHaveValue("new.draft");
+    await page.getByRole("button", { name: "Add IDs" }).click();
+    await expect(page.getByRole("button", { name: "Start batch" })).toBeEnabled();
+  });
+}
+
 test("uses only the principal returned with eligibility and hides the basket after logout", async ({ page }) => {
   let signedOut = false;
   let posts = 0;

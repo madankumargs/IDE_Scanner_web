@@ -112,6 +112,18 @@ describe("account-scoped multi-scanning API", () => {
     expect(deps.createLimit).not.toHaveBeenCalled();
   });
 
+  it("rejects stale or missing retry principals before debiting any limiter", async () => {
+    const missing = post({ attempt_number: 1 });
+    missing.headers.delete("X-Expected-User");
+    expect((await retry(missing, { params })).status).toBe(409);
+    deps.session.mockResolvedValue({ user: { id: "account-b" }, provider: "cloudflare" });
+    const response = await retry(post({ attempt_number: 1 }), { params });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "principal_changed" });
+    expect(deps.retryLimit).not.toHaveBeenCalled();
+    expect(deps.retry).not.toHaveBeenCalled();
+  });
+
   it("submits only the selection and request key, ignoring client-supplied ownership and usage", async () => {
     deps.create.mockResolvedValue({ id: "new" });
     const response = await create(post({ items, user_id: "outsider", batches_used: 0 }));

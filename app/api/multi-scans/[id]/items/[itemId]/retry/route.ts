@@ -10,5 +10,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     const { id, itemId } = await params;
     return batchResponse(await retryItem(userId, id, itemId, attempt), 202);
-  }, "MULTI_SCAN_RETRY_LIMIT");
+  }, "MULTI_SCAN_RETRY_LIMIT", true);
 }
