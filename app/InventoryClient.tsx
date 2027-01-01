@@ -1,30 +1,40 @@
 "use client";
 
+import { useRef as useCatalogRef } from "react";
+import { catalogHref, catalogOutcomes as outcomes, catalogSeverities as severities, catalogSorts, parseCatalogControls, type CatalogControls } from "@/lib/publicCatalogNavigation";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { reportSummary } from "@/app/registry/reportSummary";
 import { selectPublishedSpotlight } from "@/app/registry/registrySpotlight";
 import { ArrowUpRight, BadgeCheck, CalendarClock, CheckCircle2, Search, ShieldAlert, SlidersHorizontal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { catalogHref, catalogOutcomes as outcomes, catalogSeverities as severities, catalogSorts, parseCatalogControls, type CatalogControls } from "@/lib/publicCatalogNavigation";
+import { useEffect, useMemo, useState } from "react";
 import ExtensionIcon from "@/app/ExtensionIcon";
 import { deriveTrustTier } from "@/lib/trustTiers";
 import { assessmentPresentation } from "@/lib/publicAssessment";
-import type { PublicInventoryItem } from "@/lib/productData";
+import type { PublicInventory, PublicInventoryItem } from "@/lib/productData";
 import { addBasketItem, basketStorageKey, type BasketItem } from "@/lib/multiScan/client";
 import styles from "@/app/registry/registry.module.css";
 
 const labels = { allow: "Analyzed", review: "Attention", block: "Flagged by policy", incomplete: "Analysis pending" } as const;
-export default function InventoryClient({ items, matches, totalCount, resultDescription, controls }: { items: PublicInventoryItem[]; matches: number; totalCount: number; resultDescription: string; controls: CatalogControls }) {
+type InventorySort = "recent" | "severity" | "name";
+// Rendering every report at once produced a ~37,000px page. Page in batches.
+const PAGE_SIZE = 24;
+
+export default function InventoryClient({ inventory, totalCount, resultDescription, initialQuery = "", initialOutcome = "all", initialSeverity = "all", initialSort = "recent" }: { inventory: PublicInventory; totalCount?: number; resultDescription?: string; initialQuery?: string; initialOutcome?: (typeof outcomes)[number]; initialSeverity?: (typeof severities)[number]; initialSort?: InventorySort }) {
   const router = useRouter();
+  const rows = inventory.items;
+  const [visible, setVisible] = useState(PAGE_SIZE);
+  const matches = inventory.totals.releases;
+  const controls = useMemo(() => parseCatalogControls({ filter: initialQuery, outcome: initialOutcome, severity: initialSeverity, sort: initialSort }), [initialQuery, initialOutcome, initialSeverity, initialSort]);
   const [values, setValues] = useState(controls);
-  const latest = useRef(controls);
-  const requested = useRef<CatalogControls | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const typing = useRef(false);
-  const controlsRef = useRef<HTMLDivElement>(null);
+  const latest = useCatalogRef(controls);
+  const requested = useCatalogRef<CatalogControls | null>(null);
+  const timer = useCatalogRef<ReturnType<typeof setTimeout> | null>(null);
+  const typing = useCatalogRef(false);
+  const controlsRef = useCatalogRef<HTMLDivElement>(null);
   const { query, outcome, severity, sort } = values;
   const activeFilters = Number(outcome !== "all") + Number(severity !== "all") + Number(Boolean(query.trim()));
+  const shown = rows.slice(0, visible);
   const [account, setAccount] = useState<{ id: string; provider: string } | null>(null);
   const [basketCount, setBasketCount] = useState(0);
   const [basketMessage, setBasketMessage] = useState("");
@@ -142,18 +152,19 @@ export default function InventoryClient({ items, matches, totalCount, resultDesc
         <label><span>Sort</span><select name="sort" autoComplete="off" value={sort} onChange={event => change({ ...latest.current, sort: event.target.value as typeof sort })}>{catalogSorts.map(value => <option key={value} value={value}>{value === "recent" ? "Recently analyzed" : value === "severity" ? "Highest severity" : "Extension name"}</option>)}</select></label>
       </div>
     </div>
-    <div className={styles.resultMeta}><span><SlidersHorizontal/> {matches.toLocaleString()} of {totalCount.toLocaleString()} reports</span>{activeFilters ? <button onClick={clear}>Clear {activeFilters} filter{activeFilters===1?"":"s"}</button>:<span>{resultDescription}</span>}</div>
+    <div className={styles.resultMeta}><span><SlidersHorizontal/> {matches.toLocaleString()} of {(totalCount ?? inventory.items.length).toLocaleString()} reports</span>{activeFilters ? <button onClick={clear}>Clear {activeFilters} filter{activeFilters===1?"":"s"}</button>:<span>{resultDescription}</span>}</div>
     {basketMessage ? <p className={styles.basketStatus} role="status">{basketMessage} {basketCount ? <Link href="/workspace/multi-scanning">Open Multi-scanning ({basketCount})</Link> : null}</p> : null}
-    <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{items.map(item=><RegistryCard item={item} key={item.scan_id} onAdd={()=>addToBatch(item)} signedIn={Boolean(account)} />)}</div>
-    {!items.length ? <div className={styles.empty}><ShieldAlert/><h3>No reports match this view.</h3><p>Clear the active filters, or search the registry above to find an extension that has not been analyzed yet.</p><button onClick={clear}>Clear filters</button></div>:null}
+    <div className="gr:grid gr:gap-4 gr:md:grid-cols-2 gr:xl:grid-cols-3" aria-live="polite">{shown.map(item=><RegistryCard item={item} key={item.scan_id} onAdd={()=>addToBatch(item)} signedIn={Boolean(account)} />)}</div>
+    {rows.length > visible ? <div className={styles.showMore}><button onClick={()=>setVisible(count=>count+PAGE_SIZE)}>Show {Math.min(PAGE_SIZE, rows.length-visible)} more of {rows.length} reports</button></div> : null}
+    {!shown.length ? <div className={styles.empty}><ShieldAlert/><h3>No reports match this view.</h3><p>Clear the active filters, or search the registry above to find an extension that has not been analyzed yet.</p><button onClick={clear}>Clear filters</button></div>:null}
   </>;
 }
 
 function RegistryCard({item,onAdd,signedIn}:{item:PublicInventoryItem;onAdd:()=>void;signedIn:boolean}) {
-  const assessment = assessmentPresentation(item);
   const tier = deriveTrustTier({ decision: item.decision === "incomplete" ? null : item.decision, analysis_status: "complete" });
   const decision = item.decision === "review" ? "Review required"
     : tier.tier === "unanalyzed" ? labels.incomplete : title(tier.label);
+  const assessment = assessmentPresentation(item);
   const profileHref = item.registry === "openvsx" ? `/extensions/open-vsx/${encodeURIComponent(item.extension_id)}` : `/extensions/${encodeURIComponent(item.extension_id)}`;
   // Published Marketplace rows can open the exact immutable scan. Open VSX
   // still uses its marketplace-specific profile; do not infer a cross-registry report URL.
