@@ -73,8 +73,7 @@ export function catalogIndexStatements(snapshot, publicationId) {
     investigate: rows.inventory.filter(r => r.public_outcome === "investigate").length,
     review: rows.inventory.filter(r => r.decision === "review").length,
     blocked: rows.inventory.filter(r => r.decision === "block").length };
-  const statements = [...catalogSchema,
-    `INSERT INTO registry_catalog_manifest VALUES (${quote(publicationId)}, ${rows.inventory.length}, ${rows.history.length}, ${quote(JSON.stringify(header))});`];
+  const statements = [...catalogSchema];
   for (const view of ["inventory", "history"]) for (const row of rows[view]) {
     const severity = key(row.severity);
     const values = [publicationId, view, row.scan_id, key(row.extension_id), row.version,
@@ -90,5 +89,7 @@ export function catalogIndexStatements(snapshot, publicationId) {
     if (grams.length) statements.push(`INSERT INTO registry_catalog_grams
       SELECT ${quote(publicationId)}, value, ${quote(row.scan_id)} FROM json_each(${quote(JSON.stringify(grams))});`);
   }
+  // A manifest is the completion marker, written after all rows and postings.
+  statements.push(`INSERT INTO registry_catalog_manifest VALUES (${quote(publicationId)}, ${rows.inventory.length}, ${rows.history.length}, ${quote(JSON.stringify(header))});`);
   return statements;
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PublicInventory, PublicInventoryItem } from './productData';
 
 const mocks = vi.hoisted(() => ({ db: vi.fn(), assets: vi.fn(), index: vi.fn(), assessments: vi.fn() }));
@@ -19,16 +19,19 @@ const inventory = {
 } as PublicInventory;
 
 beforeEach(() => {
+  vi.stubEnv('PUBLIC_CATALOG_INDEX_ENABLED', '1');
   mocks.db.mockReset().mockReturnValue(null);
   mocks.assets.mockReset().mockReturnValue({});
   mocks.index.mockReset().mockResolvedValue(null);
   mocks.assessments.mockReset().mockImplementation(async (items: PublicInventoryItem[]) =>
     items.map(item => ({ ...item, assessment_current: item.scan_id !== 'scan-244', report_notice_availability: 'available' })));
 });
+afterEach(() => vi.unstubAllEnvs());
 
 vi.mock('./cloudflarePrivate', () => ({ privateDb: () => ({
   prepare: () => ({ all: async () => ({ results: [] }) }),
 }) }));
+vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
 
 function database(count = 245, changed = false) {
   let reads = 0;
@@ -65,5 +68,46 @@ describe('indexed public catalog', () => {
   it('does not fall back to an unbounded asset', async () => {
     expect(await loadPublicCatalog('inventory', {})).toBeNull();
     expect(mocks.index).not.toHaveBeenCalled();
+  });
+});
+
+describe('existing publication compatibility', () => {
+  function legacyDb(manifest: 'missing' | 'absent' | 'invalid' = 'missing', brokenHistory = false) {
+    const calls: string[] = [];
+    mocks.db.mockReturnValue({ prepare: (sql: string) => {
+      calls.push(sql);
+      return {
+        first: async () => {
+          if (sql.includes('registry_catalog_manifest')) {
+            if (manifest === 'missing') throw Error('no such table: registry_catalog_manifest');
+            return manifest === 'absent' ? null : { publication_id: 'p', inventory_count: -1, history_count: 245 };
+          }
+          return { publication_id: 'p' };
+        },
+        bind: (_id: string, section: string) => ({ all: async () => ({ results: [
+          { chunk_index: brokenHistory && section === 'history' ? 1 : 0,
+            payload: JSON.stringify(section === 'inventory' ? inventory : rows) },
+        ] }) }),
+      };
+    } });
+    return calls;
+  }
+  it('reads the existing generation by default without touching the index or history', async () => {
+    vi.stubEnv('PUBLIC_CATALOG_INDEX_ENABLED', '');
+    const calls = legacyDb();
+    const result = await loadPublicCatalog('inventory', { filter: 'ext244' });
+    expect(result?.result.matches).toBe(1);
+    expect(mocks.assessments.mock.calls[0][0]).toHaveLength(1);
+    expect(calls.join(' ')).not.toContain('registry_catalog_manifest');
+  });
+  it.each(['missing', 'absent'] as const)('falls back when the opted-in index is %s', async mode => {
+    legacyDb(mode);
+    expect((await loadPublicCatalog('history', { page: 11 }))?.result.items).toHaveLength(5);
+  });
+  it('fails closed on a malformed present manifest or missing history chunk', async () => {
+    legacyDb('invalid');
+    expect(await loadPublicCatalog('inventory', {})).toBeNull();
+    legacyDb('missing', true);
+    expect(await loadPublicCatalog('history', {})).toBeNull();
   });
 });

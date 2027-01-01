@@ -6,6 +6,7 @@ import { hasAccuracyGateAttestation } from '@/lib/publicationHealth';
 import { attachPublicAssessments } from '@/lib/publicAssessmentNotices';
 import { publishedReportCorrections } from '@/lib/publishedReportCorrections';
 import { catalogStatements } from '@/lib/publicCatalogSql';
+import { loadLegacyCatalog } from '@/lib/publicCatalogLegacy';
 import type { CatalogParams } from '@/lib/publicCatalogQuery';
 import type { PublicInventory, PublicInventoryItem } from '@/lib/productData';
 
@@ -43,8 +44,20 @@ export async function loadPublicCatalog(view: 'inventory' | 'history', params: C
     return null;
   }
   try {
-    const manifest = await db.prepare(manifestSql).first<Manifest>();
-    if (!manifest || !Number.isSafeInteger(manifest.inventory_count) || !Number.isSafeInteger(manifest.history_count)) return null;
+    const legacy = async () => loadLegacyCatalog(view, params, await readNotices(), discoveryIds);
+    // Reader cutover is an explicit operator decision after hosted budget and
+    // generation verification. Existing publications remain readable.
+    if (process.env.PUBLIC_CATALOG_INDEX_ENABLED !== '1') return await legacy();
+    let manifest: Manifest | null;
+    try {
+      manifest = await db.prepare(manifestSql).first<Manifest>();
+    } catch (error) {
+      if (/no such table: (?:main\.)?registry_catalog_manifest\b/i.test(String(error))) return await legacy();
+      throw error;
+    }
+    if (!manifest) return await legacy();
+    if (!Number.isSafeInteger(manifest.inventory_count) || manifest.inventory_count < 0
+      || !Number.isSafeInteger(manifest.history_count) || manifest.history_count < manifest.inventory_count) return null;
     const header = JSON.parse(manifest.header) as Header;
     if (!hasAccuracyGateAttestation(header.publication) || header.totals?.releases !== manifest.inventory_count) return null;
     const notices = await readNotices();

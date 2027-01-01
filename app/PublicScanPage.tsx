@@ -79,7 +79,7 @@ export default async function ExtensionRegistryPage({ searchParams }: { searchPa
         <Link className={historyView ? styles.viewTabActive : ""} href={catalogHref(new URLSearchParams({ ...(q ? { q } : {}), view: "history" }), controls)}>Published report history <strong>{catalog ? catalog.historyCount.toLocaleString() : "Browse"}</strong></Link>
       </nav>
       {!unavailable ? <>
-        <InventoryClient inventory={{ ...inventory, items: result.items.slice(0, pageSize), totals: { ...inventory.totals, releases: result.matches } }} totalCount={result.total} resultDescription={historyView ? "Results by version" : "Current public reports"} initialQuery={controls.query} initialOutcome={controls.outcome} initialSeverity={controls.severity} initialSort={controls.sort}/>
+        <InventoryClient filterScope="registry" inventory={{ ...inventory, items: result.items.slice(0, pageSize), totals: { ...inventory.totals, releases: result.matches } }} totalCount={result.total} resultDescription={historyView ? "Results by version" : "Current public reports"} initialQuery={controls.query} initialOutcome={controls.outcome} initialSeverity={controls.severity} initialSort={controls.sort}/>
         {result.pages > 1 ? <nav className={styles.pageNav} aria-label={historyView ? "Published report pages" : "Current public report pages"}>
           <span>Page {currentPage} of {result.pages}</span>
           {currentPage > 1 ? <Link href={pageHref(currentPage - 1)} prefetch={false}>Previous</Link> : null}
