@@ -11,6 +11,7 @@ export async function verifyProductionDeployment({ origin = process.env.GUARDRAI
   await checkApplicationShells(base, fetchImpl, checks);
   await checkPublicStatus(base, fetchImpl, checks);
   await checkGateValidation(base, fetchImpl, checks);
+  await checkPublishedGates(base, fetchImpl, checks);
   await checkMcpBoundary(base, fetchImpl, mcpBearerToken, checks);
   const failed = checks.filter((check) => check.ok === false);
   if (failed.length) throw new Error(`Production contract verification failed: ${failed.map((check) => `${check.name}: ${check.detail}`).join("; ")}`);
@@ -54,6 +55,48 @@ async function checkGateValidation(base, fetchImpl, checks) {
   const response = await request(fetchImpl, new URL("/api/gate", base));
   const body = await json(response);
   checks.push({ name: "gate-validation", ok: response.status === 400 && typeof body?.error === "string", detail: response.status === 400 ? "Gate rejects an incomplete exact-release request." : `Expected HTTP 400, received ${response.status}` });
+}
+
+async function checkPublishedGates(base, fetchImpl, checks) {
+  async function read(extension, version) {
+    const url = new URL("/api/gate", base);
+    url.searchParams.set("extension", extension);
+    url.searchParams.set("version", version);
+    const response = await request(fetchImpl, url);
+    const body = await json(response);
+    const checked = body?.checked;
+    if (checked?.extension_id?.toLowerCase() !== extension.toLowerCase() || checked.version !== version ||
+      !body.scan_id || !/^[a-f0-9]{64}$/i.test(checked.artifact_sha256) ||
+      body.report !== `/extensions/${encodeURIComponent(extension)}/versions/${encodeURIComponent(version)}/scans/${encodeURIComponent(body.scan_id)}` ||
+      !((response.status === 422 && body.verdict === "fail") || (response.status === 200 && body.verdict === "pass"))) return null;
+    return { verdict: body.verdict, decision: body.decision, report: body.report, hash: checked.artifact_sha256, scan: body.scan_id };
+  }
+  // Choose a current published release rather than pinning a historical scan to
+  // the active generation. Request only one bounded inventory page.
+  const inventoryResponse = await request(fetchImpl, new URL("/api/public/inventory?limit=24", base));
+  const inventory = await json(inventoryResponse);
+  const sample = inventoryResponse.ok && Array.isArray(inventory?.items) && inventory.items.find(item =>
+    item.assessment_current === true && (!item.registry || item.registry === "vs-marketplace") &&
+    /^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+$/.test(item.extension_id) && /[A-Za-z]/.test(item.extension_id) &&
+    typeof item.version === "string" && /^[\w.+-]{1,64}$/.test(item.version));
+  const mixedId = sample ? sample.extension_id.replace(/[a-z]/i, letter => letter.toUpperCase()) : null;
+  const mixed = sample ? await read(mixedId, sample.version) : null;
+  const lower = sample ? await read(sample.extension_id.toLowerCase(), sample.version) : null;
+  const same = Boolean(mixed && lower && mixed.hash === lower.hash &&
+    mixed.verdict === lower.verdict && mixed.decision === lower.decision);
+  checks.push({ name: "gate-casing", ok: same && mixed.scan === lower.scan, detail: same && mixed.scan === lower.scan ? "Same published scan and verdict." : "Current exact gate missing or inconsistent across casing." });
+
+  // Corrections are immutable historical notices. A replacement scan may be
+  // active, so verify the notice independently of the current gate generation.
+  const noticeUrl = new URL("/api/public/report-notices", base);
+  noticeUrl.searchParams.set("scan_id", "02dbeb9d-d7a9-4dac-b9fa-52358078e54b");
+  const noticeResponse = await request(fetchImpl, noticeUrl);
+  const notice = (await json(noticeResponse))?.notice;
+  const corrected = noticeResponse.ok && notice?.scan_id === "02dbeb9d-d7a9-4dac-b9fa-52358078e54b" &&
+    String(notice.extension_id).toLowerCase() === "redhat.fabric8-analytics" && notice.version === "1.1.0" &&
+    notice.artifact_sha256 === "ea3c3cb87b89be1e0cebf198a743be5b89882b7f2c2bb1269ec1423815e57a41" &&
+    notice.state === "corrected" && typeof notice.public_note === "string" && notice.public_note.trim().length > 0;
+  checks.push({ name: "gate-correction", ok: Boolean(corrected), detail: corrected ? "Historical correction is published." : "Historical correction identity or notice is unavailable." });
 }
 
 async function checkMcpBoundary(base, fetchImpl, mcpBearerToken, checks) {

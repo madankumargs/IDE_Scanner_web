@@ -9,6 +9,7 @@ import { reportVerdict } from "@/lib/reportVerdict";
 import type { CatalogExtension } from "@/lib/productData";
 import PermissionPassport from "@/app/extensions/PermissionPassport";
 import { buildPermissionPassport } from "@/lib/permissionPassport";
+import { assessmentPresentation, type PublicReportNotice } from "@/lib/publicAssessment";
 
 type Props = {
   extension: CatalogExtension;
@@ -28,10 +29,13 @@ export default function PublicSecuritySummary({
   signedIn,
 }: Props) {
   const verdict = reportVerdict(scan ?? {}, extension.id, version, extension.registry);
-  const decision = verdict.decision;
+  const assessment = assessmentPresentation({ assessment_current: scan?.assessment_current as boolean | undefined,
+    report_notice_availability: scan?.report_notice_availability as string | undefined,
+    report_notice: scan?.report_notice as PublicReportNotice | null | undefined });
+  const decision = assessment.label ? "incomplete" : verdict.decision;
   const scanned = Boolean(scan?.id);
-  const headline = scanned ? decision[0].toUpperCase() + decision.slice(1) : "Not analyzed yet";
-  const reason = scanned
+  const headline = scanned ? scan?.report_notice_availability === "unavailable" ? "Incomplete" : assessment.label || decision[0].toUpperCase() + decision.slice(1) : "Not analyzed yet";
+  const reason = scanned && assessment.label ? assessment.reason : scanned
     ? reportSummary(verdict.reason)
     : "The scan for this version hasn’t finished or hasn’t been requested.";
   const checked = String(scan?.scanned_at || scan?.created_at || "");
@@ -61,7 +65,7 @@ export default function PublicSecuritySummary({
         <section className={ui.decision} data-state={decision} aria-label="Security outcome">
           <span className={ui.eyebrow}>Scan result</span>
           <strong>{headline}</strong>
-          {scanned && <p className={ui.context}>Coverage · {verdict.coverageText} · Required analyzers · {verdict.analyzerStatus}</p>}
+          {scanned && (!assessment.label || scan?.report_notice_availability === "unavailable") && <p className={ui.context}>Coverage · {verdict.coverageText} · Required analyzers · {verdict.analyzerStatus}</p>}
           <p>{reason}</p>
           <PublicAnalysisCallout
             extensionId={extension.id}

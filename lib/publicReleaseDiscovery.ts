@@ -1,7 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { isConcreteVersion } from "@/lib/marketplaceVersion";
-import { getPublicVersionSummary, getPublicInventory, getVersionProduct } from "@/lib/productData";
+import { getPublicVersionSummary, getPublicDiscoveryCandidates, getVersionProduct } from "@/lib/productData";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
 import { getPublicRegistryProduct } from "@/lib/publicRegistrySnapshot";
 import { scannedMarketplace } from "@/lib/reportContract";
@@ -34,7 +34,7 @@ export const loadPublicRelease = cache(async (id: string, version: string) => {
 });
 
 export const getDiscoverablePublicReleases = unstable_cache(async () => {
-  const inventory = await getPublicInventory();
+  const inventory = await getPublicDiscoveryCandidates();
   if (inventory.availability === "unavailable" || !hasAccuracyGateAttestation(inventory.publication)) return [];
 
   const results = await Promise.all(extensionProfileIds.map(async (id) => {

@@ -8,6 +8,7 @@ import { ArrowUpRight, BadgeCheck, CalendarClock, CheckCircle2, Search, ShieldAl
 import { useEffect, useMemo, useState } from "react";
 import ExtensionIcon from "@/app/ExtensionIcon";
 import { deriveTrustTier } from "@/lib/trustTiers";
+import { assessmentPresentation } from "@/lib/publicAssessment";
 import type { PublicInventory, PublicInventoryItem } from "@/lib/productData";
 import { addBasketItem, basketStorageKey, type BasketItem } from "@/lib/multiScan/client";
 import styles from "@/app/registry/registry.module.css";
@@ -27,7 +28,7 @@ export default function InventoryClient({ inventory, totalCount, resultDescripti
   const [sort, setSort] = useState<InventorySort>(initialSort);
   const rows = useMemo(() => inventory.items.filter((item) => {
     const matchesText = `${item.display_name} ${item.extension_id} ${item.publisher}`.toLowerCase().includes(query.trim().toLowerCase());
-    return matchesText && (outcome === "all" || item.decision === outcome) && (severity === "all" || item.severity.toLowerCase() === severity);
+    return matchesText && (outcome === "all" || assessmentPresentation(item).decision === outcome) && (severity === "all" || item.severity.toLowerCase() === severity);
   }).sort((a,b) => sort === "name" ? a.display_name.localeCompare(b.display_name) : sort === "severity" ? severityRank(b.severity) - severityRank(a.severity) : b.scanned_at.localeCompare(a.scanned_at)), [inventory.items,outcome,query,severity,sort]);
   const activeFilters = Number(outcome !== "all") + Number(severity !== "all") + Number(Boolean(query));
   const [visible, setVisible] = useState(PAGE_SIZE);
@@ -94,16 +95,18 @@ export default function InventoryClient({ inventory, totalCount, resultDescripti
 }
 
 function RegistryCard({item,onAdd,signedIn}:{item:PublicInventoryItem;onAdd:()=>void;signedIn:boolean}) {
+  const assessment = assessmentPresentation(item);
   const tier = deriveTrustTier({ decision: item.decision === "incomplete" ? null : item.decision, analysis_status: "complete" });
-  const decision = tier.tier === "unanalyzed" ? labels.incomplete : title(tier.label);
+  const decision = item.decision === "review" ? "Review required"
+    : tier.tier === "unanalyzed" ? labels.incomplete : title(tier.label);
   const profileHref = item.registry === "openvsx" ? `/extensions/open-vsx/${encodeURIComponent(item.extension_id)}` : `/extensions/${encodeURIComponent(item.extension_id)}`;
   // Published Marketplace rows can open the exact immutable scan. Open VSX
   // still uses its marketplace-specific profile; do not infer a cross-registry report URL.
   const exactReport = item.registry === "openvsx" ? null : selectPublishedSpotlight([item]);
   return <article className={styles.card}>
     <header><Link href={profileHref} prefetch={false} aria-label={`Open ${item.display_name} extension profile`}><ExtensionIcon iconUrl={item.icon_url} publisher={item.publisher} name={item.display_name}/><div><strong title={item.display_name}>{item.display_name}{item.publisher_verified?<BadgeCheck aria-label="Verified publisher"/>:null}</strong><span>{item.publisher} · {item.extension_id}</span></div></Link><ArrowUpRight aria-hidden="true"/></header>
-    <div className={`${styles.outcome} ${styles[item.decision]}`}><span>{item.decision === "allow" ? <CheckCircle2/> : <ShieldAlert/>}{decision}</span><small>{title(item.severity)} severity</small></div>
-    <p>{reportSummary(item.decision_reason) || item.description}</p>
+    <div className={`${styles.outcome} ${styles[assessment.decision]}`}><span>{assessment.decision === "allow" ? <CheckCircle2/> : <ShieldAlert/>}{assessment.label || decision}</span>{!assessment.label && <small>{title(item.severity)} severity</small>}</div>
+    <p className={assessment.label ? styles.assessmentNotice : undefined}>{assessment.label ? assessment.reason : reportSummary(item.decision_reason) || item.description}</p>
     <div className={styles.cardFacts}><span><CalendarClock/> Analyzed {shortDate(item.scanned_at)}</span><span><b>{item.coverage_percent}%</b> scan coverage</span></div>
     <footer><span>Version <code>{item.version}</code></span><Link href={exactReport?.href ?? profileHref} prefetch={false}>{exactReport ? "View exact report" : "View extension"} <ArrowUpRight aria-hidden="true"/></Link></footer>
     <button type="button" className={styles.addToBatch} onClick={onAdd}>{signedIn ? "Add to batch" : "Sign in to add to batch"}</button>

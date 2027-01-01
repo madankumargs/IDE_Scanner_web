@@ -98,6 +98,7 @@
 .block,.signalBlock {color:#ffa8a8}
 .incomplete {color:var(--ui-secondary)}
 .card>p {color:var(--ui-secondary);font-size:14px;line-height:1.55;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card>p.assessmentNotice {display:block;overflow:visible;-webkit-line-clamp:unset}
 .cardFacts {margin-top:auto}
 .cardFacts b {font-weight:500;color:var(--ui-type)}
 .card>footer,.signalCard>footer {border-top:1px solid var(--ui-line);padding-top:14px;font-size:13px}

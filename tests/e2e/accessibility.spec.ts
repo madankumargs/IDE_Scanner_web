@@ -27,7 +27,7 @@ for (const path of ["/registry", "/"]) {
     await page.goto(path);
     await page.getByRole("textbox", { name: "Find an extension" }).fill("GitHub.copilot");
     await page.getByRole("button", { name: "Find extension" }).click();
-    const link = page.getByRole("link", { name: "Open GitHub Copilot extension profile" });
+    const link = page.locator(".discoveryResults").getByRole("link", { name: "Open GitHub Copilot extension profile" });
     await expect(link).toBeVisible();
     for (const width of [1366, 360]) {
       await page.setViewportSize({ width, height: 844 });

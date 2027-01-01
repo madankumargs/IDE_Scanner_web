@@ -99,7 +99,18 @@ test("Registry cards lead to the public extension profile", async ({ page }) => 
 
 test("registry and sitemap link to the same public release review", async ({ page, request }) => {
   await page.goto("/registry");
-  const link = page.getByRole("navigation", { name: "Published release reviews" }).getByRole("link").first();
+  const reviews = page.getByRole("navigation", { name: "Published release reviews" });
+  // The local provider has no notice store. Unconfirmed assessments must not be advertised.
+  if (await page.getByText("Notice status could not be verified", { exact: true }).isVisible()) {
+    await expect(reviews).toHaveCount(0);
+    const sitemap = await request.get("/sitemap.xml");
+    expect(sitemap.ok()).toBe(true);
+    const xml = await sitemap.text();
+    expect(xml).toContain("<loc>https://abscissa.dev/registry</loc>");
+    expect(xml).not.toMatch(/<loc>https:\/\/abscissa\.dev\/extensions\/[^/]+\/versions\//);
+    return;
+  }
+  const link = reviews.getByRole("link").first();
   await expect(link).toHaveAttribute("href", /^\/extensions\/[^/]+\/versions\/[^/]+$/);
   const path = await link.getAttribute("href");
   const sitemap = await request.get("/sitemap.xml");

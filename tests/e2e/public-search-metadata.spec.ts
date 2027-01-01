@@ -7,7 +7,12 @@ test("publishes exact-release metadata and rejects missing release URLs", async 
   const html = await release.text();
   expect(html).toContain("GitHub Codespaces 1.18.16 security review");
   expect(html).toContain('rel="canonical" href="https://abscissa.dev/extensions/GitHub.codespaces/versions/1.18.16"');
-  expect(html).not.toContain('name="robots" content="noindex');
+  if (html.includes('The current assessment status could not be verified.')) {
+    expect(html).toContain('name="robots" content="noindex');
+    expect(html).toContain('Incomplete');
+  } else {
+    expect(html).not.toContain('name="robots" content="noindex');
+  }
 
   const missing = await request.get("/extensions/GitHub.codespaces/versions/9999.99.99");
   expect(missing.status()).toBe(404);

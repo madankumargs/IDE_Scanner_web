@@ -9,5 +9,5 @@ export async function GET(request: Request) {
   const requestedOffset = Number.parseInt(url.searchParams.get("offset") || "0", 10);
   const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 240) : 240;
   const offset = Number.isFinite(requestedOffset) ? Math.min(Math.max(requestedOffset, 0), 10000) : 0;
-  return NextResponse.json(await getPublicInventory(limit, offset), { headers: { "Cache-Control": "public, max-age=60, s-maxage=300" } });
+  return NextResponse.json(await getPublicInventory(limit, offset), { headers: { "Cache-Control": "no-store" } });
 }

@@ -8,7 +8,7 @@ import { generateMetadata } from "./guides/[slug]/page";
 import { generateMetadata as generateReleaseMetadata } from "./extensions/[id]/versions/[version]/page";
 
 const registryReads = vi.hoisted(() => ({
-  getPublicInventory: vi.fn(),
+  getPublicDiscoveryCandidates: vi.fn(),
   getExtensionProduct: vi.fn(),
   getVersionProduct: vi.fn(),
   getPublicVersionSummary: vi.fn(),
@@ -29,7 +29,7 @@ const reportDate = "2026-09-30T10:00:00.000Z";
 
 beforeEach(() => {
   vi.resetAllMocks();
-  registryReads.getPublicInventory.mockResolvedValue({ availability: "unavailable" });
+  registryReads.getPublicDiscoveryCandidates.mockResolvedValue({ availability: "unavailable" });
 });
 
 describe("search discovery", () => {
@@ -90,7 +90,7 @@ describe("search discovery", () => {
     const items = rows.map(([extension_id, version, scan_id]) => ({
       extension_id, version, scan_id, artifact_sha256: digest, scanned_at: reportDate,
     }));
-    registryReads.getPublicInventory.mockResolvedValue({
+    registryReads.getPublicDiscoveryCandidates.mockResolvedValue({
       items,
       publication: { accuracy_gate_corpus_id: "test", accuracy_gate_corpus_version: "1", accuracy_gate_sha256: digest },
     });
@@ -114,7 +114,7 @@ describe("search discovery", () => {
     expect(registryReads.getVersionProduct).not.toHaveBeenCalledWith("GitHub.codespaces", "latest", undefined, true);
     expect(registryReads.getExtensionProduct).not.toHaveBeenCalled();
 
-    registryReads.getPublicInventory.mockResolvedValue({ items });
+    registryReads.getPublicDiscoveryCandidates.mockResolvedValue({ items });
     expect((await sitemap()).some(({ url }) => url.includes("/versions/"))).toBe(false);
   });
 
