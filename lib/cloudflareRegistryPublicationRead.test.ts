@@ -66,9 +66,9 @@ function snapshot(label: string, count = 1) {
     products: { [id]: fixtureProduct(label) },
   };
 }
-function importFixture(label: string, count = 1, activate = true) {
+function importFixture(label: string, count = 1, activate = true, catalogIndex = false) {
   const input = snapshot(label, count);
-  const built = buildRegistryImportSql(input, { publicationId: label, createdAt: timestamp });
+  const built = buildRegistryImportSql(input, { publicationId: label, createdAt: timestamp, catalogIndex });
   for (const statement of built.statements) {
     if (statement.startsWith("DELETE FROM ")) continue; // preserve both synthetic generations for switch rehearsal
     if (!activate && statement.startsWith("INSERT OR REPLACE INTO registry_publication_state")) continue;
@@ -122,7 +122,7 @@ afterEach(() => {
 });
 
 it("fetches only the bounded attestation and exact product from a 10,000-entry generation", { timeout: 60000 }, async () => {
-  const { input, built } = importFixture("current-generation", 10_000);
+  const { input, built } = importFixture("current-generation", 10_000, true, true);
   // The importer must stage the header before exposing the new pointer.
   const header = built.statements.findIndex((statement: string) => statement.includes("'publication', 0"));
   const pointer = built.statements.findIndex((statement: string) => statement.startsWith("INSERT OR REPLACE INTO registry_publication_state"));
