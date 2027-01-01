@@ -116,6 +116,29 @@ export default function DocsPage() {
             return HTTP 400; backend outages return 502 or 503 rather than a
             verdict.
           </p>
+          <p>
+            For a proven exact-version miss, <code>last_analyzed</code> provides
+            the most recently scanned public release of the same extension when
+            available. It includes <code>version</code>, <code>scan_id</code>,{" "}
+            <code>stored_decision</code>, <code>registry</code>, <code>target_platform</code>,{" "}
+            <code>artifact_sha256</code>, <code>scanned_at</code>, <code>report</code>,{" "}
+            <code>notice_state</code>, <code>assessment_current</code> and
+            <code> applies_to_requested_version: false</code>. The historical
+            decision never approves the requested version. The report may require sign-in.
+            Historical context always has <code>decision: null</code> and{" "}
+            <code>assessment_current: false</code>. The stored decision is historical
+            and may have been corrected or withdrawn. Unverified identities make
+            the historical context unavailable.
+          </p>
+          <p>
+            <code>last_analyzed_status</code> is <code>available</code> when the
+            history lookup succeeds, including when there is no history and
+            <code>last_analyzed</code> is null. It is <code>unavailable</code> when
+            historical context cannot be read and <code>not_requested</code> for
+            an exact result. Historical lookup failures leave the verdict and
+            HTTP status unchanged. A proven miss still returns 200 with
+            <code>unreviewed</code>, or 422 with <code>fail-on=unreviewed</code>.
+          </p>
           <Code label="curl">{`curl -fsS "${HOST}/api/gate?extension=publisher.name&version=1.2.3&fail-on=unreviewed"`}</Code>
           <Code label="Example response (HTTP 422 on fail)">{`{
   "extension": "publisher.name",
