@@ -4,6 +4,7 @@ import { beginCloudflareGateRead, cloudflareGateGenerationStillCurrent, getCloud
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
 import { gateTargetPlatform, parseGateRelationshipReview, projectGateRelationshipReview } from "@/lib/gateRelationshipReview.mjs";
 import { reportVerdict } from "@/lib/reportVerdict";
+import { hasNegativeArtifactIdentity } from "@/lib/publicReportEvidence.mjs";
 
 export type GateCheck = { extension: string; version: string };
 
@@ -145,7 +146,8 @@ export async function lookupGateVerdict(check: GateCheck, failOnUnreviewed: bool
     ? false : storedCoverage.required_providers_complete ?? item.required_providers_complete;
   const scan = {
     id: item.scan_id, extension_id: item.extension_id, version: item.version,
-    artifact_sha256: item.artifact_sha256, artifact_identity: item.artifact_identity,
+    artifact_sha256: item.artifact_sha256,
+    artifact_identity: hasNegativeArtifactIdentity(item) ? { ...objectValue(item.artifact_identity), verified: false } : item.artifact_identity,
     registry: item.registry, analysis_status: "complete", decision: item.decision,
     public_outcome: item.public_outcome, severity: item.severity, coverage_percent: item.coverage_percent,
     scanned_at: item.scanned_at, gate_relationship_review: item.gate_relationship_review,

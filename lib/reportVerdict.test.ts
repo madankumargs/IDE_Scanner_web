@@ -26,6 +26,10 @@ it.each([undefined, 0, 1, 99, 101, NaN])("withholds allow for %s coverage", cove
 });
 it.each([
   { artifact_identity: { signature: { package_integrity: { matched: false } } } },
+  { artifact_identity: { registry_integrity_mismatch: true } },
+  { artifact_identity: { signature: { package_integrity: { metadata_mismatch: true } } } },
+  { registry_integrity_mismatch: true },
+  { artifact_inventory: { vsix_signature: { package_integrity: { metadata_mismatch: true } } } },
   { analysis_coverage: { discovered_files: 0 } },
   { analysis_coverage: { required_providers: ["ast"], completed_required_providers: [] } },
   { analysis_coverage: { providers: { ast: { status: "failed" } } } },

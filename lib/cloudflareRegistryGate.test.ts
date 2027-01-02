@@ -196,6 +196,18 @@ describe("current gate generation proof",()=>{
     const confirmed=buildExtensionMetadataSections({products:{[item.extension_id]:product(noChildren)},inventory:{items:[item]},catalog:[]})[1][1];
     expect(confirmed).toMatchObject({items:[{gate_relationship_review:{declared:0,scanned:0,required:false}}]});
   });
+  it("withholds clearance for explicit integrity mismatches in inventory or product evidence",()=>{
+    const noChildren={...fullScan,artifact_inventory:{extension_relationship_inventory:{entries:[],resolution:[]}}};
+    const negatives=[{registry_integrity_mismatch:true},{signature:{package_integrity:{metadata_mismatch:true}}}];
+    for(const negative of negatives)for(const location of ["inventory","product"])for(const level of ["root","identity"]){
+      const change=(row:Record<string,unknown>)=>level==="root"?{...row,...negative}
+        :{...row,artifact_identity:{...(row.artifact_identity as Record<string,unknown>),...negative}};
+      const inventory=location==="inventory"?change(item):item;
+      const scan=location==="product"?change(noChildren):noChildren;
+      const projected=buildExtensionMetadataSections({products:{[item.extension_id]:product(scan)},inventory:{items:[inventory]},catalog:[]})[1][1];
+      expect(projected).not.toHaveProperty("items.0.gate_relationship_review");
+    }
+  });
   it("projects exact compact relationship evidence without raw child data and rejects malformed projections",()=>{
     const sections=buildExtensionMetadataSections({products:{[item.extension_id]:product(fullScan)},inventory:{items:[item]},catalog:[]});
     const shard=sections[1][1];

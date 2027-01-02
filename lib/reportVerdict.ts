@@ -1,4 +1,4 @@
-import { analyzerCompletion, missingFileEvidence } from "./publicReportEvidence.mjs";
+import { analyzerCompletion, hasNegativeArtifactIdentity, missingFileEvidence } from "./publicReportEvidence.mjs";
 
 type RecordData = Record<string, unknown>;
 
@@ -19,7 +19,6 @@ export function reportVerdict(scan: RecordData, id: string, version: string, reg
   const identity = object(scan.artifact_identity);
   const digest = key(scan.artifact_sha256);
   const source = registryKey(identity.registry ?? registry);
-  const signature = object(identity.signature);
   const artifact = Boolean(key(scan.id) && key(id) && key(version) && source && !["unknown", "registry not reported"].includes(source)
     && key(scan.extension_id) === key(id) && scan.version === version
     && /^[a-f0-9]{64}$/.test(digest)
@@ -27,9 +26,7 @@ export function reportVerdict(scan: RecordData, id: string, version: string, reg
     && (identity.version == null || identity.version === version)
     && (identity.sha256 == null || key(identity.sha256) === digest)
     && (!registryKey(registry) || registryKey(registry) === source)
-    && identity.original_registry_artifact !== false && identity.verified !== false
-    && signature.metadata_matches_artifact !== false
-    && object(signature.package_integrity).matched !== false);
+    && !hasNegativeArtifactIdentity(scan));
   const coverage = object(scan.analysis_coverage);
   const empty = missingFileEvidence(scan, coverage, files);
   const measurements = [coverage.executable_file_coverage_percent, scan.coverage_percent, coverage.coverage_percent]

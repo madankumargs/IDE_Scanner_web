@@ -23,6 +23,24 @@ beforeEach(() => {
 });
 
 describe("historical gate route", () => {
+  it.each([
+    ["registry integrity", { registry_integrity_mismatch: true }],
+    ["package metadata", { signature: { package_integrity: { metadata_mismatch: true } } }],
+  ])("fails exact approvals with %s mismatch", async (_name, negative) => {
+    const exact = new Request("https://example.test/api/gate?extension=publisher.tool&version=1");
+    const baseline = await GET(exact);
+    expect(baseline.status).toBe(200);
+    expect(await baseline.json()).toMatchObject({ verdict: "pass", decision: "allow" });
+    for (const location of ["identity", "scan"]) {
+      const item = location === "identity"
+        ? { ...historical, artifact_identity: { ...historical.artifact_identity, ...negative } }
+        : { ...historical, ...negative };
+      mocks.proof.mockResolvedValue({ status: "found", generation: "g", item });
+      const response = await GET(exact);
+      expect(response.status).toBe(422);
+      expect(await response.json()).toMatchObject({ verdict: "fail", decision: "incomplete" });
+    }
+  });
   it("preserves missing-version HTTP policy and binds historical identity", async () => {
     for (const strict of [false, true]) {
       const response = await GET(request(strict));
