@@ -50,16 +50,15 @@ export function useMultiScanPrincipal() {
     forceRefresh();
     window.addEventListener("focus", refresh);
     window.addEventListener("pageshow", refresh);
-    window.addEventListener("storage", refresh);
+    const storage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith("guardrails:multi-scan:")) refresh(); };
+    window.addEventListener("storage", storage);
     window.addEventListener("multi-scan-session-changed", forceRefresh);
     document.addEventListener("visibilitychange", visibility);
-    const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void check(false); }, 60000);
     return () => {
       active = false; generation.current++;
       controller?.abort(); window.clearTimeout(refreshTimer);
-      window.clearInterval(timer);
       window.removeEventListener("focus", refresh); window.removeEventListener("pageshow", refresh);
-      window.removeEventListener("storage", refresh); window.removeEventListener("multi-scan-session-changed", forceRefresh);
+      window.removeEventListener("storage", storage); window.removeEventListener("multi-scan-session-changed", forceRefresh);
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [invalidate]);

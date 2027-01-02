@@ -200,7 +200,7 @@ test("account provider controls preserve the nested release destination", async 
   await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
 });
 
-test("signed-out GitHub.codespaces card resolves its public registry before sign-in", async ({ page }) => {
+test("signed-out card fails closed when public registry lookup is dormant", async ({ page }) => {
   const snapshot = JSON.parse(readFileSync("public/registry-snapshot.json", "utf8"));
   const item = snapshot.inventory.items.find((row: { extension_id: string }) => row.extension_id === "GitHub.codespaces");
   expect(item).toBeTruthy();
@@ -213,14 +213,9 @@ test("signed-out GitHub.codespaces card resolves its public registry before sign
   const lookup = page.waitForResponse(response => new URL(response.url()).pathname === "/api/public/selection-registry");
   await card.getByRole("button", { name: "Sign in to add to batch" }).click();
   const response = await lookup;
-  expect(response.status()).toBe(200);
+  expect(response.status()).toBe(503);
   const params = new URL(response.url()).searchParams;
   expect(Object.fromEntries(params)).toEqual({ id: item.extension_id, version: item.version, scanId: item.scan_id, sha256: item.artifact_sha256 });
-  await expect(page).toHaveURL(url => {
-    const next = url.searchParams.get("next");
-    if (url.pathname !== "/account" || !next) return false;
-    const destination = new URL(next, url.origin);
-    return destination.pathname === "/workspace/multi-scanning" && destination.searchParams.get("addId") === item.extension_id
-      && destination.searchParams.get("addVersion") === item.version && destination.searchParams.get("addRegistry") === "vs-marketplace";
-  });
+  await expect(page.getByRole("status").filter({ hasText: "could not be confirmed" })).toBeVisible();
+  await expect(page).toHaveURL(/\/registry/);
 });
