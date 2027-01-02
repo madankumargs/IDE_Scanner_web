@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PublicInventory, PublicInventoryItem } from './productData';
 
-const mocks = vi.hoisted(() => ({ db: vi.fn(), assets: vi.fn(), index: vi.fn(), assessments: vi.fn() }));
+const mocks = vi.hoisted(() => ({ db: vi.fn(), assets: vi.fn(), index: vi.fn(), assessments: vi.fn(), privateDb: vi.fn() }));
 vi.mock('./cloudflareRegistry', () => ({ registryDb: mocks.db }));
 vi.mock('./registryAssets', () => ({ registryAssets: mocks.assets, registryIndex: mocks.index }));
 vi.mock('./publicAssessmentNotices', () => ({ attachPublicAssessments: mocks.assessments }));
 
 import { loadPublicCatalog } from './publicCatalogLoader';
+import { loadLegacyCatalog } from './publicCatalogLegacy';
 
 const rows = Array.from({ length: 245 }, (_, i) => ({
   scan_id: 'scan-' + i, extension_id: 'publisher.ext' + i, version: '1.0.0',
@@ -21,6 +22,7 @@ const inventory = {
 beforeEach(() => {
   vi.stubEnv('PUBLIC_CATALOG_INDEX_ENABLED', '1');
   mocks.db.mockReset().mockReturnValue(null);
+  mocks.privateDb.mockReset().mockReturnValue({ prepare: () => ({ all: async () => ({ results: [] }) }) });
   mocks.assets.mockReset().mockReturnValue({});
   mocks.index.mockReset().mockResolvedValue(null);
   mocks.assessments.mockReset().mockImplementation(async (items: PublicInventoryItem[]) =>
@@ -28,9 +30,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-vi.mock('./cloudflarePrivate', () => ({ privateDb: () => ({
-  prepare: () => ({ all: async () => ({ results: [] }) }),
-}) }));
+vi.mock('./cloudflarePrivate', () => ({ privateDb: mocks.privateDb }));
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
 
 function database(count = 245, changed = false) {
@@ -97,17 +97,37 @@ describe('existing publication compatibility', () => {
     const calls = legacyDb();
     const result = await loadPublicCatalog('inventory', { filter: 'ext244' });
     expect(result?.result.matches).toBe(1);
-    expect(mocks.assessments.mock.calls[0][0]).toHaveLength(1);
+    expect(mocks.assessments).not.toHaveBeenCalled();
+    expect(mocks.privateDb).not.toHaveBeenCalled();
     expect(calls.join(' ')).not.toContain('registry_catalog_manifest');
   });
   it.each(['missing', 'absent'] as const)('falls back when the opted-in index is %s', async mode => {
     legacyDb(mode);
     expect((await loadPublicCatalog('history', { page: 11 }))?.result.items).toHaveLength(5);
+    expect(mocks.privateDb).not.toHaveBeenCalled();
   });
   it('fails closed on a malformed present manifest or missing history chunk', async () => {
     legacyDb('invalid');
     expect(await loadPublicCatalog('inventory', {})).toBeNull();
     legacyDb('missing', true);
     expect(await loadPublicCatalog('history', {})).toBeNull();
+  });
+  it('projects valid resolved and corrected notices and rejects contradictory identities in legacy counts and filters', async () => {
+    legacyDb();
+    const notice = (i: number, state: string) => ({
+      scan_id: rows[i].scan_id, extension_id: rows[i].extension_id, version: rows[i].version,
+      artifact_sha256: rows[i].artifact_sha256, state, public_note: 'Public explanation', revision: 1, updated_at: '2026-01-01',
+    });
+    const notices = [notice(0, 'resolved'), notice(1, 'corrected'), { ...notice(2, 'resolved'), version: 'wrong' }];
+    const review = await loadLegacyCatalog('inventory', { outcome: 'review' }, notices, []);
+    const incomplete = await loadLegacyCatalog('history', { outcome: 'incomplete' }, notices, []);
+    expect(review?.result.matches).toBe(243);
+    expect(review?.inventory.totals.review).toBe(243);
+    expect(review?.result.items[0]).toMatchObject({ assessment_current: true, report_notice: { state: 'resolved', public_note: 'Public explanation' } });
+    expect(incomplete?.result.matches).toBe(2);
+    expect(incomplete?.result.items[0]).toMatchObject({ report_notice: { state: 'corrected' } });
+    expect(incomplete?.result.items[1]).toMatchObject({ report_notice_availability: 'unavailable' });
+    expect(review?.inventory.assessmentAvailability).toBe('unavailable');
+    expect(mocks.assessments).not.toHaveBeenCalled();
   });
 });

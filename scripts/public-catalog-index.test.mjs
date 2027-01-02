@@ -26,11 +26,34 @@ function fixture(n = 1500) {
 }
 
 describe('catalog index budgets', () => {
+  it('uses the same identity and note validity for SQL outcome filters and totals', () => {
+    const db = new DatabaseSync(':memory:');
+    try {
+      const data = fixture(4);
+      for (const statement of catalogIndexStatements(data, 'generation')) db.exec(statement);
+      const notices = data.inventory.items.map((row, i) => ({
+        scan_id: row.scan_id, extension_id: row.extension_id, version: row.version,
+        artifact_sha256: row.artifact_sha256, note_valid: 1,
+        state: i === 1 ? 'corrected' : 'resolved',
+        ...(i === 2 ? { version: 'wrong' } : i === 3 ? { note_valid: 0 } : {}),
+      }));
+      const query = outcome => catalogStatements('generation', 'inventory', { outcome }, JSON.stringify(notices));
+      const count = outcome => Number(db.prepare(query(outcome).count.sql).get(...query(outcome).count.args).count);
+      expect(count('allow')).toBe(1);
+      expect(count('review')).toBe(0);
+      expect(count('incomplete')).toBe(3);
+      const adjustments = query('all').adjustments;
+      const groups = db.prepare(adjustments.sql).all(...adjustments.args);
+      expect(groups.filter(r => r.status === 1).reduce((n, r) => n + Number(r.count), 0)).toBe(1);
+      expect(groups.filter(r => r.status === 0).reduce((n, r) => n + Number(r.count), 0)).toBe(1);
+      expect(groups.filter(r => r.status === -1).reduce((n, r) => n + Number(r.count), 0)).toBe(2);
+    } finally { db.close(); }
+  });
   it('bounds the actual notice read and merged projection at 4096, including static corrections', () => {
     const db = new DatabaseSync(':memory:');
     try {
-      db.exec('CREATE TABLE app_report_notices (scan_id TEXT PRIMARY KEY, extension_id TEXT, version TEXT, artifact_sha256 TEXT, state TEXT)');
-      const insert = db.prepare('INSERT INTO app_report_notices VALUES (?,?,?,?,?)');
+      db.exec("CREATE TABLE app_report_notices (scan_id TEXT PRIMARY KEY, extension_id TEXT, version TEXT, artifact_sha256 TEXT, state TEXT, public_note TEXT DEFAULT 'Public notice')");
+      const insert = db.prepare('INSERT INTO app_report_notices (scan_id,extension_id,version,artifact_sha256,state) VALUES (?,?,?,?,?)');
       const correction = publishedReportCorrections()[0];
       db.exec('BEGIN');
       for (let i = 0; i < 4096; i++) insert.run('notice-' + i, 'publisher.extension', '1', 'a'.repeat(64), 'corrected');
@@ -64,7 +87,7 @@ describe('catalog index budgets', () => {
       const postings = Number(db.prepare('SELECT count(*) n FROM registry_catalog_grams').get().n);
       const candidateCount = gram => Number(db.prepare('SELECT count(*) n FROM registry_catalog_grams WHERE publication_id=? AND gram=?').get('generation', gram).n);
       const notices = JSON.stringify([{ scan_id: 'scan-244-2', extension_id: 'publisher.ext00244', version: '2',
-        artifact_sha256: 'a'.repeat(64), state: 'corrected' }]);
+        artifact_sha256: 'a'.repeat(64), state: 'corrected', note_valid: 1 }]);
       const run = (view, params, offset) => {
         const statements = catalogStatements('generation', view, params, notices);
         const count = db.prepare(statements.count.sql).get(...statements.count.args).count;
@@ -110,7 +133,7 @@ describe('catalog index budgets', () => {
       }
       const largeNotices = data.history.slice(0, 4095).map(row => ({
         scan_id: row.scan_id, extension_id: row.extension_id, version: row.version,
-        artifact_sha256: row.artifact_sha256, state: 'corrected',
+        artifact_sha256: row.artifact_sha256, state: 'corrected', note_valid: 1,
       }));
       const merged = projectCatalogNotices(largeNotices);
       expect(merged).toHaveLength(4096);

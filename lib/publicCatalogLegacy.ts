@@ -2,12 +2,12 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { registryDb } from './cloudflareRegistry';
 import { hasAccuracyGateAttestation } from './publicationHealth';
-import { attachPublicAssessments } from './publicAssessmentNotices';
+import { publishedReportCorrection } from './publishedReportCorrections';
 import { projectPublicAssessment, currentAssessmentTotals, type PublicReportNotice } from './publicAssessment';
 import { filterSortPage, type CatalogParams } from './publicCatalogQuery';
 import type { PublicInventory, PublicInventoryItem } from './productData';
 
-type Notice = Pick<PublicReportNotice, 'scan_id' | 'extension_id' | 'version' | 'artifact_sha256' | 'state'>;
+type Notice = PublicReportNotice;
 const activeSql = "SELECT publication_id FROM registry_publication_state WHERE state_key='active'";
 
 // Compatibility for publications created before the optional index. Cache by
@@ -66,13 +66,12 @@ export async function loadLegacyCatalog(view: 'inventory' | 'history', params: C
       source = history;
       historyCount = history.length;
     }
-    const noticeMap = new Map((notices || []).map(n => [n.scan_id, {
-      ...n, public_note: '', revision: 0, updated_at: '',
-    }]));
-    const project = (row: PublicInventoryItem) => projectPublicAssessment(row, noticeMap.get(row.scan_id), notices !== null);
+    const noticeMap = new Map((notices || []).map(n => [n.scan_id, n]));
+    const project = (row: PublicInventoryItem) => projectPublicAssessment(row, noticeMap.get(row.scan_id),
+      notices !== null || Boolean(publishedReportCorrection(row.scan_id)));
     const inventoryRows = inventory.items.map(project);
     const result = filterSortPage(view === 'inventory' ? inventoryRows : source.map(project), params);
-    const items = await attachPublicAssessments(result.items);
+    const items = result.items;
     const current = await db.prepare(activeSql).first<{ publication_id: string }>();
     if (current?.publication_id !== active.publication_id) return null;
     const discoveryCandidates = discoveryIds.flatMap(id => {

@@ -7,12 +7,13 @@ const notices = `WITH notice AS MATERIALIZED (
     json_extract(value,'$.extension_id') AS extension_id,
     json_extract(value,'$.version') AS version,
     json_extract(value,'$.artifact_sha256') AS artifact_sha256,
-    json_extract(value,'$.state') AS state
+    json_extract(value,'$.state') AS state, json_extract(value,'$.note_valid') AS note_valid
   FROM json_each(?)
 )`;
 const status = `CASE WHEN n.scan_id IS NULL THEN 1
   WHEN n.extension_id IS NULL OR n.version IS NULL OR lower(n.extension_id) <> r.extension_key OR n.version <> r.version
     OR n.artifact_sha256 IS NULL OR lower(n.artifact_sha256) <> r.artifact_sha256
+    OR n.note_valid IS NULL OR n.note_valid <> 1
     OR n.state IS NULL OR n.state NOT IN ('under_review','corrected','withdrawn','resolved')
     THEN -1
   WHEN n.state = 'resolved' THEN 1 ELSE 0 END`;

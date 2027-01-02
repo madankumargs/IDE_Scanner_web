@@ -38,7 +38,9 @@ export async function loadPublicCatalog(view: 'inventory' | 'history', params: C
     return null;
   }
   try {
-    const legacy = async () => loadLegacyCatalog(view, params, await readNotices(), discoveryIds);
+    // Legacy generations have no verified index. Do not enumerate the private
+    // notice table or hydrate cards on this compatibility path.
+    const legacy = async () => loadLegacyCatalog(view, params, null, discoveryIds);
     // Reader cutover is an explicit operator decision after hosted budget and
     // generation verification. Existing publications remain readable.
     if (process.env.PUBLIC_CATALOG_INDEX_ENABLED !== '1') return await legacy();
