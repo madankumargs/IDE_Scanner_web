@@ -1,5 +1,4 @@
 import { cache } from "react";
-import { attachReportNotice, reportNotice } from "@/lib/admin/reportNotices";
 import { publicDb, serviceDb } from "@/lib/supabase";
 import { isConcreteVersion, listMarketplaceVersions, resolveMarketplaceExtension, resolveMarketplaceSource, searchMarketplace, type MarketplaceRegistry } from "@/lib/marketplace";
 import { getPublicRegistryProduct, getPublicRegistrySnapshot } from "@/lib/publicRegistrySnapshot";
@@ -9,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cloudflarePrivateAvailable, getCloudflareAuthorizedScanProduct, getCloudflarePublishedScanProduct, getCloudflareScanProduct, getCloudflareScanSummary } from "@/lib/cloudflareDeepScan";
 import type { PublicReportNotice } from "./publicAssessment";
 import { publishedReportCorrection } from "@/lib/publishedReportCorrections";
-import { attachPublicAssessments, attachVisiblePublicAssessments } from "@/lib/publicAssessmentNotices";
+import { attachPublicAssessments, attachVisiblePublicAssessments, attachPublicProductNotice as attachReportNotice } from "@/lib/publicAssessmentNotices";
 import { assessmentTotalsAvailable, currentAssessmentTotals } from "@/lib/publicAssessment";
 import { mergeReleaseHistory } from "@/lib/marketplaceReleaseHistory";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";
@@ -989,13 +988,8 @@ const cachedVersionBadgeDecision=unstable_cache(async(id:string,version:string)=
 
 async function currentBadgeDecision(result: BadgeDecision): Promise<BadgeDecision> {
   if(!result.found||!result.decision)return result;
-  // The cached result contains immutable scan evidence only. Recheck notices
-  // on every read, including the published correction when D1 has no row.
-  if(!result.scan_id || publishedReportCorrection(result.scan_id))return{...result,decision:'review',verdict:'review',analysis_status:'incomplete'};
-  try { const notice=await reportNotice(result.scan_id);
-    if(!notice||notice.state==='resolved')return result;
-    return{...result,decision:'review',verdict:'review',analysis_status:'incomplete'};
-  } catch { return{...result,decision:'review',verdict:'review',analysis_status:'incomplete'}; }
+  // No approved private notice-read budget exists for public badges.
+  return { ...result, decision: 'review', verdict: 'review', analysis_status: 'incomplete' };
 }
 export async function getBadgeDecision(id: string): Promise<BadgeDecision> { return currentBadgeDecision(await cachedBadgeDecision(id.toLowerCase())); }
 

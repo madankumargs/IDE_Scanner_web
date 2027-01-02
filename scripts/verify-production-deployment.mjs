@@ -80,7 +80,7 @@ export async function checkGateCasing(base, fetchImpl) {
   const inventoryResponse = await request(fetchImpl, new URL("/api/public/inventory?limit=24", base));
   const inventory = await json(inventoryResponse);
   const sample = inventoryResponse.ok && Array.isArray(inventory?.items) && inventory.items.find(item =>
-    item.assessment_current === true && (!item.registry || item.registry === "vs-marketplace") &&
+    (!item.registry || item.registry === "vs-marketplace") &&
     /^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+$/.test(item.extension_id) && /[A-Za-z]/.test(item.extension_id) &&
     typeof item.scan_id === "string" && item.scan_id && /^[a-f0-9]{64}$/i.test(item.artifact_sha256) &&
     typeof item.version === "string" && /^[\w.+-]{1,64}$/.test(item.version));
