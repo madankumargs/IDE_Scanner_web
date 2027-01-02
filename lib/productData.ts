@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cloudflarePrivateAvailable, getCloudflareAuthorizedScanProduct, getCloudflarePublishedScanProduct, getCloudflareScanProduct, getCloudflareScanSummary } from "@/lib/cloudflareDeepScan";
 import type { PublicReportNotice } from "./publicAssessment";
 import { publishedReportCorrection } from "@/lib/publishedReportCorrections";
-import { attachPublicAssessments, attachVisiblePublicAssessments, attachPublicProductNotice as attachReportNotice } from "@/lib/publicAssessmentNotices";
+import { attachPublicAssessments, attachVisiblePublicAssessments, attachPublicProductNotice as attachReportNotice } from "@/lib/publicStaticAssessments";
 import { assessmentTotalsAvailable, currentAssessmentTotals } from "@/lib/publicAssessment";
 import { mergeReleaseHistory } from "@/lib/marketplaceReleaseHistory";
 import { hasAccuracyGateAttestation } from "@/lib/publicationHealth";

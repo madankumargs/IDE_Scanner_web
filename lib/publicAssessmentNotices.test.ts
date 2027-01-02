@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { attachPublicAssessments, attachPublicProductNotice, attachVisiblePublicAssessments } from "./publicAssessmentNotices";
+import { attachPublicAssessments, attachPublicProductNotice, attachVisiblePublicAssessments } from "./publicStaticAssessments";
 
 const mocks = vi.hoisted(() => ({ privateDb: vi.fn() }));
 vi.mock("server-only", () => ({}));
